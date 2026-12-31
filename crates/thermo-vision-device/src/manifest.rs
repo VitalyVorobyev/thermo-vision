@@ -8,6 +8,10 @@ pub const VERSION: u32 = 1;
 /// The name that stands for the surroundings where a coupling expects a node.
 pub const AMBIENT: &str = "ambient";
 
+/// Possible ambient temperatures in kelvin. Below, air condenses, and a lower number is most likely in °C.
+/// Above, no camera works.
+pub const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
+
 /// Description of a device. All numbers are in SI units, temperatures in kelvin.
 ///
 /// Elements are lists with an `id` that is unique within its list. An id consists of ASCII letters, digits, `_` and
@@ -172,6 +176,11 @@ pub enum NodeBody {
         /// Share of the part's volume, relative to the other nodes of the same part: equal weights
         /// divide it equally.
         weight: f64,
+        /// Longest edge of the region in metres, not its diagonal. A bar divided into halves: half of its
+        /// length, or its width if that is more. A bar divided into a front and a back side: its full
+        /// length. A plate divided into squares: the edge of a square. A bent bracket: the way along its
+        /// middle line. A hollow housing: its outer length, without the end walls.
+        length: f64,
     },
     /// A body that is not described by a part, for example a populated circuit board.
     Lump {

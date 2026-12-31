@@ -6,25 +6,14 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 1: thermal response
 
-### TV-002 Steady thermal network
-
-Crate `thermo-vision-graph`, input `Device`. Conductance matrix, sources, ambient; radiation and natural convection solved by Newton iteration
-at the operating point. Conductivity and film coefficients follow the signs of D-006.
-
-- `Film::Natural` is Churchill-Chu for a vertical wall times its `factor`. Decide whether horizontal faces need their own kind.
-- Material values have a range of validity: a node outside of it is reported.
-- A node is checked across the part (Biot number) *and* along it (`mL`): a long bar can pass the first and fail the second.
-- **Done when** series and parallel conduction, a fin split into nodes (with its convergence order), a lumped body with
-  radiation, the four-node camera of `zhou-network-2020` (T8) and the heat balance pass; a network with a floating part is an error;
-  both checks are reported.
-
 ### TV-003 Transient thermal network
 
 Heat capacities, an L-stable implicit scheme with step control, loads as piecewise linear histories, output at chosen times.
 
+- `ThermalNetwork` has the outflow of heat and its slope; the implicit scheme needs the same two.
 - A part without a node has no heat capacity in the model: report it.
 - **Done when** lumped warm-up and a two-node case with its exact solution pass, the temporal order is shown, a stiff
-  network with time constants a factor of 10⁴ apart is stable, and long times reach TV-002's steady state.
+  network with time constants a factor of 10⁴ apart is stable, and long times reach the steady state of `ThermalNetwork`.
 
 ### TV-004 Mechanical tree
 
@@ -39,11 +28,13 @@ link; explicit bimetal link.
 
 ### TV-005 ThermalResponse
 
-Compose TV-002 to TV-004: a column per load, steady and per time sample; the linearisation error from a full solve.
+Compose `ThermalNetwork`, TV-003 and TV-004: a column per load, steady and per time sample; the linearisation error from a full solve.
 
 - The response states its range of validity and contact assumptions, and never has one column per zone (D-002).
 - The response is the derivative at the operating point (tangent conductances) and multiplies load *changes*; the state comes from the full
   solve (secant conductances). A test shows that mixing them up fails.
+- `air::Coefficient` has secant and tangent with respect to the surface. The column for the ambient temperature also needs the derivative
+  with respect to the ambient.
 - **Done when** superposition holds to rounding for a linear network, the reported linearisation error matches the full solve
   for a radiating one, and the example rig gives a response that the book shows.
 

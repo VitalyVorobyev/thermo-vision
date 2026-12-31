@@ -123,6 +123,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="umeyama-1991"></a>S. Umeyama. Least-squares estimation of transformation parameters between two point patterns. *IEEE Trans. Pattern Analysis and Machine Intelligence* 13(4), 376–380, 1991. [doi:10.1109/34.88573](https://doi.org/10.1109/34.88573) [full]
 
+<a id="ussa-1976"></a>NOAA, NASA, U.S. Air Force. *U.S. Standard Atmosphere, 1976*. NOAA-S/T 76-1562, 1976. <https://ntrs.nasa.gov/citations/19770009539> [partial]
+
 <a id="vandersanden-2013"></a>van der Sanden, Philips. FEM model based POD reduction to obtain optimal sensor locations for thermo-elastic error compensation. *euspen 13th Int. Conf.*, 2013. <https://www.euspen.eu/knowledge-base/ICE13317.pdf> [full]
 
 <a id="wallace-2021"></a>N. Wallace. Methods for thermally balanced mounting of refractive optical elements. Master's report, University of Arizona, 2021. <https://wp.optics.arizona.edu> [partial]

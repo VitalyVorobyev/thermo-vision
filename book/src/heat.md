@@ -57,6 +57,34 @@ mean, it is 0.1 %.
 
 Air in a gap of a few millimetres does not circulate. It conducts, and a gap of 2 mm counts for 13 W/(m²K).
 
+## Solving the network
+
+The steady state is found with Newton's method: the network is linearised at the current temperatures, solved, and linearised again, until the temperatures change by less than a billionth of a
+kelvin, or by less than a millionth if rounding prevents a better balance. The linearisation uses the exact derivatives of convection and radiation. A step that makes the heat balance worse is shortened. Constant conductances need one step. A node that is connected to a neighbour ten million times better than to the
+surroundings is refused, because rounding would decide its temperature. Such nodes are one body and should be merged.
+
+**Natural convection** is the correlation of Churchill and Chu for laminar flow along a vertical wall, with the properties of dry air at 1 atm and the mean of wall and air temperature. Viscosity
+and conductivity of air are those of the [U.S. Standard Atmosphere (1976)](references.md#ussa-1976), used without a warning from 200 to 400 K:
+
+$$h = \frac{k_\text{air}}{H}\left(0.68 + \frac{0.670\, Ra^{1/4}}{\left[1 + (0.492/Pr)^{9/16}\right]^{4/9}}\right), \qquad Ra = \frac{g\,|T - T_\infty|\,H^3}{T_f\,\nu\,a} .$$
+
+It holds for Rayleigh numbers $Ra$ up to $10^9$; a wall of about a metre exceeds this, and the result then carries a warning. For the example in the textbook, a wall of 0.3 m at 50 °C in
+air of 20 °C, our air data give 4.23 W/(m²K) and the book prints 4.22. Horizontal faces follow other correlations. We treat them as vertical ones, because a small camera has faces of all directions
+and its orientation is often unknown. The range of the `factor` in the [manifest](manifest.md#heat) has to cover this.
+
+**An example.** The stereo rig of the [manifest chapter](manifest.md) in its reference state, 5 W in the board and 2.5 W in each camera (*computed here*):
+
+| Node | Above ambient |
+|---|---|
+| left camera | 17.9 K |
+| board, behind the left half of the bar | 17.3 K |
+| bar, left half, back and front | 16.2 and 16.2 K |
+| right camera | 16.1 K |
+| bar, right half, back and front | 13.9 and 13.9 K |
+
+The left half of the bar is 2.3 K warmer than the right half, although both cameras are the same. Across the thickness there are only 0.02 K. The library also warns that the bar varies along its length
+and should have more nodes, for the reason given [below](#how-many-nodes-does-a-part-need).
+
 ## Joints
 
 The conductance of a joint is the least known number in the model. The theory is good: for prepared laboratory surfaces it agrees with measurements to
@@ -83,6 +111,17 @@ of the heat flow quadratically. For a fin with $mL = 0.68$ (*computed here*):
 | Elements | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|
 | Error of the heat flow | −6.6 % | −1.8 % | −0.4 % | −0.1 % |
+
+The error can be estimated without a second calculation. Let $l$ be the length of one element. Then $(ml)^2$ is the conductance of its surface divided by the conductance to the next
+element, and if it is small, the heat flow is too small by a fraction between $(ml)^2/8$ for a long fin and $(ml)^2/6$ for a short one (*derived here* from the difference equations). A part
+described by a single temperature loses too much heat instead, by about $(mL)^2/3$.
+
+**The library checks both** for every node that belongs to a part and has a surface: the Biot number with the thickness of the part, and $(ml)^2$. Above 0.1 it warns. Below, the error of the heat flow is
+at most 2 % for a part divided along its length and about 3 % for a single node. The length $l$ of a node is part of the manifest. A bar that is divided only into a front and
+a back side, as bending requires, has nodes as long as the bar, so this division does not improve the check.
+
+Some things are not checked: a board or another lump, which has no dimensions; a part that is cooled only through its joints; and heat that enters a part at one place and leaves it at
+another, or spreads from a screw into a plate. These need several nodes even if the surface plays no role.
 
 **For bending**, one node per section is never enough. A part that can bend needs nodes on both sides, see [The linear thermal
 response](response.md#what-a-layer-of-constant-temperature-loses).

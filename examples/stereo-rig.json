@@ -32,12 +32,30 @@
       "reference_temperature": { "value": 296.15, "range": [295.15, 297.15], "distribution": "normal", "source": { "kind": "assumed", "reference": "air-conditioned room" } }
     },
     "nodes": [
-      { "id": "bar_left_back", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
-      { "id": "bar_left_front", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
-      { "id": "bar_right_back", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
-      { "id": "bar_right_front", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
-      { "id": "camera_left", "body": { "kind": "part", "part": "housing_left", "weight": 1.0 } },
-      { "id": "camera_right", "body": { "kind": "part", "part": "housing_right", "weight": 1.0 } },
+      {
+        "id": "bar_left_back",
+        "body": { "kind": "part", "part": "bar", "weight": 1.0, "length": 0.15 }
+      },
+      {
+        "id": "bar_left_front",
+        "body": { "kind": "part", "part": "bar", "weight": 1.0, "length": 0.15 }
+      },
+      {
+        "id": "bar_right_back",
+        "body": { "kind": "part", "part": "bar", "weight": 1.0, "length": 0.15 }
+      },
+      {
+        "id": "bar_right_front",
+        "body": { "kind": "part", "part": "bar", "weight": 1.0, "length": 0.15 }
+      },
+      {
+        "id": "camera_left",
+        "body": { "kind": "part", "part": "housing_left", "weight": 1.0, "length": 0.06 }
+      },
+      {
+        "id": "camera_right",
+        "body": { "kind": "part", "part": "housing_right", "weight": 1.0, "length": 0.06 }
+      },
       {
         "id": "board",
         "body": {

@@ -24,7 +24,8 @@ pub enum ManifestError {
     },
     /// The document has the right form but does not describe a device. Never empty.
     ///
-    /// The thermal and the mechanical graph are examined only when every element is valid.
+    /// The size of regions and the thermal and mechanical graph are examined only when every element is
+    /// valid.
     #[error("{}", list(.0))]
     Invalid(Vec<Violation>),
 }

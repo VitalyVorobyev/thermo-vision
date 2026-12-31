@@ -3,19 +3,13 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AMBIENT, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics, NodeBody,
-    Problem, Quantity, Shape, SourceKind, Thermal, Violation,
+    AMBIENT, AMBIENT_RANGE, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
+    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
 /// digits pass, a wrong component does not.
 const UNIT_TOLERANCE: f64 = 1e-6;
-
-/// Air condenses near 80 K, and every device here is surrounded by air. A lower number is most likely in °C.
-const LOWEST_AMBIENT: f64 = 100.0;
-
-/// No camera works near this temperature.
-const HIGHEST_AMBIENT: f64 = 1000.0;
 
 /// Ten times more than soft rubber. A larger number is most likely in ppm/K.
 const LARGEST_EXPANSION: f64 = 1e-2;
@@ -37,7 +31,7 @@ const FINITE: Rule = (
     "it must be finite, at most 1e30 in magnitude",
 );
 const TEMPERATURE: Rule = (
-    |x| (LOWEST_AMBIENT..=HIGHEST_AMBIENT).contains(&x),
+    |x| AMBIENT_RANGE.contains(&x),
     "an ambient temperature is in kelvin, from 100 to 1000",
 );
 const EXPANSION: Rule = (
@@ -45,13 +39,14 @@ const EXPANSION: Rule = (
     "an expansion coefficient is in 1/K and at most 0.01",
 );
 
-/// Every broken rule of `manifest`. The graphs are examined only if every element is valid.
+/// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
 pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     let mut checker = Checker {
         violations: Vec::new(),
     };
     checker.elements(manifest);
     if checker.violations.is_empty() {
+        checker.regions(manifest);
         checker.thermal_graph(&manifest.thermal);
         if let Some(mechanics) = &manifest.mechanics {
             checker.mechanical_graph(mechanics);
@@ -289,6 +284,41 @@ impl Checker {
         }
     }
 
+    /// The region of a node must have room for its share of the part. This finds a length that is too short,
+    /// for example because it belongs to a finer division. One that is too long only causes a warning later.
+    fn regions(&mut self, manifest: &Manifest) {
+        let nodes = &manifest.thermal.nodes;
+        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
+        for node in nodes {
+            if let NodeBody::Part { part, weight, .. } = &node.body {
+                *totals.entry(part).or_default() += weight;
+            }
+        }
+        let volumes: BTreeMap<&str, f64> = manifest
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part.shape.volume()))
+            .collect();
+        for (i, node) in nodes.iter().enumerate() {
+            let NodeBody::Part {
+                part,
+                weight,
+                length,
+            } = &node.body
+            else {
+                continue;
+            };
+            let volume = volumes[part.as_str()] * weight / totals[part.as_str()];
+            // The margin of 10 % is for lengths that were rounded.
+            if volume > 1.1 * length.powi(3) {
+                let path = format!("thermal.nodes[{i}].body.length");
+                let rule = "a cube of this size is smaller than the node's share of the part";
+                let value = *length;
+                self.report(path, Some(&node.id), Problem::NonPhysical { value, rule });
+            }
+        }
+    }
+
     fn thermal<'m>(
         &mut self,
         thermal: &Thermal,
@@ -316,9 +346,14 @@ impl Checker {
                 id: &node.id,
             };
             match &node.body {
-                NodeBody::Part { part, weight } => {
+                NodeBody::Part {
+                    part,
+                    weight,
+                    length,
+                } => {
                     self.resolve(at, "body.part", parts, part);
                     self.number(at, "body.weight", *weight, POSITIVE);
+                    self.number(at, "body.length", *length, POSITIVE);
                 }
                 NodeBody::Lump { capacity } => {
                     if let Some(capacity) = capacity {

@@ -5,6 +5,9 @@ all-features = true
 
 [advisories]
 version = 2
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable. It runs only at build time and comes from nalgebra 0.34 through simba; calibration-rs and etendue-optics fix that version. Remove with the move to nalgebra 0.35" },
+]
 
 [licenses]
 version = 2

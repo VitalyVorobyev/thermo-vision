@@ -46,8 +46,8 @@ print("  rk4 t=300",x)
 # T5 network with convection + radiation nonlinear: box 60x29x29 camera free
 A=2*(.0603*.029*2)+2*.029*.029;Ta=296.15;eps=.9;Hh=.029
 def air(Tf):
-    # power-law/ Sutherland dry air 1 atm
-    mu=1.458e-6*Tf**1.5/(Tf+110.4);rho=101325/(287.05*Tf);kk=.02624*(Tf/300)**.8646;cp=1006.
+    # U.S. Standard Atmosphere 1976, Eqs. 51 and 53, dry air 1 atm
+    R=287.053;mu=1.458e-6*Tf**1.5/(Tf+110.4);rho=101325/(R*Tf);kk=2.64638e-3*Tf**1.5/(Tf+245.4*10**(-12/Tf));cp=3.5*R
     return kk,mu/rho,kk/(rho*cp)
 def hcc(Ts,H):
     Tf=(Ts+Ta)/2;kk,nu,al=air(Tf);Ra=9.80665/Tf*(Ts-Ta)*H**3/(nu*al);Pr=nu/al

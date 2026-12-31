@@ -65,22 +65,33 @@ fn the_example_survives_writing_and_reading() {
 
 #[test]
 fn numbers_survive_bit_for_bit() {
-    let mut manifest = example();
     let mut state = 1_u64;
-    for _ in 0..2000 {
-        // A linear congruential generator, spread over 58 decades.
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        let fraction = (state >> 11) as f64 / (1_u64 << 53) as f64;
-        let number = (0.5 + fraction) * 10_f64.powi((state % 58) as i32 - 29);
-        solid(&mut mechanics(&mut manifest).links[0]).1.middle = number;
-        let device = Device::new(manifest.clone()).unwrap();
-        let mut again = Device::from_json(&device.to_json())
-            .unwrap()
-            .into_manifest();
-        let read = solid(&mut mechanics(&mut again).links[0]).1.middle;
-        assert_eq!(read.to_bits(), number.to_bits(), "{number:e}");
+    let numbers: Vec<f64> = (0..5000)
+        .map(|_| {
+            // A linear congruential generator, spread over 58 decades.
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let fraction = (state >> 11) as f64 / (1_u64 << 53) as f64;
+            (0.5 + fraction) * 10_f64.powi((state % 58) as i32 - 29)
+        })
+        .collect();
+    let mut manifest = example();
+    let mean = solid(&mut mechanics(&mut manifest).links[0]).0;
+    let node = mean[0].node.clone();
+    *mean = numbers
+        .iter()
+        .map(|&weight| WeightedNode {
+            node: node.clone(),
+            weight,
+        })
+        .collect();
+    let text = Device::new(manifest).unwrap().to_json();
+    let mut again = Device::from_json(&text).unwrap().into_manifest();
+    let read = solid(&mut mechanics(&mut again).links[0]).0;
+    assert_eq!(read.len(), numbers.len());
+    for (read, number) in read.iter().zip(numbers) {
+        assert_eq!(read.weight.to_bits(), number.to_bits(), "{number:e}");
     }
 }
 
@@ -285,6 +296,7 @@ fn unknown_references_in_every_place() {
             m.thermal.nodes[0].body = NodeBody::Part {
                 part: bad(),
                 weight: 1.0,
+                length: 0.15,
             };
         },
         &["thermal.nodes[0].body.part (`bar_left_back`): there is no part `nowhere`"],
@@ -510,6 +522,30 @@ fn quantities_must_be_physical() {
             &must_be_positive("thermal.nodes[6].body.capacity.range[0]", "board", "0"),
         ],
     );
+}
+
+#[test]
+fn a_node_must_have_room_for_its_volume() {
+    let set = |m: &mut Manifest, value: f64| {
+        let NodeBody::Part { length, .. } = &mut m.thermal.nodes[0].body else {
+            panic!()
+        };
+        *length = value;
+    };
+    // A quarter of 0.3 × 0.04 × 0.02 m has the volume of a cube of 39.1 mm.
+    assert_report(
+        |m| set(m, 0.037),
+        &[
+            "thermal.nodes[0].body.length (`bar_left_back`): 0.037 is not possible, a cube of this \
+           size is smaller than the node's share of the part",
+        ],
+    );
+    let mut manifest = example();
+    // Rounded down.
+    set(&mut manifest, 0.039);
+    assert!(Device::new(manifest).is_ok());
+    let found = report(|m| set(m, 0.0));
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 /// Every number of the example that has a limit, set just beyond it.
