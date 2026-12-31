@@ -3,10 +3,14 @@ use nalgebra::{Isometry3, Translation3, Vector3};
 use thermo_vision_device::{Camera, Device, Manifest, Material};
 use thiserror::Error;
 
-/// The sensor may be this far, as a fraction of the image distance, from where the optics put it. The change of
-/// the image distance is then wrong by the same fraction, which is less than the uncertainty of most
-/// expansion coefficients.
+/// The sensor may be this far along the axis, as a fraction of the image distance, from where the optics put it. If one
+/// material spans the distance, its growth is then wrong by the same fraction, which is less than the uncertainty of
+/// most expansion coefficients.
 const PLACE_TOLERANCE: f64 = 0.05;
+
+/// The same across the axis. A rotation about the axis moves the principal point by this offset times the angle, so
+/// the limit is tighter: 1 mrad gives 0.06 µm for an image distance of 12.5 mm.
+const OFFSET_TOLERANCE: f64 = 0.005;
 
 /// The axes of sensor and lens may differ by this angle in radians. This leaves room for rounded numbers.
 const TILT_TOLERANCE: f64 = 1e-5;
@@ -33,7 +37,8 @@ pub enum OpticsError {
     /// The mechanics put the sensor somewhere else than the optics.
     #[error(
         "camera `{camera}`: the optics put the sensor at [0, 0, {expected:.6}] m in the lens's frame, the \
-         mechanics at [{:.6}, {:.6}, {:.6}] m; the origin of the lens's frame is the rear principal point",
+         mechanics at [{:.6}, {:.6}, {:.6}] m; the origin of the lens's frame is the rear principal \
+         point, and that of the sensor's frame lies on the optical axis",
         .found[0], .found[1], .found[2]
     )]
     SensorOutOfPlace {
@@ -102,7 +107,8 @@ impl CameraModel {
     /// The camera `camera` of a device, whose sensor has the pose `lens_se3_sensor` in the lens's frame in the
     /// reference state.
     ///
-    /// The image distance follows from the focal length and the focus distance. The pose must agree with it to 5 %.
+    /// The image distance follows from the focal length and the focus distance. The pose must agree with it to 5 %
+    /// along the axis and to 0.5 % across it.
     ///
     /// # Errors
     ///
@@ -140,7 +146,9 @@ impl CameraModel {
         })?;
 
         let angle = lens_se3_sensor.rotation.angle();
-        if angle > TILT_TOLERANCE {
+        // Written so that NaN fails, here and below.
+        let is_parallel = angle <= TILT_TOLERANCE;
+        if !is_parallel {
             return Err(OpticsError::TiltedSensor {
                 camera: camera(),
                 angle,
@@ -148,8 +156,8 @@ impl CameraModel {
         }
         let sensor_in_lens = lens_se3_sensor.translation.vector;
         let error = sensor_in_lens - Vector3::new(0.0, 0.0, -image_distance);
-        // Written so that NaN fails.
-        let in_place = error.norm() <= PLACE_TOLERANCE * image_distance;
+        let in_place = error.z.abs() <= PLACE_TOLERANCE * image_distance
+            && error.xy().norm() <= OFFSET_TOLERANCE * image_distance;
         if !in_place {
             return Err(OpticsError::SensorOutOfPlace {
                 camera: camera(),

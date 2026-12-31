@@ -123,7 +123,7 @@ None of them has a default. An assumed value is written into the file as assumed
 
 **Why the focus distance and not the image distance?** The image distance decides the focus through the small difference $v_0 - f$. In the example, 0.1 mm more or less in a drawing would put the sharp plane at 0.44 m or 0.97 m.
 The focus distance is known much better than that. The place of the lens frame only says between which points the material expands, and there 0.1 mm of 12.8 mm do no harm. The library compares the distance between the two frames with the image distance from the optics and refuses a difference
-of more than 5 %. The message contains the right distance.
+of more than 5 %, or a sensor frame that lies off the axis by more than 0.5 % of that distance. The message contains the right place.
 
 The entrance pupil belongs to the lens frame. Its distance from the origin has the expansion coefficient of the part that carries the frame and the temperature of the lens. The pixel pitch follows the expansion of the sensor's `material`. For a sensor whose package
 dominates, enter a material with the expansion of the package.

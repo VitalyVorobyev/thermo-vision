@@ -32,15 +32,17 @@ pub struct CameraDrift {
     /// Small motion of the projection frame relative to the datum, `[rx, ry, rz, tx, ty, tz]`. Its origin is the
     /// entrance pupil. A rotation of the sensor about the optical axis counts as rotation of this frame.
     pub motion: Vector6<f64>,
-    /// Change of the distance from the entrance pupil to the sharp plane in metres.
-    pub focus_distance: f64,
+    /// Change of the reciprocal of the distance from the entrance pupil to the sharp plane, in 1/m. The distance itself is
+    /// far from linear when it is long; [`CameraModel::sharp_distance`] gives it.
+    pub focus: f64,
     /// How far the sensor has moved away from the lens, compared with the sharp image of the plane that was sharp in
     /// the reference state, in metres. That plane keeps its distance from the entrance pupil.
     pub defocus: f64,
 }
 
 impl CameraModel {
-    /// The drift after a small change.
+    /// The drift after a small change. What is neglected grows with the square of the change. Nothing checks that the
+    /// change is small.
     #[must_use]
     pub fn drift(&self, change: &CameraChange) -> CameraDrift {
         let f = self.optics.lens().focal_length_m;
@@ -89,9 +91,20 @@ impl CameraModel {
                 pupil_shift.y,
                 pupil_shift.z,
             ),
-            focus_distance: -defocus / magnification.powi(2),
+            // dD = −defocus / m², and m D is the principal distance.
+            focus: defocus / (self.focal_length * pitch).powi(2),
             defocus,
         }
+    }
+
+    /// Distance from the entrance pupil to the plane that is sharp after the drift, in metres. `None` if nothing in
+    /// front of the camera is sharp, because the sensor is too close to the lens even for an infinite distance.
+    #[must_use]
+    pub fn sharp_distance(&self, drift: &CameraDrift) -> Option<f64> {
+        let reciprocal =
+            self.optics.magnification() / (self.focal_length * self.optics.pixel_pitch_m());
+        let moved = reciprocal + drift.focus;
+        (moved > 0.0).then_some(1.0 / moved)
     }
 
     /// Shift in pixels, before distortion, of the image of a point that is at rest relative to the datum. `point` is

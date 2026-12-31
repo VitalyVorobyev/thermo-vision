@@ -39,7 +39,7 @@ What the library computes so far, temperatures, motions and the drift of a camer
 | Free expansion, linear gradient | below 10⁻¹⁸ of motions from 10⁻⁵ to 10⁻³ (rad or m) |
 | Bimetal strip after Timoshenko | below 10⁻¹⁴ relative |
 | Shift of a pixel against an exact ray through the moved and heated camera | below 10⁻⁸ px of 0.5 px and more |
-| Change of focus against the lens equation | below 10⁻¹³ m of 0.1 µm and more |
+| Defocus against the lens equation | below 10⁻¹³ m of 0.1 µm and more |
 | Uniform camera, uniform temperature | below 10⁻¹¹ px |
 | Change of the focal length alone with $m_p = 1$ | scale unchanged, focus not |
 
