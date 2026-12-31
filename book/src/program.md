@@ -9,18 +9,27 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `thermo-vision response device.json` | What do 1 K of ambient temperature and 1 W of each heat source do to each camera? |
 | `thermo-vision budget device.json scenario.json` | How wrong is a measurement in this scenario, and what causes it? |
 | `thermo-vision warm-up device.json scenario.json` | How does the error change until the device has settled? The scenario needs a `history` |
+| `thermo-vision compensate device.json scenario.json` | How much of the error could a correction from a few thermometers remove, and where should they sit? [More](compensation.md#try-it-on-your-device) |
 
 | Option | For | Meaning |
 |---|---|---|
 | `--json` | all but `check` | SI units, with focal length, principal point and epipolar error in pixels. For a scenario, all points, axes and causes. That of `budget` has two parts, `budget` and `uncertainty`; for `response`, all nodes, frames and the change of focus |
-| `--axis x`, `y` or `z` | `budget`, `warm-up` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
+| `--axis x`, `y` or `z` | `budget`, `warm-up`, `compensate` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
 | `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out |
 | `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device |
 | `--times 60,600` | `response` | also these times in seconds after a sudden change |
+| `--room-celsius 15,35` | `compensate`, required | lowest and highest temperature of the room in use |
+| `--power-percent 70,130` | `compensate`, required | smallest and largest power of each heat source in use, relative to its reference power |
+| `--hours 4` | `compensate`, required | how long the device is watched after each event |
+| `--noise-kelvin 0.05` | `compensate`, required | standard deviation of the reading of a thermometer |
+| `--nodes a,b,c` | `compensate` | where a thermometer can sit; without it, at every node |
+| `--most 4` | `compensate` | the most thermometers to use |
+| `--runs 2` | `compensate` | calibration runs for each kind of event |
+| `--devices 40` | `compensate` | number of random devices that play the real one, at least 10 |
 
 An error goes to the error output with the names of the files, and the program ends with the code 1. A wrong command line gives the code 2.
 
-**Only the budget has an interval.** The numbers of the other tables, and all others of the budget, are for the nominal values of the description. The ranges of the inputs are not in them, so a digit after the decimal point says nothing about a real device.
+**Only the budget has an interval.** The numbers of the other tables except `compensate`, and all others of the budget, are for the nominal values of the description. The ranges of the inputs are not in them, so a digit after the decimal point says nothing about a real device.
 
 **How to read the response.** Changes are per kelvin of the ambient temperature and per watt of a heat source. `f` is the relative change of $f_x$ and $f_y$. The tilt is that of the image plane. The last six columns are the small motion of the camera against the datum, about and along the axes of the camera, with the
 origin at its [entrance pupil](lens.md#the-drift-of-a-camera-in-the-library).

@@ -46,7 +46,7 @@ pub enum CompensationError {
         source_id: String,
     },
     /// A range is empty, not finite or not physical, or there is nothing to look at.
-    #[error("the conditions have no valid `{field}`")]
+    #[error("the conditions have no valid `{field}`: {}", rule(field))]
     InvalidConditions {
         /// The field of [`Conditions`](crate::Conditions).
         field: &'static str,
@@ -76,6 +76,9 @@ pub enum CompensationError {
         /// Its standard deviation in kelvin.
         noise: f64,
     },
+    /// Places cannot be chosen without noise: two thermometers that show the same could not be compared.
+    #[error("the noise of the thermometers must be above zero to choose their places")]
+    NoNoise,
     /// The states do not say what this thermometer adds to the others. There is an answer if a noise is stated that is not
     /// negligible against the readings.
     #[error(
@@ -86,9 +89,34 @@ pub enum CompensationError {
         /// Its position in the list.
         thermometer: usize,
     },
+    /// Too few devices were asked for, or too many of the drawn ones have no result.
+    #[error(
+        "{usable} devices are too few, at least {fewest} are needed{}",
+        .first.as_ref().map(|reason| format!("; the first one without a result: {reason}")).unwrap_or_default()
+    )]
+    TooFewDevices {
+        /// Number of devices with a result.
+        usable: u32,
+        /// The smallest number that is enough.
+        fewest: u32,
+        /// Why the first of the others has none.
+        first: Option<String>,
+    },
     /// The drift of a state cannot be computed.
     #[error(transparent)]
     Study(#[from] StudyError),
+}
+
+/// What a field of the conditions must be.
+fn rule(field: &str) -> &'static str {
+    match field {
+        "room" => {
+            "two temperatures above 0 K are needed, the lower first, and different ones if the room changes"
+        }
+        "power" => "two factors above zero are needed, the smaller first",
+        "duration" => "a time above zero is needed",
+        _ => "at least 2 are needed",
+    }
 }
 
 /// Thermometers on a device. Each shows the temperature of one node.

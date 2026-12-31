@@ -1,0 +1,350 @@
+//! What a correction can be expected to achieve. Evidence of kind A: devices without uncertainty, whose errors the budget and the
+//! warm-up know, and drawn devices.
+
+use nalgebra::Vector3;
+use thermo_vision_device::{Device, Distribution, Manifest, Source, SourceKind};
+use thermo_vision_graph::Warning;
+use thermo_vision_study::{
+    Budget, CompensationError, CompensationPlan, CompensationStudy, Conditions, Event, NewLoads,
+    NonRepeatable, Scenario, SourcePower, StudyError, WarmUp,
+};
+
+const WARM_ROOM: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
+const SWITCHED_ON: &str = include_str!("../../../examples/stereo-rig-switched-on.json");
+
+fn manifest() -> Manifest {
+    let text = include_str!("../../../examples/stereo-rig.json");
+    let device = Device::from_json(text).expect("the example is valid");
+    device.manifest().clone()
+}
+
+/// A device without uncertainty: every drawn one is the same.
+fn exact(mut manifest: Manifest) -> Device {
+    for quantity in manifest.quantities_mut() {
+        quantity.range = [quantity.value; 2];
+    }
+    Device::new(manifest).expect("the values stay as they are")
+}
+
+fn scenario(text: &str) -> Scenario {
+    let mut scenario = Scenario::from_json(text).expect("the example is valid");
+    scenario.volume.points = [2, 2, 2];
+    scenario
+}
+
+fn plan() -> CompensationPlan {
+    let nodes = [
+        "bar_left_back",
+        "bar_left_front",
+        "bar_right_back",
+        "bar_right_front",
+        "camera_left",
+        "camera_right",
+        "board",
+    ];
+    CompensationPlan {
+        candidates: nodes.map(str::to_owned).to_vec(),
+        most: 4,
+        noise: 0.05,
+        conditions: Conditions {
+            room: [288.15, 308.15],
+            power: [0.7, 1.3],
+            duration: 14_400.0,
+            states: 8,
+        },
+        runs: 2,
+        devices: 11,
+        seed: 0,
+    }
+}
+
+#[track_caller]
+fn near(found: Vector3<f64>, expected: Vector3<f64>, tolerance: f64) {
+    let distance = (found - expected).norm();
+    assert!(
+        distance <= tolerance * expected.norm(),
+        "{found} {expected}"
+    );
+}
+
+/// Without a correction, the error in the scenario is that of the budget, or of the warm-up over all its times.
+#[test]
+fn the_scenario_without_a_correction() {
+    let device = exact(manifest());
+    let warm_room = scenario(WARM_ROOM);
+    let study = CompensationStudy::new(&device, &warm_room, &plan()).unwrap();
+    let budget = Budget::new(&device, &warm_room).unwrap();
+    assert_eq!((&study.points, &study.plan), (&budget.points, &plan()));
+    for error in [
+        study.scenario.before.median,
+        study.scenario.before.one_in_ten,
+    ] {
+        near(error, budget.full.rms, 1e-12);
+    }
+
+    let switched_on = scenario(SWITCHED_ON);
+    let study = CompensationStudy::new(&device, &switched_on, &plan()).unwrap();
+    let steps = WarmUp::new(&device, &switched_on).unwrap().steps;
+    let squares = steps
+        .iter()
+        .map(|step| step.bias.rms.component_mul(&step.bias.rms));
+    let expected = (squares.sum::<Vector3<f64>>() / steps.len() as f64).map(f64::sqrt);
+    near(study.scenario.before.median, expected, 1e-12);
+    // The estimator from the model is right for a device that is as the model says.
+    let after = study.scenario.nominal_model[3].median;
+    assert!(after.norm() < 0.05 * expected.norm(), "{after} {expected}");
+}
+
+/// Nothing changes since the calibration, whatever the reference state of a drawn device is. So there is no error.
+#[test]
+fn a_scenario_without_a_change() {
+    let device = Device::new(manifest()).unwrap();
+    let mut settled = scenario(WARM_ROOM);
+    settled.loads = NewLoads::default();
+    let mut over_time = scenario(SWITCHED_ON);
+    over_time.history.as_mut().unwrap().before[0].loads = NewLoads::default();
+    // The integration over time keeps a settled state only up to its tolerance.
+    for (nothing, tolerance) in [(settled, 0.0), (over_time, 1e-9)] {
+        let study = CompensationStudy::new(&device, &nothing, &plan()).unwrap();
+        let error = study.scenario.before.one_in_ten;
+        assert!(error.norm() <= tolerance, "{error}");
+        assert!(study.beyond_runs.is_empty() && study.all_events.before.median.z > 1e-5);
+    }
+}
+
+/// No run knows a source that is off in the reference state, nor a room that is warmer than in use.
+#[test]
+fn loads_beyond_the_runs() {
+    let mut manifest = manifest();
+    let board = manifest.thermal.sources.iter_mut();
+    let mut board = board.filter(|source| source.id == "board");
+    board.next().unwrap().reference_power.value = 0.0;
+    let mut beyond = scenario(SWITCHED_ON);
+    beyond.loads.ambient_temperature = Some(310.0);
+    beyond.loads.sources = vec![SourcePower {
+        source: "board".to_owned(),
+        power: 8.0,
+    }];
+    let study = CompensationStudy::new(&exact(manifest), &beyond, &plan()).unwrap();
+    let found = study.beyond_runs.iter();
+    let found: Vec<_> = found.map(|b| (b.load.as_str(), b.value, b.range)).collect();
+    assert_eq!(
+        found,
+        [
+            ("ambient", 310.0, [288.15, 308.15]),
+            ("board", 8.0, [0.0, 0.0])
+        ]
+    );
+    // As good as the correction is in the runs, it is of no use here.
+    let [scenario, runs] =
+        [&study.scenario, &study.all_events].map(|error| error.own_runs[3].median.z);
+    assert!(scenario > 5.0 * runs, "{scenario} {runs}");
+}
+
+/// Of the scenario over time, of its settled end, and of the runs.
+#[test]
+fn all_warnings() {
+    let device = exact(manifest());
+    let outside = |scenario: &Scenario, plan: &CompensationPlan| {
+        let study = CompensationStudy::new(&device, scenario, plan).unwrap();
+        let warnings = study.thermal_warnings.into_iter();
+        warnings
+            .filter(|warning| matches!(warning, Warning::OutsideValidity { .. }))
+            .count()
+    };
+    // Cool enough that no run alone gives a warning.
+    let mut usual = plan();
+    (usual.conditions.room, usual.conditions.power) = ([288.15, 298.15], [0.7, 1.0]);
+    let mut hot_runs = usual.clone();
+    assert_eq!(outside(&scenario(WARM_ROOM), &usual), 0);
+    let mut hot_start = scenario(SWITCHED_ON);
+    assert_eq!(outside(&hot_start, &usual), 0);
+    let history = hot_start.history.as_mut().unwrap();
+    history.before[0].loads.ambient_temperature = Some(450.0);
+    assert!(outside(&hot_start, &usual) > 0);
+    let mut hot_end = scenario(WARM_ROOM);
+    hot_end.loads.ambient_temperature = Some(450.0);
+    assert!(outside(&hot_end, &usual) > 0);
+    hot_runs.conditions.room = [440.0, 450.0];
+    assert!(outside(&scenario(WARM_ROOM), &hot_runs) > 0);
+}
+
+/// The room never changes, and there is one source, always with the same power. So all warm-ups are the same, and the source goes either on,
+/// which is a warm-up, or off. The error over both events then grows with that of the switch, and so does the median.
+#[test]
+fn all_events_together() {
+    let mut manifest = manifest();
+    for source in &mut manifest.thermal.sources {
+        if source.id != "board" {
+            source.reference_power.value = 0.0;
+        }
+    }
+    let mut plan = plan();
+    plan.conditions.room = [300.0; 2];
+    plan.conditions.power = [1.0; 2];
+    plan.seed = 3;
+    let study = CompensationStudy::new(&exact(manifest), &scenario(WARM_ROOM), &plan).unwrap();
+    let source = "board".to_owned();
+    let events: Vec<_> = study.events.iter().map(|found| &found.event).collect();
+    assert_eq!(events, [&Event::WarmUp, &Event::Switched { source }]);
+
+    let [warm_up, switch] = [0, 1].map(|event| study.events[event].error.before);
+    assert_eq!(warm_up.median, warm_up.one_in_ten);
+    // For most of the devices it goes off, so the two events differ.
+    assert_ne!(switch.median, warm_up.median);
+    let expected = warm_up
+        .median
+        .zip_map(&switch.median, |a, b| ((a * a + b * b) / 2.0).sqrt());
+    near(study.all_events.before.median, expected, 1e-12);
+}
+
+/// New runs, among them a warm-up and a step of the room temperature, on devices that differ from the nominal one: the correction helps, a fit to
+/// the device itself helps more, and what does not repeat stays.
+#[test]
+fn new_runs_of_other_devices() {
+    let device = Device::new(manifest()).unwrap();
+    let mut scenario = scenario(WARM_ROOM);
+    let part = NonRepeatable {
+        standard_deviation: [1e-6, 2e-6, 5e-6],
+        source: Source {
+            kind: SourceKind::Assumed,
+            reference: "made up for this test".to_owned(),
+        },
+    };
+    scenario.non_repeatable = Some(part.clone());
+    let study = CompensationStudy::new(&device, &scenario, &plan()).unwrap();
+    assert_eq!((study.devices + study.failed, study.events.len()), (11, 6));
+    assert_eq!(
+        study.thermometers,
+        ["bar_right_front", "camera_left", "camera_right", "board"]
+    );
+    assert_eq!(study.non_repeatable.as_ref(), Some(&part));
+
+    let floor = Vector3::from(part.standard_deviation);
+    let events = study.events.iter().map(|found| &found.error);
+    let mut depth = Vec::new();
+    for error in events.chain([&study.scenario, &study.all_events]) {
+        assert_eq!((error.nominal_model.len(), error.own_runs.len()), (4, 4));
+        let [before, model, own] = [error.before, error.nominal_model[3], error.own_runs[3]];
+        assert!(own.median.z < 0.3 * model.median.z && model.median.z < 0.3 * before.median.z);
+        assert!(own.one_in_ten.z < 0.1 * before.one_in_ten.z);
+        for spread in error.nominal_model.iter().chain(&error.own_runs) {
+            let total = spread.with_non_repeatable(&part);
+            for (error, total) in [
+                (spread.median, total.median),
+                (spread.one_in_ten, total.one_in_ten),
+            ] {
+                assert!((0..3).all(|axis| total[axis] >= floor[axis]));
+                let squares = error.component_mul(&error) + floor.component_mul(&floor);
+                near(total, squares.map(f64::sqrt), 1e-15);
+            }
+            assert!((0..3).all(|axis| spread.median[axis] < spread.one_in_ten[axis]));
+        }
+        depth.push(own.median.z * 1e6);
+    }
+    assert!(depth.iter().all(|&depth| depth < 5.0), "{depth:?}");
+}
+
+#[test]
+fn the_same_seed() {
+    let device = Device::new(manifest()).unwrap();
+    let scenario = scenario(WARM_ROOM);
+    let study = |change: &dyn Fn(&mut CompensationPlan)| {
+        let mut plan = plan();
+        (plan.most, plan.runs, plan.conditions.states) = (1, 1, 3);
+        change(&mut plan);
+        CompensationStudy::new(&device, &scenario, &plan).unwrap()
+    };
+    let first = study(&|_| ());
+    assert_eq!(study(&|_| ()), first);
+    assert_ne!(study(&|plan| plan.seed = 1).scenario, first.scenario);
+    // More runs for the fits, and the same to judge them: only what is fitted changes.
+    let more = study(&|plan| plan.runs = 2);
+    let [few, many] = [&first, &more].map(|study| &study.scenario);
+    assert_eq!(few.before, many.before);
+    assert_ne!(few.nominal_model, many.nominal_model);
+    assert_ne!(few.own_runs, many.own_runs);
+    // Only the places that are allowed.
+    let board = study(&|plan| {
+        plan.candidates = vec!["board".to_owned()];
+        plan.most = 3;
+    });
+    assert_eq!(board.thermometers, ["board"]);
+}
+
+#[test]
+fn errors() {
+    let device = Device::new(manifest()).unwrap();
+    let error = |change: &dyn Fn(&mut CompensationPlan)| {
+        let mut plan = plan();
+        change(&mut plan);
+        CompensationStudy::new(&device, &scenario(WARM_ROOM), &plan).unwrap_err()
+    };
+    let none = CompensationError::NoThermometers;
+    assert_eq!(error(&|plan| plan.most = 0), none);
+    assert_eq!(error(&|plan| plan.candidates.clear()), none);
+    assert_eq!(error(&|plan| plan.runs = 0), CompensationError::NoStates);
+    let invalid = |field| CompensationError::InvalidConditions { field };
+    assert_eq!(
+        error(&|plan| plan.conditions.duration = 0.0),
+        invalid("duration")
+    );
+    assert_eq!(
+        error(&|plan| plan.conditions.room = [f64::NAN; 2]),
+        invalid("room")
+    );
+    assert_eq!(error(&|plan| plan.noise = 0.0), CompensationError::NoNoise);
+    let noise = -1.0;
+    assert_eq!(
+        error(&|plan| plan.noise = -1.0),
+        CompensationError::InvalidNoise { noise }
+    );
+    let node = "lens".to_owned();
+    assert_eq!(
+        error(&|plan| plan.candidates.push("lens".to_owned())),
+        CompensationError::UnknownNode { node }
+    );
+    assert_eq!(
+        error(&|plan| plan.devices = 9).to_string(),
+        "9 devices are too few, at least 10 are needed"
+    );
+
+    let mut wrong = scenario(WARM_ROOM);
+    wrong.cameras.second = "middle".to_owned();
+    let error = CompensationStudy::new(&device, &wrong, &plan()).unwrap_err();
+    assert!(
+        matches!(error, CompensationError::Study(StudyError::Scenario(_))),
+        "{error:?}"
+    );
+}
+
+/// Half of the drawn devices contradict themselves: a result would not stand for the ranges.
+#[test]
+fn too_many_devices_without_a_result() {
+    let mut manifest = manifest();
+    // The sensor is where the mechanics put it, so a focal length can only differ a little.
+    let focal_length = &mut manifest.cameras[0].lens.focal_length;
+    focal_length.range = [0.0115, 0.0135];
+    focal_length.distribution = Distribution::Uniform;
+    let device = Device::new(manifest).unwrap();
+    let mut plan = plan();
+    (plan.most, plan.runs, plan.devices) = (1, 1, 40);
+    let error = CompensationStudy::new(&device, &scenario(WARM_ROOM), &plan).unwrap_err();
+    let CompensationError::TooFewDevices {
+        usable,
+        fewest,
+        first,
+    } = error
+    else {
+        panic!("{error:?}");
+    };
+    assert!(
+        (10..36).contains(&usable) && fewest == 36,
+        "{usable} {fewest}"
+    );
+    assert!(
+        first
+            .unwrap()
+            .starts_with("camera `left`: the optics put the sensor at")
+    );
+}

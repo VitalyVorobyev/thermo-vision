@@ -79,7 +79,7 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 ...
 ```
 
-`thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
+`thermo-vision compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit ([example](https://vitalyvorobyev.github.io/thermo-vision/compensation.html#try-it-on-your-device)). `thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
 To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html).
 
 ## What it is for

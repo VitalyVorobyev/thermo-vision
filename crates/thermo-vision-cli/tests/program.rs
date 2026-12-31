@@ -8,9 +8,11 @@ use thermo_vision_device::{Device, Frame, Gradient, Joint, LinkBody, Manifest};
 use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, Sampling, Scenario, UncertainBias, WarmUp,
+    BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
+    Sampling, Scenario, UncertainBias, WarmUp,
 };
 
+const CHAPTER: &str = include_str!("../../../book/src/compensation.md");
 const README: &str = include_str!("../../../README.md");
 const DEVICE: &str = "examples/stereo-rig.json";
 const WARM_ROOM: &str = "examples/stereo-rig-warm-room.json";
@@ -46,11 +48,24 @@ fn refused(arguments: &[&str]) -> String {
 /// Every command in a `console` block prints what the README says. `...` stands for the rest of the output.
 #[test]
 fn the_quick_start() {
-    let blocks = README.split("```console\n").skip(1);
+    assert_eq!(shown_commands(README), 2);
+}
+
+#[test]
+fn the_example_of_a_compensation() {
+    assert_eq!(shown_commands(CHAPTER), 1);
+}
+
+/// Runs them and returns their number.
+#[track_caller]
+fn shown_commands(document: &str) -> usize {
+    let blocks = document.split("```console\n").skip(1);
     let mut commands = 0;
     for block in blocks {
-        let block = block.split("```").next().unwrap();
-        let (command, expected) = block.split_once('\n').unwrap();
+        let (block, _) = block.split_once("```").expect("the block has an end");
+        // A backslash continues a long command.
+        let block = block.replace("\\\n", "");
+        let (command, expected) = block.split_once('\n').expect("the output follows");
         let mut words = command.split_whitespace();
         assert_eq!(
             (words.next(), words.next()),
@@ -63,7 +78,7 @@ fn the_quick_start() {
         }
         commands += 1;
     }
-    assert_eq!(commands, 2);
+    commands
 }
 
 #[test]
@@ -542,6 +557,149 @@ fn unknown_is_not_zero() {
         ["warm-up", DEVICE, SWITCHED_ON],
     ] {
         assert!(printed(&arguments).contains("unknown, not zero"));
+    }
+}
+
+/// The options arrive in the library in SI units, and `--json` prints its result.
+#[test]
+fn compensate_as_json() {
+    let nodes = ["camera_left", "bar_right_front"];
+    let mut arguments = vec!["compensate", DEVICE, WARM_ROOM, "--json", "--hours", "2"];
+    arguments.extend(["--room-celsius", "-5,30", "--power-percent", "50,120"]);
+    arguments.extend([
+        "--noise-kelvin",
+        "0.1",
+        "--nodes",
+        "camera_left,bar_right_front",
+    ]);
+    arguments.extend(["--most", "1", "--runs", "1", "--devices", "10"]);
+    let found: Value = serde_json::from_str(&printed(&arguments)).unwrap();
+
+    let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+    let text = include_str!("../../../examples/stereo-rig-warm-room.json");
+    let plan = CompensationPlan {
+        candidates: nodes.map(str::to_owned).to_vec(),
+        most: 1,
+        noise: 0.1,
+        conditions: Conditions {
+            room: [-5.0 + 273.15, 30.0 + 273.15],
+            power: [0.5, 1.2],
+            duration: 7200.0,
+            states: 8,
+        },
+        runs: 1,
+        devices: 10,
+        seed: 0,
+    };
+    let scenario = Scenario::from_json(text).unwrap();
+    let study = CompensationStudy::new(&device, &scenario, &plan).unwrap();
+    assert_eq!(found, serde_json::to_value(&study).unwrap());
+    let depth = &found["all_events"]["own_runs"][0]["median"][2];
+    assert_eq!(depth.as_f64(), Some(study.all_events.own_runs[0].median.z));
+}
+
+/// A part that does not repeat has a row of its own, and a table never shows less than it there.
+#[test]
+fn compensate_with_a_part_that_does_not_repeat() {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let part = r#""non_repeatable": { "standard_deviation": [1e-6, 2e-6, 3e-5],
+        "source": { "kind": "assumed", "reference": "made up" } }, "loads""#;
+    let example = include_str!("../../../examples/stereo-rig-warm-room.json");
+    let path = folder.join("with-a-floor.json");
+    std::fs::write(&path, example.replace("\"loads\"", part)).unwrap();
+    let mut arguments = vec!["compensate", DEVICE, path.to_str().unwrap(), "--hours", "4"];
+    arguments.extend(["--room-celsius", "20,30", "--power-percent", "90,110"]);
+    arguments.extend(["--noise-kelvin", "0.05", "--devices", "10", "--runs", "1"]);
+    let text = printed(&arguments);
+    let rows: Vec<_> = text
+        .lines()
+        .filter(|l| l.contains("and what does not repeat"))
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let numbers = row
+            .split_whitespace()
+            .map(|word| word.trim_matches(['(', ')']));
+        let numbers: Vec<f64> = numbers.filter_map(|word| word.parse().ok()).collect();
+        assert_eq!(numbers.len(), 10, "{row}");
+        assert!(numbers.iter().all(|&number| number >= 30.0), "{row}");
+    }
+    assert!(text.contains("1.0, 2.0, 30.0 µm standard deviation along x, y, z (made up)"));
+    assert!(text.contains(
+        "room from 20 to 30 °C, power of a source from 90 to 110 % of its reference, 4 h after"
+    ));
+    // The room of the scenario has 33 °C.
+    let caution =
+        "Caution: ambient is 33 °C in this scenario, but between 20 °C and 30 °C in all runs.";
+    assert!(text.contains(caution), "{text}");
+    // The row belongs to all events: above, the scenario is another one.
+    let row = |name: &str| {
+        text.lines()
+            .find(|line| line.contains(name))
+            .unwrap()
+            .to_owned()
+    };
+    let before = |row: String| -> f64 {
+        let row = row
+            .split("  ")
+            .filter(|cell| !cell.trim().is_empty())
+            .nth(1)
+            .unwrap()
+            .to_owned();
+        row.split_whitespace().next().unwrap().parse().unwrap()
+    };
+    let (all, with_part) = (
+        before(row("all events")),
+        before(row("and what does not repeat")),
+    );
+    assert!(
+        (with_part - all.hypot(30.0)).abs() < 0.1,
+        "{all} {with_part}"
+    );
+}
+
+#[test]
+fn compensate_refuses() {
+    let good = [
+        "compensate",
+        DEVICE,
+        WARM_ROOM,
+        "--power-percent",
+        "90,110",
+        "--hours",
+        "4",
+    ];
+    let with = |more: &[&'static str]| [&good[..], more].concat();
+    let error = refused(&with(&[
+        "--room-celsius",
+        "30,20",
+        "--noise-kelvin",
+        "0.05",
+    ]));
+    let start = format!("error: {WARM_ROOM} for {DEVICE}: the conditions have no valid `room`");
+    assert!(error.starts_with(&start), "{error}");
+    let mut wrong = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
+    wrong.extend(["--nodes", "lens"]);
+    assert!(refused(&wrong).contains("there is no node `lens`"));
+    let mut twice = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
+    twice.extend(["--nodes", "board,board"]);
+    assert_eq!(refused(&twice), "error: --nodes: `board` is there twice\n");
+    // Nothing is assumed about the use of the device, and a range has two numbers.
+    for arguments in [
+        with(&["--room-celsius", "20,30"]),
+        with(&["--room-celsius", "20", "--noise-kelvin", "0.05"]),
+        with(&["--room-celsius", "20,x", "--noise-kelvin", "0.05"]),
+        with(&["--room-celsius", "20,30", "--noise-kelvin", "0"]),
+        with(&[
+            "--room-celsius",
+            "20,30",
+            "--noise-kelvin",
+            "0.05",
+            "--most",
+            "0",
+        ]),
+    ] {
+        assert_eq!(run(&arguments).status.code(), Some(2), "{arguments:?}");
     }
 }
 

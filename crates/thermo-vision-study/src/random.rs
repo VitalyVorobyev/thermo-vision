@@ -27,6 +27,11 @@ impl Generator {
         result
     }
 
+    /// The seed for another generator.
+    pub(crate) fn seed(&mut self) -> u64 {
+        self.next()
+    }
+
     /// A number between 0 and 1, never one of the two: the middle of one of 2⁵² equal intervals.
     pub(crate) fn probability(&mut self) -> f64 {
         const INTERVALS: f64 = (1_u64 << 52) as f64;

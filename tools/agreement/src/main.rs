@@ -9,9 +9,9 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, Conditions, DriftEstimator, Event, Judgement, LinearBias,
-    MeasurementFrame, Placement, Run, Sampling, Scenario, StereoPair, Thermometers, UncertainBias,
-    UncertainNumber, WarmUp, random_device,
+    BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
+    DriftEstimator, Event, Judgement, LinearBias, MeasurementFrame, Placement, Run, Sampling,
+    Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp, random_device,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -254,6 +254,31 @@ fn results() -> Result<String, Box<dyn Error>> {
     for step in &warm_up.steps {
         lines.add_field("warm_up.bias", &step.bias);
         lines.add_field("warm_up.to_come", &step.to_come);
+    }
+
+    let mut few_points = scenario.clone();
+    few_points.volume.points = [2, 1, 1];
+    few_points.volume.max = [
+        few_points.volume.max[0],
+        few_points.volume.min[1],
+        few_points.volume.min[2],
+    ];
+    let plan = CompensationPlan {
+        candidates: nodes.map(str::to_owned).to_vec(),
+        most: 2,
+        noise: 0.1,
+        conditions,
+        runs: 1,
+        devices: 10,
+        seed: 1,
+    };
+    let study = CompensationStudy::new(&device, &few_points, &plan)?;
+    for error in [&study.scenario, &study.all_events] {
+        let spreads = error.nominal_model.iter().chain(&error.own_runs);
+        for spread in spreads.chain([&error.before]) {
+            lines.add("compensation.median", spread.median.iter());
+            lines.add("compensation.one_in_ten", spread.one_in_ten.iter());
+        }
     }
 
     let uncertainty = BudgetUncertainty::new(&device, &scenario, SAMPLING)?;

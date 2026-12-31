@@ -158,6 +158,52 @@ has the remaining error in µm, here for x, y and z together, which is mostly de
 
 A greedy choice on each device itself was as good as the best set (within 0.1 %) in 156 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
 
+## Try it on your device
+
+`thermo-vision compensate` does all this for a [device](manifest.md) and a [scenario](scenario.md): it chooses the places with the nominal model, draws random devices, fits the corrections and judges them by new runs. The scenario gives the cameras, the volume and the part that does not repeat. What the device
+may meet in use is not guessed: the ranges, the time and the noise of the thermometers are options that must be given.
+
+```console
+$ thermo-vision compensate examples/stereo-rig.json examples/stereo-rig-switched-on.json \
+    --room-celsius 15,35 --power-percent 70,130 --hours 4 --noise-kelvin 0.05
+Stereo rig after it is switched on, in the room of the calibration
+
+Error along z in µm, root of the mean square over the states looked at and the volume of 125 points; 0 more are not in both images
+Median of 39 random devices, in brackets what one in ten exceeds
+
+In use: room from 15 to 35 °C, power of a source from 70 to 130 % of its reference, 4 h after each event
+Thermometers with 0.05 K of noise, at most 4 at 7 possible places
+
+Thermometers, the most useful first
+
+  1  bar_right_front
+  2  camera_left
+  3  camera_right
+  4  board
+
+Correction fitted to 12 runs of the device itself
+
+  event                        no correction  1 thermometer           2          3          4
+  this scenario                222.2 (257.4)    15.9 (22.8)  6.5 (26.5)  3.9 (4.9)  3.7 (4.6)
+  all sources go on            175.3 (327.3)    15.7 (27.4)  6.0 (23.4)  2.2 (3.5)  1.3 (1.7)
+  room changes at once         143.0 (228.1)     7.8 (19.3)   3.1 (9.9)  1.6 (3.4)  1.0 (1.7)
+  room changes slowly          134.4 (211.8)     7.4 (20.2)  3.5 (16.5)  1.2 (2.7)  1.0 (1.1)
+  board goes on or off         132.5 (242.6)    10.1 (19.6)  8.4 (16.8)  3.5 (6.4)  1.3 (1.9)
+  camera_left goes on or off   120.4 (230.8)    19.7 (47.3)  3.2 (20.6)  1.5 (3.1)  1.1 (1.2)
+  camera_right goes on or off  117.5 (229.9)    11.5 (38.7)  9.0 (40.3)  1.5 (3.0)  1.2 (1.4)
+  all events                   152.7 (199.6)    14.0 (29.9)  7.0 (23.5)  2.3 (3.6)  1.2 (1.4)
+...
+```
+
+A second table follows, for a correction from the nominal model alone. Read four things from the output:
+
+1. **How many thermometers?** Stop where the next column gains less than it costs. If the part that does not repeat is known, look at the last row, which contains it: the squares add up, so a small gain vanishes in it.
+2. **Is a calibration of each device needed?** Compare the two tables. If the nominal model seems to be enough, check it on at least one real device.
+3. **What can the thermometers not tell apart?** It shows in the row with the largest error. With one or two thermometers, another one helps there. More calibration runs of that kind hardly do.
+4. **Is there a caution?** The scenario can have loads that no run reaches, for example a source that was off during the calibration. Then its row is an extrapolation, and the error can even grow with the number of thermometers.
+
+What the scenario does not list stays as in the reference state of each drawn device. The runs are the same for all devices. The errors here are over all 125 points of the volume and one new run of each kind, for other random devices than in the tables above. So the numbers differ a little from those.
+
 ## When does a memory pay?
 
 A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different state. The polynomial of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024) is valid only in thermal equilibrium, as the authors state.
