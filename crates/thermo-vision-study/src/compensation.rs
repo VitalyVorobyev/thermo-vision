@@ -21,9 +21,21 @@ pub enum CompensationError {
     /// There are no thermometers.
     #[error("there are no thermometers")]
     NoThermometers,
-    /// There are no states to learn from.
-    #[error("there are no observed states")]
+    /// There are no states, or no points at which to judge them.
+    #[error("there are no observed states or no points")]
     NoStates,
+    /// The device has no heat source with this id.
+    #[error("there is no heat source `{source_id}`")]
+    UnknownSource {
+        /// The id.
+        source_id: String,
+    },
+    /// A range is empty, not finite or not physical, or there is nothing to look at.
+    #[error("the conditions have no valid `{field}`")]
+    InvalidConditions {
+        /// The field of [`Conditions`](crate::Conditions).
+        field: &'static str,
+    },
     /// The states do not belong to the same thermometers.
     #[error("there are {found} readings instead of {expected}")]
     WrongNumberOfReadings {
