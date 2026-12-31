@@ -14,8 +14,15 @@ gate_test() { cargo test --workspace --all-features --locked --quiet; }
 gate_doc() { RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked --quiet; }
 gate_text() { cargo xtask check-docs; }
 gate_schema() { cargo xtask schemas --check; }
-# The crates that run in a browser.
-gate_wasm() { cargo check --locked --target wasm32-unknown-unknown -p thermo-vision-device -p thermo-vision-graph; }
+# The crates that run in a browser build for it, and give the same numbers there, bit by bit. The browser build is
+# optimised and the native one is not, so this also compares the two profiles.
+gate_wasm() {
+    local target
+    target=$(cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/') &&
+        cargo run --locked --quiet -p agreement >"$target/agreement.txt" &&
+        cargo build --locked --quiet --release --target wasm32-unknown-unknown -p agreement &&
+        node tools/agreement/compare.mjs "$target/agreement.txt" "$target/wasm32-unknown-unknown/release/agreement.wasm"
+}
 gate_deny() { cargo deny --locked check; }
 gate_book() { mdbook build book; }
 

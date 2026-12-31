@@ -6,13 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 1: thermal response
 
-### TV-006 Native and wasm agreement
-
-CI job that runs `device` and `graph` in wasm and compares the example's response with the native one.
-
-- Transcendental functions go through `libm` if the platforms disagree, as in `etendue-optics`.
-- **Done when** a difference above rounding fails CI.
-
 ## Preparation of phase 2
 
 ### TV-010 Optics from the image distance, in etendue

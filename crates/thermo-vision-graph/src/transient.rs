@@ -521,7 +521,7 @@ mod tests {
             let time = 100.0 * steps as f64;
             let (found, _) = warm_up(1e-3, steps, time);
             // The first body passes its heat on at once.
-            let slow = 25.0 * -(-time / 800.0).exp_m1();
+            let slow = 25.0 * -libm::expm1(-time / 800.0);
             assert!((found[1] - slow).abs() < 0.02, "{found:?} {slow}");
             assert!((found[0] - found[1] - 10.0).abs() < 1e-2, "{found:?}");
         }

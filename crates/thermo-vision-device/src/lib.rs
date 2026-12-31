@@ -19,6 +19,8 @@
 //!
 //! The crate reads and writes text, never files, and contains no thermal model.
 
+#![warn(clippy::disallowed_methods)]
+
 mod device;
 mod error;
 mod manifest;
