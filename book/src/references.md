@@ -1,7 +1,7 @@
 # References
 
 The note in brackets says how much of the work we read: **full**, **partial** (the sections we use), **abstract**, or **secondary** (we
-know its content only through another source and checked the formula ourselves). **Not read** marks works named as the origin of a method or tool.
+know its content only through another source; a formula was then checked independently). **Not read** marks works named as the origin of a method or tool.
 
 <a id="adamczyk-2018"></a>M. Adamczyk, P. Liberadzki, R. Sitnik. Temperature Compensation Method for Digital Cameras in 2D and 3D Measurement Applications. *Sensors* 18(11), 3685, 2018. [doi:10.3390/s18113685](https://doi.org/10.3390/s18113685) [full]
 
@@ -31,13 +31,15 @@ know its content only through another source and checked the formula ourselves).
 
 <a id="fan-2024"></a>Y. Fan, W. Feng, Z. Ren, B. Liu, D. Wang. Lumped Parameter Thermal Network Modeling and Thermal Optimization Design of an Aerial Camera. *Sensors* 24(12), 3982, 2024. [doi:10.3390/s24123982](https://doi.org/10.3390/s24123982) [partial]
 
+<a id="falk-2022"></a>A. Falk, O. Pop, J. Dopeux, L. Marsavina. Assessment of Strains Produced by Thermal Expansion in Printed Circuit Boards. *Materials* 15(11), 3916, 2022. [doi:10.3390/ma15113916](https://doi.org/10.3390/ma15113916) [partial]
+
 <a id="gmsh-2009"></a>C. Geuzaine, J.-F. Remacle. Gmsh: A 3-D finite element mesh generator with built-in pre- and post-processing facilities. *Int. J. Numerical Methods in Engineering* 79(11), 1309–1331, 2009. [doi:10.1002/nme.2579](https://doi.org/10.1002/nme.2579) [not read]
 
 <a id="hakkak-2007"></a>Hakkak, Farhani. Thermal Resistance in Satellite Bolted Joints. ICME2007, paper TH-10, 2007. [full]
 
 <a id="hale-1999"></a>L. C. Hale. Principles and Techniques for Designing Precision Machines. Thesis, Lawrence Livermore National Laboratory, 1999. [doi:10.2172/8431](https://doi.org/10.2172/8431) [partial]
 
-<a id="handel-2009"></a>H. Handel. Analyzing the Influences of Camera Warm-Up Effects on Image Acquisition. *IPSJ Trans. Computer Vision and Applications* 1, 12–20, 2009. [doi:10.2197/ipsjtcva.1.12](https://doi.org/10.2197/ipsjtcva.1.12) [abstract]
+<a id="handel-2009"></a>H. Handel. Analyzing the Influences of Camera Warm-Up Effects on Image Acquisition. *IPSJ Trans. Computer Vision and Applications* 1, 12–20, 2009. [doi:10.2197/ipsjtcva.1.12](https://doi.org/10.2197/ipsjtcva.1.12) [full]
 
 <a id="hansen-2012"></a>P. Hansen, H. Alismail, P. Rander, B. Browning. Online continuous stereo extrinsic parameter estimation. *Proc. CVPR 2012*, 1059–1066. [doi:10.1109/CVPR.2012.6247784](https://doi.org/10.1109/CVPR.2012.6247784) [abstract]
 
@@ -81,7 +83,7 @@ know its content only through another source and checked the formula ourselves).
 
 <a id="marsavina-2020"></a>L. Marsavina, A. Falk, O. Pop. Analysis of Printed Circuit Boards strains using finite element analysis and digital image correlation. *Frattura ed Integrità Strutturale* 14(51), 541–551, 2020. [doi:10.3221/IGF-ESIS.51.41](https://doi.org/10.3221/IGF-ESIS.51.41) [partial]
 
-<a id="mayr-2012"></a>J. Mayr, J. Jedrzejewski, E. Uhlmann, et al. Thermal issues in machine tools. *CIRP Annals* 61(2), 771–791, 2012. [doi:10.1016/j.cirp.2012.05.008](https://doi.org/10.1016/j.cirp.2012.05.008) [abstract]
+<a id="mayr-2012"></a>J. Mayr, J. Jedrzejewski, E. Uhlmann, et al. Thermal issues in machine tools. *CIRP Annals* 61(2), 771–791, 2012. [doi:10.1016/j.cirp.2012.05.008](https://doi.org/10.1016/j.cirp.2012.05.008) [secondary]
 
 <a id="naumann-2016"></a>A. Naumann, N. Lang, M. Partzsch, M. Beitelschmidt, P. Benner, A. Voigt, J. Wensch. Computation of thermo-elastic deformations on machine tools: a study of numerical methods. *Production Engineering* 10, 253–263, 2016. [doi:10.1007/s11740-016-0674-7](https://doi.org/10.1007/s11740-016-0674-7) [partial]
 
@@ -120,8 +122,6 @@ know its content only through another source and checked the formula ourselves).
 <a id="umeyama-1991"></a>S. Umeyama. Least-squares estimation of transformation parameters between two point patterns. *IEEE Trans. Pattern Analysis and Machine Intelligence* 13(4), 376–380, 1991. [doi:10.1109/34.88573](https://doi.org/10.1109/34.88573) [full]
 
 <a id="vandersanden-2013"></a>van der Sanden, Philips. FEM model based POD reduction to obtain optimal sensor locations for thermo-elastic error compensation. *euspen 13th Int. Conf.*, 2013. <https://www.euspen.eu/knowledge-base/ICE13317.pdf> [full]
-
-<a id="wang-chen-2025"></a>K.-C. Wang, C.-H. Chen. Athermal Design of Star Tracker Optics with Factor Analysis on Lens Power Distribution and Glass Thermal Property. *Photonics* 12(11), 1057, 2025. [doi:10.3390/photonics12111057](https://doi.org/10.3390/photonics12111057) [partial]
 
 <a id="wei-2023"></a>X. Wei, H. Ye, J. Zhou, S. Pan, M. Qian. A Regularized Regression Thermal Error Modeling Method for CNC Machine Tools under Different Ambient Temperatures and Spindle Speeds. *Sensors* 23(10), 4916, 2023. [doi:10.3390/s23104916](https://doi.org/10.3390/s23104916) [partial]
 

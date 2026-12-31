@@ -286,7 +286,6 @@ Sensor or board (handel, adamczyk-2018, daakir), case + mount + lens (zhou-2020)
 ## 4. Wanted as PDF, not readable from here
 
 Priority 1
-- handel-2009, doi:10.2197/ipsjtcva.1.12 (open access on J-STAGE; the connection failed from here)
 - daakir-2019, doi:10.1016/j.isprsjprs.2018.12.012 (open manuscript hal-01987463; bot check)
 - pan-2015, doi:10.1364/AO.54.010089 (KAUST repository; blocked)
 - ma-2019, doi:10.1016/j.optlaseng.2018.11.004 (origin of the thermal network)

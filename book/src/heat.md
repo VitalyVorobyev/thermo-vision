@@ -59,13 +59,13 @@ Air in a gap of a few millimetres does not circulate. It conducts, and a gap of 
 
 ## Joints
 
-The conductance of a joint is the least known number in the model. The theory is good: for prepared laboratory surfaces it agrees with measurements within
-4 to 14 % ([Yovanovich, 2005](references.md#yovanovich-2005)), and for a bolted joint with *measured* clamping force the mean difference was 12.7 %
+The conductance of a joint is the least known number in the model. The theory is good: for prepared laboratory surfaces it agrees with measurements to
+4 to 14 % (root mean square) ([Yovanovich, 2005](references.md#yovanovich-2005)), and for a bolted joint with *measured* clamping force the mean difference was 12.7 %
 ([Mantelli & Yovanovich, 1998](references.md#mantelli-1998)). In a real device, force, flatness and finish are unknown. [Hasselström & Nilsson
-(2012)](references.md#hasselstrom-2012) measured joints tightened by torque and warn that a model can be "several hundred percent off". They found about 1 W/K for one small screw.
+(2012)](references.md#hasselstrom-2012) measured joints tightened by torque and warn that a model can be "several hundred percent off". They found about 1 W/K for one small screw between nickel-plated parts in vacuum.
 
-Heat crosses near the screws. Between them there is almost no contact: in measurements quoted by [Hakkak & Farhani (2007)](references.md#hakkak-2007), the local
-conductance falls from 2560 W/(m²K) at the screw to 0.6 in the middle of the plate, in vacuum.
+Heat crosses near the screws. Between them there is almost no contact: in one test in vacuum, quoted by [Hakkak & Farhani (2007)](references.md#hakkak-2007), the local
+conductance fell from 2560 W/(m²K) at the screws to 5.7 in the middle of the plate.
 
 **Our choice.** A joint is entered as a total conductance with a range. If nothing better is known, the range (95 %) is a factor of 3 in both
 directions, and a factor of 10 for a joint nobody has looked at. These factors are our judgement.

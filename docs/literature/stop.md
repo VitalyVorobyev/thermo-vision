@@ -203,7 +203,7 @@ All displacements blocked: `sigma = -E alpha dT / (1 - 2 nu)` (hernandez-becerro
 
 ### 2.8 Bolt slip threshold (derived here, illustrative)
 Board held by screws on a block: slip starts when `E A |d alpha| dT > mu N`, so `dT_slip = mu N / (E A |d alpha|)`. Block rigid, board uniaxial, no hole clearance used.
-Example: E = 16.9 GPa, 13.5 ppm/K (marsavina-2020), section 20 x 1.6 mm, aluminium 24 ppm/K; mu = 0.2 and N = 200 N assumed: **7 K**. Within a normal warm-up, which is consistent with the slip explanation of adamczyk-2024. It assumes stiff clamps, so it is a lower estimate of dT.
+Example: E = 16.9 GPa, 13.5 ppm/K (marsavina-2020), section 20 x 1.6 mm, aluminium 24 ppm/K; mu = 0.2 and N = 200 N assumed: **7 K**; with 1800 N (Falk et al. 2022, screw at 0.7 N m) 63 K. For low clamping forces within a normal warm-up, which is consistent with the slip explanation of adamczyk-2024. It assumes stiff clamps, so it is a lower estimate of dT.
 
 ### 2.9 Athermal bond thickness (re-derived here; formulas not legible in the source)
 `h = r (a_c - a_o) / ( a_b - a_c + C [nu/(1-nu)] [a_b - (a_o + a_c)/2] )`, C = 0 Bayar, 1 modified van Bezooijen, 2 van Bezooijen.

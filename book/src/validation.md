@@ -36,14 +36,15 @@ The units of the coefficients and the object distance are not stated; we assumed
 implementation and not the ability to predict.
 
 **Strain error of a stereo system** ([Yu & Lubineau, 2019](references.md#yu-2019)). Given are the geometry and the displacement of lens and sensor per kelvin. The expected
-value is about 32 µε/K (*our calculation*), which lies in the range of 30 to 50 µε/K that [Pan et al. (2015)](references.md#pan-2015) measured on another system. The
+value is about 32 µε/K (*our calculation*), which lies in the range of 30 to 50 µε/K that [Pan et al. (2015)](references.md#pan-2015) measured. The two are not independent: the simulated geometry is that of the system of
+Pan et al., and the displacements were measured on a third camera. The
 published correction of the paper has to be used: a sign was wrong in the original.
 
 **Base of a scanner** ([Adamczyk et al., 2020](references.md#adamczyk-2020)). The computed change of 0.531 mm between the mounts at +25 K is the free expansion of aluminium. The measured
-length error of the scanner was about 44 ppm/K, twice as large as the expansion of the base alone. The cameras and the projector, which the paper treats as rigid,
+length error of the scanner was about 44 ppm/K (*our conversion*), twice as large as the expansion of the base alone. The cameras and the projector, which the paper treats as rigid,
 probably contribute the rest.
 
-**Drift of the principal distance.** A prediction for a camera with a metal barrel and a glass lens should fall into the band of these values:
+**Drift of the principal distance.** A prediction for a camera with a metal barrel and a glass lens should fall into the band of these values (*our conversions* to ppm/K):
 
 | Camera | Drift | Source |
 |---|---|---|
@@ -66,7 +67,7 @@ direction within half an hour?
 ## What the evidence does not cover
 
 - Baseline and relative rotation of a stereo rig against temperature: no published measurement that we could read.
-- Any machine vision lens: no published $df/dT$.
+- Any machine vision lens: no published $df/dT$ that we found.
 - Repeatability: one careful study of one camera model.
 
 A measurement that would help most is simple to describe: a stereo rig that looks at a stable target, thermometers on board, housing, mount and lens, and

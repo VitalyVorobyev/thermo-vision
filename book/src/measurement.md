@@ -55,8 +55,8 @@ stays at a few hundredths at the edge of the field.
 error is not evidence that the depth is right.
 
 This limits every method that corrects a stereo rig from its own images. [Dang et al. (2009)](references.md#dang-2009) track the calibration continuously from
-images. [Hansen et al. (2012)](references.md#hansen-2012) estimate five of the six parameters of the relative pose and keep the length of the baseline fixed, because
-images alone do not contain the scale. A model of the thermal expansion can supply what the images cannot show.
+images. [Hansen et al. (2012)](references.md#hansen-2012) estimate five of the six parameters of the relative pose and keep the length of the baseline fixed. Images alone
+do not contain the scale. A model of the thermal expansion can supply what the images cannot show.
 
 ## Approaches
 

@@ -47,15 +47,19 @@ Measured drift of real cameras falls into a surprisingly narrow band, although m
 | Apparent strain of a rigid object after warm-up | 70 to 230 µε | [Ma et al. (2012)](references.md#ma-2012) |
 | The same for a stereo system | 30 to 50 µε per kelvin | [Pan et al. (2015)](references.md#pan-2015) |
 | Principal distance of a 28 mm lens | about 35 ppm per kelvin | [Smith & Cope (2010)](references.md#smith-2010), our conversion |
-| Principal distance of phone cameras | about 60 to 85 ppm per kelvin of the battery | [Elias et al. (2020)](references.md#elias-2020), our conversion |
+| Principal distance of phone cameras | about 40 to 115 ppm per kelvin of the battery, depending on phone and run | [Elias et al. (2020)](references.md#elias-2020), our conversion |
 | Time until the drift settles | 40 minutes to 2 hours | several of the above |
 
 Three observations contradict what one might expect.
 
 **The drift can turn round.** In the experiment of Robson et al., the image moved one way for seven minutes, was back at its start
-after about thirty, and then went on in the other direction. The authors explain it by the top of the lens mount
-warming before the bottom, so that the lens first tilts and then recovers. The same image position therefore occurs at two very
+after about thirty, and then went on in the other direction. The authors explain it mainly by the top of the lens mount
+warming before the bottom, so that the lens first tilts and then recovers, and partly by the weight of the long lens. The same image position therefore occurs at two very
 different temperatures. A correction that reads one thermometer cannot be right both times.
+
+**Some cameras repeat well, others do not.** [Handel (2009)](references.md#handel-2009) repeated the warm-up of one camera five times over several weeks, and the size of the fitted rotation varied by half a percent.
+[Adamczyk & Nimura (2024)](references.md#adamczyk-2024) found the opposite for another camera with changes of the ambient temperature. Starting cold each time and passing through several temperatures are different tests, and only the
+second shows hysteresis.
 
 **A regulated sensor still drifts.** A camera that held its sensor at a constant 5 °C drifted nevertheless while its housing
 warmed up ([Adamczyk & Nimura, 2024](references.md#adamczyk-2024)). The sensor's temperature is not the temperature of

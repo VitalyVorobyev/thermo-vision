@@ -32,7 +32,7 @@ Observatory](references.md#hwo-2026) use a linear optical model of the same kind
 details.
 
 Delicata also shows where it goes wrong. Two ways to divide the same satellite into zones gave rotations that differed by 50 to 200 µrad for more than half of the
-values on one panel. The mathematics was right both times. The columns stood for something else: a zone at constant temperature has no gradient
+values on one panel, and no measurement was available to decide. The thesis does not name a single cause. Our reading is that the columns stand for different things: a zone raised by one degree has no gradient
 inside, and gradients are what bends a structure.
 
 ## What a layer of constant temperature loses

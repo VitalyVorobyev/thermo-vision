@@ -99,8 +99,7 @@ Two traps. The coefficient is published both *absolute* and *relative to air*; t
 change of focus.
 
 A real lens has many elements. Its $df/dT$ depends on the powers of all of them, on the glasses and on the air gaps. Without the prescription, it cannot be computed.
-[Wang & Chen (2025)](references.md#wang-chen-2025) show for a star tracker that the sum over thin elements misses most of the remaining drift once the glasses have
-been balanced. **We found no published $df/dT$ for any named machine vision lens.**
+**We found no published $df/dT$ for any named machine vision lens.**
 
 ## Approaches and our choice
 
@@ -128,7 +127,7 @@ both $f_x$ and the best focus at two temperatures can determine $df/dT$ and $dv_
 
 If the lens tilts on its mount or the sensor shifts on its board, the image moves. This is the largest visible effect in many
 measurements. In the experiment of [Robson et al. (2016)](references.md#robson-2016), a tilt of 46 µrad would explain a shift of 1.2 px, and a difference of about 3 K between the
-top and the bottom of the lens front would cause it (*our estimate*). The principal point of a calibration also absorbs a small rotation of
+top and the bottom of the lens mount would cause it (*our estimate*). The principal point of a calibration also absorbs a small rotation of
 the whole camera. The two are hard to tell apart in an experiment. In a model they are separate: a shift of the sensor changes the
 principal point, a rotation of the housing changes the pose.
 

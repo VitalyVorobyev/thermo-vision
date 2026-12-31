@@ -360,7 +360,7 @@ brackets); S = swyt-1994 Table 1 (range over handbooks) unless noted. A dash mea
   temperature. For screwed sensor boards the assumption fails; repeatability must be measured before compensating.
 - **Error combination.** RSS is standard under the GUM with independent inputs; hale-1999 calls it optimistic for
   budgets. Thermal contributions share one ambient temperature and are correlated, so RSS over them is wrong (our argument).
-- **More sensors or models of higher order.** Fit improves, prediction need not (wei-2023, liu-h-2022).
+- **More sensors or models of higher order.** Without regularisation, fit improves and prediction need not (liu-h-2022). With it, wei-2023 predicts best with all ten sensors (section 5.2).
 
 ### 4.4 Which input matters: an example (derived here, `gum_demo.py`)
 

@@ -13,7 +13,8 @@
 | Correction from the images themselves | needs no thermometers | blind to baseline and scale |
 
 Machine tools have the longest experience; [Mayr et al. (2012)](references.md#mayr-2012) review it. For cameras, [Adamczyk et al. (2018)](references.md#adamczyk-2018) and
-others fit polynomials of measured temperatures to the image drift.
+others fit polynomials of measured temperatures to the image drift. [Handel (2009)](references.md#handel-2009) describes the warm-up as a function of time instead, with two time constants for each
+parameter of the motion.
 
 ## What a few sensors can know
 
@@ -22,16 +23,20 @@ sit where they reveal the patterns that *move* something, not where it is hottes
 model: they rank patterns by their effect on the displacement, and then choose sensors that keep the amplification of noise low. [Koevoets & Dekkers (2011)](references.md#koevoets-2011) describe the
 related method that computes displacement directly from the sensors. The good results of the first study (a residue of 1 to 8 %) come from a simulation.
 
-## More sensors can make it worse
+## Many sensors need regularisation
 
-[Wei et al. (2023)](references.md#wei-2023) collected 46 series over one year on a machine tool. With more sensors, the fit to the training data improved from 4.0 to 1.9 µm, while
-the coefficients changed their signs, a warning that they no longer mean anything. Training data that covered different conditions reduced the prediction error from 4.4 to 2.8 µm, more than the choice
-between models did: a regularised linear model reached 2.8 µm and a recurrent neural network 3.5 µm. In the study of [Liu et al. (2022)](references.md#liu-h-2022), a regularised linear
-model reached 8.7 µm on new data and neural networks 16 to 22 µm.
+Thermometers in one device show similar curves. If two of them correlate with 0.99, the uncertainty of their coefficients in an ordinary least-squares fit grows by a factor of 7
+(*computed here*). [Wei et al. (2023)](references.md#wei-2023) collected 46 series over one year on a machine tool. With more sensors, the coefficients changed their signs, a warning that they no longer mean
+anything one by one. The *prediction* was nevertheless best with all ten sensors, because the authors used a regularised linear model that suppresses the superfluous ones.
 
-The cause is similar readings. If two sensors correlate with 0.99, the uncertainty of their coefficients grows by a factor of 7 (*computed here*).
+Two other findings deserve attention:
 
-**Our choice.** A linear model with regularisation on few sensors, placed by means of the thermal response. It is judged only by load histories that were not used for the fit, and these
+- **Varied training data matter as much as the model.** In the direction with the most detailed results, series chosen to cover different conditions gave a prediction error of 2.8 µm, series chosen at random 4.4 µm. The five
+  types of model spanned 2.8 to 4.6 µm. The regularised linear model was best, and a recurrent neural network reached 3.5 µm.
+- **The choice of sensors matters as much, too.** In the study of [Liu et al. (2022)](references.md#liu-h-2022), the same regularised linear model had an error of 15.0 µm with sensors chosen by the conventional method and 8.7 µm with
+  sensors chosen for stability. A neural network had 21.9 and 16.4 µm.
+
+**Our choice.** A regularised linear model, with sensors placed by means of the thermal response. Their number follows from the error on new data. It is judged only by load histories that were not used for the fit, and these
 must include a warm-up *and* a change of the ambient temperature.
 
 ## Warm-up is the hard case

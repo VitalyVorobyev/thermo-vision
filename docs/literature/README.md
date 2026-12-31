@@ -22,5 +22,10 @@ What was read, how completely, and what was taken from it. Search these files fo
 - `adamczyk-2024`: flexures reduced the horizontal spread (1.95 to 0.81 px) and not the vertical one (0.84 to 0.99 px), although the
   authors call the result repeatable.
 - `burmeister-2018` contains a slope of the opposite sign that its authors cannot explain.
-- Handel's papers are described differently by later authors. Only his abstracts were read.
+- Handel's papers are described differently by later authors. `handel-2009` was read in full (`papers/handel2009.pdf`): board +15 to 20 K; bi-exponential parameters;
+  C-mount lens stays fixed while the sensor moves; five warm-ups over weeks repeat (rotation 0.5 %). The older ones only as abstracts.
+- `wei-2023`: the prediction was best with all ten sensors (section 5.2). Regularisation, not few sensors, is its lesson.
+- `marsavina-2020` has the FR-4 data; the screw force of 1800 N at 0.7 N m is in Falk et al. 2022 (10.3390/ma15113916).
+- `yu-2019` and `pan-2015` share a geometry: their agreement is not independent evidence.
+- `wang-chen-2025` was read only through a summarising reader. Read the paper before citing it.
 - Values for filled plastics and epoxies in `thermal.md` come from search extracts. Replace them before use.

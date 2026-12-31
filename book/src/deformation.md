@@ -80,14 +80,15 @@ too large, and then the board slips. A simple estimate for the temperature chang
 $$\Delta T_{\text{slip}} = \frac{\mu N}{E A\, |\Delta\alpha|}$$
 
 with friction coefficient $\mu$, clamping force $N$, and modulus $E$ and cross-section $A$ of the board (*derived here*, for a rigid
-block and stiff clamps). With FR-4 data from [Marsavina et al. (2020)](references.md#marsavina-2020), a section of 20 mm × 1.6 mm, and
-the assumed values $\mu = 0.2$ and $N = 200$ N, the result is 7 K, well inside a normal warm-up.
+block and stiff clamps). With FR-4 data from [Marsavina et al. (2020)](references.md#marsavina-2020), a section of 20 mm × 1.6 mm and $\mu = 0.2$ (assumed), a clamping force of 200 N gives
+7 K, and the 1800 N that [Falk et al. (2022)](references.md#falk-2022) use for a small screw at 0.7 N m give 63 K. So a loosely clamped board slips in every warm-up and a well
+clamped one perhaps never. The clamping force decides, and it is rarely known.
 
 [Adamczyk & Nimura (2024)](references.md#adamczyk-2024) blame this effect for the camera that did not return to its state. They
-inferred the slip and did not observe it. When they replaced the screws by flexures, the horizontal scatter halved and the
-vertical one did not improve, so the explanation is not complete.
+inferred the slip and did not observe it. They rebuilt the camera with an invar block, flexures under the board and decoupled electronics. The spread at the same temperature then fell from 1.95 to 0.81 pixels
+horizontally, but went from 0.84 to 0.99 pixels vertically. The explanation is not complete, and the improvement cannot be assigned to the flexures alone.
 
-Joints also decide how well a finite element model can do. [Eliot et al. (2010)](references.md#eliot-2010) reached agreement within 10 %
+Joints also decide how well a finite element model can do. [Eliot et al. (2010)](references.md#eliot-2010) reached agreement within 10 % or the tolerance of the test
 with holographic measurements of bolted and glued samples, but only after choosing the right contact: for one bolted sample, a model
 with sliding washers matched and one with fixed washers did not.
 
