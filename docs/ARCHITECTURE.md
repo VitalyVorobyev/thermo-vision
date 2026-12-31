@@ -18,7 +18,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 |---|---|---|
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
-| `optics` | thermal laws of lens, barrel and sensor; drifted `CameraParams` and `CalibratedRig` | no |
+| `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus | yes |
 | `study` | measurement error, error budget, uncertainty, compensation | no |
 | `cli` | the program `thermo-vision` | no |
 | `wasm`, then `web/` | browser kernel, React studio | no |

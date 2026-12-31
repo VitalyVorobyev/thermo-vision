@@ -119,10 +119,11 @@ What the optics need:
 | `principal_point_slope` | motion of the rear principal point inside the lens towards the scene, per kelvin and divided by $f$ | [0 ± 10 ppm/K](lens.md#where-dfdt-comes-from) for a short glass lens |
 | `pupil_magnification_slope` | $\frac{1}{m_p}\frac{dm_p}{dT}$ | 0 ± 10 ppm/K, our assumption; at small magnification it hardly matters |
 
-None of them has a default. An assumed value is written into the file as assumed, so that a result can show its share. So far, the library checks these numbers and computes nothing with them.
+None of them has a default. An assumed value is written into the file as assumed, so that a result can show its share.
 
 **Why the focus distance and not the image distance?** The image distance decides the focus through the small difference $v_0 - f$. In the example, 0.1 mm more or less in a drawing would put the sharp plane at 0.44 m or 0.97 m.
-The focus distance is known much better than that. The place of the lens frame only says between which points the material expands, and there 0.1 mm of 12.8 mm do no harm.
+The focus distance is known much better than that. The place of the lens frame only says between which points the material expands, and there 0.1 mm of 12.8 mm do no harm. The library compares the distance between the two frames with the image distance from the optics and refuses a difference
+of more than 5 %, or a sensor frame that lies off the axis by more than 0.5 % of that distance. The message contains the right place.
 
 The entrance pupil belongs to the lens frame. Its distance from the origin has the expansion coefficient of the part that carries the frame and the temperature of the lens. The pixel pitch follows the expansion of the sensor's `material`. For a sensor whose package
 dominates, enter a material with the expansion of the package.
@@ -151,4 +152,3 @@ Dimensions and poses hold in this state.
   that uses nodes of other parts.
 - A part that is held twice is found only if both joints are in the file.
 - Lenses that are telecentric on the side of the object have their entrance pupil at infinity and cannot be described.
-- The places of sensor and lens are not yet compared with the image distance that follows from the optics.

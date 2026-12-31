@@ -47,6 +47,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "etendue-optics"
+version = "0.5.1"
+source = "git+https://github.com/VitalyVorobyev/etendue?tag=v0.5.1#d0fa22a5b2f7140a34b7ead3bfc2fdfe5bc7884d"
+dependencies = [
+ "libm",
+ "nalgebra",
+]
+
+[[package]]
 name = "glam"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,6 +490,16 @@ name = "thermo-vision-graph"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "nalgebra",
+ "thermo-vision-device",
+ "thiserror",
+]
+
+[[package]]
+name = "thermo-vision-optics"
+version = "0.1.0"
+dependencies = [
+ "etendue-optics",
  "nalgebra",
  "thermo-vision-device",
  "thiserror",

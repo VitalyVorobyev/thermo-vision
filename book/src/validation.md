@@ -25,7 +25,7 @@ the model, but a match does not confirm it.
 | Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
 | Sum of loads | superposition |
 
-What the library computes so far, temperatures and motions, runs as tests against these cases:
+What the library computes so far, temperatures, motions and the drift of a camera, runs as tests against these cases:
 
 | Case | Largest deviation |
 |---|---|
@@ -38,8 +38,12 @@ What the library computes so far, temperatures and motions, runs as tests agains
 | Sum of loads in a linear network | 1.3 · 10⁻¹² K of 418 K |
 | Free expansion, linear gradient | below 10⁻¹⁸ of motions from 10⁻⁵ to 10⁻³ (rad or m) |
 | Bimetal strip after Timoshenko | below 10⁻¹⁴ relative |
+| Shift of a pixel against an exact ray through the moved and heated camera | below 10⁻⁸ px of 0.5 px and more |
+| Defocus against the lens equation | below 10⁻¹³ m of 0.1 µm and more |
+| Uniform camera, uniform temperature | below 10⁻¹¹ px |
+| Change of the focal length alone with $m_p = 1$ | scale unchanged, focus not |
 
-A native build and one for browsers give the same bits for all results of the example. The cases with cameras come with the camera model.
+A native build and one for browsers give the same bits for temperatures and motions of the example.
 
 ## Published measurements (P)
 
