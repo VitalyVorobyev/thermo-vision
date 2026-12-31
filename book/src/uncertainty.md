@@ -37,14 +37,15 @@ For design budgets, [Hale (1999)](references.md#hale-1999) calls the plain sum t
 of the cube of all combinations.
 
 **An example** (*computed here*). A camera releases 2.5 W. It loses 0.10 W/K to the air, and through a joint of 0.5 W/K into a bracket that passes on 0.15 W/K. It gets
-11.6 K warmer. Now let the power be uncertain by 10 %, the air path by 25 %, the bracket by 10 % and the joint by a factor of 3 (standard uncertainties):
+11.6 K warmer. Let the power and the bracket be uncertain by 10 % and the air path by 25 % (standard uncertainties, lognormal). For the joint, take a range (95 %) of a factor of 3, and
+then of a factor of 10:
 
-| Method | 95 % interval |
-|---|---|
-| Linear propagation | 6.9 to 16.4 K |
-| Monte Carlo | 8.1 to 19.5 K |
+| Method | Joint within a factor of 3 | Joint within a factor of 10 |
+|---|---|---|
+| Linear propagation | 7.7 to 15.5 K | 6.7 to 16.5 K |
+| Monte Carlo | 8.3 to 16.5 K | 8.1 to 20.1 K |
 
-The linear method misses the hot end, the one that matters. A joint can get arbitrarily bad, but not better than perfect.
+With a badly known joint, the linear method misses the hot end, the one that matters. A joint can get arbitrarily bad, but not better than perfect.
 
 **Our choice.** Linear shares for the ranking, since they are instant and easy to read. Monte Carlo for the interval, with a fixed seed so that results can be repeated. The
 two are compared, and a clear difference is reported.

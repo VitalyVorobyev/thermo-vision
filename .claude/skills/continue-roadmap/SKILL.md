@@ -10,7 +10,7 @@ You are the architect. Repeat this loop until the phase gate passes, the user st
 ## 1. Orient
 
 - `git fetch`, `git status`, `gh pr list`, `gh run list --limit 5`. Finish or close what is open before starting more.
-- Read `docs/status.md`, the current phase in `docs/ROADMAP.md`, `docs/backlog.md`. If text and code disagree, the code is
+- Read `docs/status.md`, the current phase in `docs/ROADMAP.md`, the first tasks in `docs/backlog.md`. If text and code disagree, the code is
   right: fix the text.
 - Say in two or three sentences which task comes next and what will show that it is done.
 

@@ -35,7 +35,7 @@ normal or the motion in the plane.
 ## The weights matter
 
 Meshes are finer near holes and edges. If all nodes count the same, the fine region dominates. We bent a square face of 20 mm symmetrically,
-so that its true rotation is zero, and meshed one half ten times finer than the other (*computed here*):
+with a curvature of 0.0096 per metre (2 K across 5 mm of aluminium), so that its true rotation is zero, and meshed the outer quarter on one side ten times finer than the rest (*computed here*):
 
 | Weights | False rotation |
 |---|---|
@@ -44,8 +44,9 @@ so that its true rotation is zero, and meshed one half ten times finer than the 
 
 None of the publications we read gives a rule for the weights. Structural solvers leave the choice to the user.
 
-**Our choice.** The linearised fit, weighted by area: the weight of a node is the integral of its shape function over the face. The result
-always includes the remaining deformation as a root mean square value.
+**Our choice.** The linearised fit as an integral over the face: the sums run over the integration points of the surface elements, whose weights are positive and add up to the area, and the
+displacement is interpolated there. Giving each node the integral of its shape function looks equivalent, but for quadratic triangles this weight is zero at the corners, and for some quadrilaterals
+it is negative. The result always includes the remaining deformation as a root mean square value.
 
 ## What the covariance of the fit does not tell
 

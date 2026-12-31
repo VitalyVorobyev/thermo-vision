@@ -11,7 +11,7 @@ A phase is done when its gate runs as a test in this repository and the book des
 Crates `device` and `graph`: from a manifest to a `ThermalResponse`, steady and transient.
 
 **Gate** (evidence A): conduction in series and parallel, a cooling fin, lumped warm-up, free expansion, bending by a
-gradient, the bimetal strip; energy balance; superposition; equal numbers in native and wasm.
+gradient, the bimetal strip; energy balance; superposition; native and wasm agree to rounding.
 
 ## Next: phase 2, camera drift
 

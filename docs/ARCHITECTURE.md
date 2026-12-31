@@ -28,14 +28,16 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 
 `device`, `graph` and `optics` compile to wasm and do no I/O. The files are read by the CLI or the host page.
 
+Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, example devices in `examples/`.
+
 ## Shared types
 
 **Device Manifest.** One versioned JSON document: parts and materials, thermal nodes and couplings, heat sources, the
-mechanical tree, cameras with their optics, the reference state. Unknown fields are errors. Every physical value has
-`value`, `range` and `source`, where the source is `measured`, `datasheet`, `literature` or `assumed`.
+mechanical tree, cameras with their optics, the reference state. Unknown fields are errors. Every physical value carries its 95 %
+range and its source. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
 
 **`ThermalResponse`.** The reference state, the operating point of the linearisation, an ordered list of named loads
-(ambient temperature, each heat source), and per unit load: the small motion of every named frame (6 numbers) and the
+(ambient temperature, each heat source), and per unit change of a load: the small motion of every named frame (6 numbers) and the
 temperature change of every named node. Steady state gives one matrix; a transient gives one per time sample. It also states its
 range of validity and contact assumptions ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
 
@@ -76,4 +78,4 @@ subtract.
    are reported.
 4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
    moves for a scene scaled alike.
-5. Native and wasm give the same numbers.
+5. Native and wasm agree to rounding, with the tolerance stated in the test.

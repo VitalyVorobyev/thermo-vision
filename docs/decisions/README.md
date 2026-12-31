@@ -11,3 +11,4 @@ One page per decision that had a real alternative. Edit the page when the decisi
 | [D-005](005-dependencies.md) | What may be depended on, and how it is pinned |
 | [D-006](006-fem-boundary.md) | thermo-fem owns the field format and solver parity |
 | [D-007](007-budget-terms.md) | The budget separates repeatable, uncertain and non-repeatable drift |
+| [D-008](008-manifest-semantics.md) | Meaning of ranges, reference state and version in the manifest |

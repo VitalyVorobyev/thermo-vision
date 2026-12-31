@@ -13,12 +13,14 @@ Crate `thermo-vision-device`. Types, JSON Schema and validation for the document
 - Contents: parts with material and dimensions; thermal nodes (capacity from part volume or given) and couplings (conduction
   through a bar or plate, joint as a total conductance in W/K or per area, convection, radiation, direct conductance); heat sources; ambient;
   mechanical links; camera frames; reference state. Optics fields come with phase 2, but the version rule must allow them.
-- A physical value is `{ value, range, source }`. A small built-in material table uses the same type; its sources are in
-  the bibliography.
+- Values, reference state and version follow D-008. A small built-in material table uses the same value type; its sources are in
+  the bibliography, and what `literature/thermal.md` marks "secondary" stays out. Read section 4.5 there.
 - A link names the nodes that give its mean temperature, and optionally two nodes and a thickness that give its gradient.
+- A joint can be marked as released, which opens a mechanical loop (D-003).
 - Errors name the element: unknown reference, floating thermal node, closed mechanical loop, non-physical value, unknown field.
 - **Done when** an example stereo rig (two cameras on an aluminium bar, one warm board) round-trips through JSON, the schema
-  is generated and checked for drift by an `xtask`, and every error has a test.
+  is generated and checked for drift by an `xtask` that `scripts/gates.sh` runs, a gate builds the crate for
+  `wasm32-unknown-unknown`, every error has a test, and a book section describes the document.
 - Start with the skill `algo-design`: this type shapes everything after it.
 
 ### TV-002 Steady thermal network
@@ -51,12 +53,14 @@ link; explicit bimetal link.
 Compose TV-002 to TV-004: a column per load, steady and per time sample; the linearisation error from a full solve.
 
 - The response states its range of validity and contact assumptions, and never has one column per zone (D-002).
+- The response is the derivative at the operating point (tangent conductances) and multiplies load *changes*; the state comes from the full
+  solve (secant conductances). A test shows that mixing them up fails.
 - **Done when** superposition holds to rounding for a linear network, the reported linearisation error matches the full solve
   for a radiating one, and the example rig gives a response that the book shows.
 
 ### TV-006 Native and wasm agreement
 
-CI job that builds `device` and `graph` for `wasm32-unknown-unknown` and compares the example's response with the native one.
+CI job that runs `device` and `graph` in wasm and compares the example's response with the native one.
 
 - Transcendental functions go through `libm` if the platforms disagree, as in `etendue-optics`.
 - **Done when** a difference above rounding fails CI.

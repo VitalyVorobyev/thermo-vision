@@ -42,13 +42,13 @@ the natural solution.
 
 ## Images and thermometers complement each other
 
-[The measurement chapter](measurement.md#what-a-stereo-system-can-notice-by-itself) shows that a stereo rig sees a pitch or a roll in its own images, but not a longer baseline, a changed common scale or a
+[The measurement chapter](measurement.md#what-a-stereo-system-can-notice-by-itself) shows that a stereo rig sees a pitch clearly in its own images and a roll weakly, but not a longer baseline, a changed common scale or a
 small convergence. The thermal model predicts exactly these. A combination should therefore do better than either. This is a hypothesis; we have not tested it.
 
 ## The floor
 
 What does not repeat cannot be compensated. An estimate of the possible gain must subtract it first:
 
-$$\text{remaining error} \;\geq\; \text{non-repeatable drift} + \text{error of the calibration used for the fit}.$$
+$$\text{remaining error} \;\geq\; \text{non-repeatable drift} .$$
 
-If this floor is already too high, the mechanics have to change. Compensation is not the tool for it.
+The error of the measurements used for the fit comes on top. If both are independent, they combine as the root of the sum of squares. If this floor is already too high, the mechanics have to change. Compensation is not the tool for it.

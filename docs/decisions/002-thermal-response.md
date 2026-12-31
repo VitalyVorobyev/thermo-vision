@@ -18,7 +18,8 @@ contributions directly from the columns. Influence matrices are established prac
 - Self-check: a uniform change of a body of one material gives pure growth and no rotation.
 
 **Limits.** Natural convection and radiation are nonlinear. The network is solved with them at an operating point, and
-the response is the derivative there; the error of the linearisation is computed by a full solve and reported. Polymers above
+the response is the derivative there, so it applies to *changes* of the loads from the reference state, never to the full loads (a painted
+camera: 15 % too small). The converged (secant) conductances give the state, not the response. The error of the linearisation is computed by a full solve and reported. Polymers above
 their glass transition need another response. A slipping joint is outside the model ([D-007](007-budget-terms.md)).
 
 **Rejected.** Tier-specific outputs joined later (two code paths for everything downstream); a sweep with fitted curves.

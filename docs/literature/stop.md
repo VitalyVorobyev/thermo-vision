@@ -192,7 +192,7 @@ Examples: (a) equal E and thickness: kappa = 1.5 (a2-a1) dT / h. (b) steel/alumi
 
 ### 2.5 Two parallel posts at different temperature (derived here)
 Tilt = `alpha L dT / b`. L = 50 mm, spacing b = 40 mm, dT = 1 K: 30 urad.
-If the posts are part of a stiff closed loop, the motion is the stiffness-weighted mean `sum k_i alpha_i L dT_i / sum k_i`, which a tree without stiffness cannot produce.
+If the plate cannot tilt (a guide, a stiff closed loop), the motion is the stiffness-weighted mean `sum k_i alpha_i L dT_i / sum k_i`, which a tree without stiffness cannot produce.
 
 ### 2.6 Kinematic mounts (derived here)
 - Three radial V-grooves at 120 deg: each groove lets its ball move radially, so uniform relative expansion leaves the centre fixed with no rotation.
@@ -213,12 +213,12 @@ Example (frater-2012: BK7 7.1, 6061 24 ppm/K, r = 12.7 mm): adhesive 2216 (102 p
 Cube 10 mm, 1331 nodes, noise 5e-5 mm: translation 1.37e-6 mm, rotation 1.76e-5 deg. The paper prints 1.37e-6 mm and 1.8e-5 deg (Sec. 5.4).
 
 ### 2.11 Weights matter (derived here)
-Face 20 x 20 mm bent symmetrically with kappa = 9.6e-6 /mm, element spacing 0.25 mm on one side and 2.5 mm on the other. True rotation is zero.
+Face 20 x 20 mm bent symmetrically with kappa = 9.6e-6 /mm, element spacing 0.25 mm for x > 5 mm and 2.5 mm elsewhere. True rotation is zero.
 
 | Weights | Spurious rotation | Translation at centre |
 |---|---|---|
 | Node count | 12.8 urad | -334 nm |
-| Facet area | 0.42 urad (midpoint quadrature error) | -317 nm |
+| Facet area (nodal shape-function weights fail for quadratic faces: zero or negative at corners) | 0.42 urad (midpoint quadrature error) | -317 nm |
 | Exact | 0 | -320 nm |
 
 Even with exact weights, the frame moves by the mean sag `kappa <r^2>/2` relative to the centre. "The" motion of a bent face depends on the chosen region and weights.

@@ -19,7 +19,7 @@ the pupil magnification $m_p$. In image space the rays leave with slopes divided
 
 $$c = \frac{v_0}{m_p} + f\left(1 - \frac{1}{m_p}\right).$$
 
-**The principal distance is a weighted mean of image distance and focal length.** This is formula (4) of [Aggarwal & Ahuja (2001)](references.md#aggarwal-ahuja-2001)
+**The principal distance is a combination of image distance and focal length, with weights that add up to 1.** For $m_p > 1$ it lies between the two. This is formula (4) of [Aggarwal & Ahuja (2001)](references.md#aggarwal-ahuja-2001)
 in other variables. [Steger (2017)](references.md#steger-2017) uses the same geometry for tilted lenses.
 
 Pupil magnifications of real lenses are far from 1:
@@ -58,13 +58,15 @@ $$\frac{d(v_0 - v)}{dT} = \frac{dv_0}{dT} - (1+m)^2\,\frac{df}{dT} + m^2\,\frac{
 
 An example: $f = 25$ mm, object at 500 mm, $df/f = 5$ ppm/K, aluminium between lens and sensor (23.6 ppm/K), constant $m_p$:
 
+The scale columns are changes of $f_x$ and contain the expansion of the sensor, −2.56 ppm/K, in every row.
+
 | What changes | Scale, $m_p = 1$ | Scale, $m_p = 2.7$ | Focus |
 |---|---|---|---|
 | only $f$ | −2.6 ppm/K | +0.5 ppm/K | −0.14 µm/K |
 | only the mount | +21.0 ppm/K | +6.5 ppm/K | +0.62 µm/K |
 | both | +21.0 ppm/K | +9.6 ppm/K | +0.48 µm/K |
 
-The same mechanics cause a scale drift that differs by a factor of three between two lenses, only because of their pupils.
+With the same mechanics and the same glass, the scale of one lens drifts more than twice as much as that of the other, only because of their pupils.
 
 **A lens made athermal for focus still drifts in scale.** Setting the focus drift to zero requires $dv_0 = (1+m)^2 df$, and the scale then changes with
 $f$. Manufacturers of temperature-stabilised lenses advertise a constant focus. That says nothing about a constant calibration.
@@ -137,6 +139,6 @@ A sensor on its package also curves with temperature, like a bimetal strip. This
 - **Distortion** is held constant. [Smith & Cope (2010)](references.md#smith-2010) found no trend of the distortion coefficients over 30 K.
   Phone cameras with plastic lenses may differ.
 - **A radial gradient inside a lens** can matter more than uniform heating. For a single N-BK7 element with $f = 25$ mm, 4 mm thick and with 6 mm
-  semi-aperture, one kelvin between the centre and the edge changes $f$ by about 29 ppm (*derived here*), against 1.3 ppm for one kelvin of uniform
+  semi-aperture, one kelvin between the centre and the edge changes $f$ by about 33 ppm (*derived here*, with the absolute coefficient of the index and a free expansion of the thickness), against 1.3 ppm for one kelvin of uniform
   heating. The model does not include it and should warn when a heat source sits next to the lens.
 - **Play in threads and loose elements** are not modelled. They belong to the part that does not repeat.

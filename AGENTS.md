@@ -6,7 +6,7 @@ model → measurement error. Rust library and CLI first, a browser studio later.
 ## Start of a session
 
 Read this file, [`docs/status.md`](docs/status.md), the current phase in [`docs/ROADMAP.md`](docs/ROADMAP.md) and the
-top of [`docs/backlog.md`](docs/backlog.md). `/continue-roadmap` runs the whole loop. Read the rest when the task needs it:
+first tasks in [`docs/backlog.md`](docs/backlog.md). `/continue-roadmap` runs the whole loop. Read the rest when the task needs it:
 
 | When you | Read |
 |---|---|
@@ -87,5 +87,6 @@ publish releases there. Ask the owner before:
 - the first publication of any new package name,
 - anything that costs money or changes repository settings or visibility.
 
+Siblings are checked out in `~/vision` (calibration-rs, etendue, lab-ui, vision-metrology and others) and `../thermo-fem`.
 `../thermo-fem` belongs to its own session: open issues or small pull requests from a separate clone, and never edit that
 checkout. In every sibling, assume that someone else is working: use a new worktree from a fresh `origin/main`.

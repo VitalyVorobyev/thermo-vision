@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks a pull request must pass. CI runs this file, so a local pass is a CI pass.
+# The checks a pull request must pass. CI runs this file, and also checks the minimum Rust version.
 #
 #   scripts/gates.sh            every gate
 #   scripts/gates.sh fmt test   some of them

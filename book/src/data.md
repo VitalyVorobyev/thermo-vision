@@ -39,7 +39,7 @@ source for them that is good enough for a default.
 |---|---|---|
 | Natural convection, wall of 30 mm, 5 to 30 K | 5.4 to 8.0 W/(m²K) | computed here |
 | The same, 300 mm | 2.8 to 4.2 W/(m²K) | computed here |
-| Radiation, 20 to 60 °C | 6.0 to 7.2 W/(m²K) × emissivity | computed here |
+| Radiation, surface at 20 to 60 °C, surroundings at 20 °C | 5.7 to 7.0 W/(m²K) × emissivity | computed here |
 | Aluminium on aluminium, 1 to 10 bar, in air | 2 200 to 12 000 W/(m²K) | Lienhard & Lienhard |
 | Steel on steel, in air | 2 000 to 3 700 W/(m²K) | Lienhard & Lienhard |
 | One small screw at 1.1 N m | about 1 W/K | [Hasselström & Nilsson (2012)](references.md#hasselstrom-2012) |

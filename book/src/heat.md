@@ -39,7 +39,7 @@ network, while the [mechanical model](deformation.md) is a tree.
 
 ## Air and radiation
 
-A small camera loses about as much heat by radiation as by natural convection. For a body near room temperature, radiation counts for 6 to 7 W/(m²K) times
+A small painted or anodised camera loses about as much heat by radiation as by natural convection. For a body near room temperature, radiation counts for 6 to 7 W/(m²K) times
 the emissivity. Natural convection on a wall 30 mm high gives 5 to 8 W/(m²K) for 5 to 30 K, computed with the Churchill-Chu correlation as printed in
 [Lienhard & Lienhard (2024)](references.md#lienhard-2024).
 
@@ -51,8 +51,8 @@ vertical walls, no heat into the mount):
 | painted or anodised, emissivity 0.9 | 21 K |
 | bare metal, emissivity 0.05 | 33 K |
 
-Both conductances depend on the temperature. The network is solved repeatedly until they fit, and the [linear response](response.md) is taken at that
-point. For radiation, $T_m$ is the mean of surface and ambient temperature. Using the ambient temperature instead gives an error of 10 % at 20 K; with the
+Both conductances depend on the temperature. The network is solved repeatedly until they fit. This gives the state. The [linear
+response](response.md#when-it-is-only-approximately-linear) is the derivative there and uses other, larger conductances. For radiation, $T_m$ is the mean of surface and ambient temperature. Using the ambient temperature instead gives an error of 10 % at 20 K; with the
 mean, it is 0.1 %.
 
 Air in a gap of a few millimetres does not circulate. It conducts, and a gap of 2 mm counts for 13 W/(m²K).
@@ -67,7 +67,8 @@ The conductance of a joint is the least known number in the model. The theory is
 Heat crosses near the screws. Between them there is almost no contact: in measurements quoted by [Hakkak & Farhani (2007)](references.md#hakkak-2007), the local
 conductance falls from 2560 W/(m²K) at the screw to 0.6 in the middle of the plate, in vacuum.
 
-**Our choice.** A joint is entered as a total conductance with a range. If nothing better is known, the range is a factor of 3 in both directions. This factor is our judgement.
+**Our choice.** A joint is entered as a total conductance with a range. If nothing better is known, the range (95 %) is a factor of 3 in both
+directions, and a factor of 10 for a joint nobody has looked at. These factors are our judgement.
 
 A joint that conducts ten times better than what follows it no longer matters. It is often easier to design such a joint than to know its value.
 

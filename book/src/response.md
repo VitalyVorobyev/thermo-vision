@@ -10,12 +10,12 @@ contacts neither open nor slip. Then temperature is linear in the loads and disp
 loads is the sum of the answers.
 
 It is enough to compute one **unit case** per load: ambient temperature +1 K, first heat source 1 W, second heat source 1 W. The results are the columns
-of a matrix $M$, and every steady state follows from a multiplication:
+of a matrix $M$. The drift between the state of calibration and any other state follows from a multiplication:
 
-$$y = M\, q .$$
+$$\Delta y = M\, \Delta q .$$
 
-$q$ holds the loads. $y$ holds the motion of every camera mount (three rotations and three translations each) and the temperatures of the
-nodes that the optics need. For a warm-up, there is one such matrix per point in time after a load is switched on.
+$\Delta q$ holds the changes of the loads. $\Delta y$ holds the motion of every camera mount (three rotations and three translations each) and the temperature
+changes of the nodes that the optics need. For a warm-up, there is one such matrix per point in time after a load is switched on.
 
 Two properties make this form valuable. The columns are the contributions of the single causes, so the ranking of causes can be read off. And
 changing the loads costs nothing, which allows an interactive tool.
@@ -59,8 +59,13 @@ One temperature per part gives no bending at all. A model of this kind can look 
 ## When it is only approximately linear
 
 Natural convection and radiation grow faster than the temperature difference. The model is then solved with them at an **operating point**, for example the
-device switched on in a room at 25 °C, and the matrix is the derivative at that point. Its error for other loads is found by
-solving the nonlinear model there and comparing.
+device switched on in a room at 25 °C, and the matrix is the derivative at that point.
+
+Derivative and state are two different things. The converged state obeys $y_0 = K_s\, q_0$ with conductances that belong to the total temperature
+difference; the derivative uses the larger conductances of a *small additional* difference. For the painted camera box in the [chapter on heat
+transfer](heat.md#air-and-radiation) they differ by 17 %. So $M$ may be multiplied only with changes of the loads, never with the full loads. Multiplying it by the total power would
+give a temperature rise that is about 15 % too small. For large changes, the nonlinear model is solved at both states, and the difference to
+$M\,\Delta q$ is reported as the error of the linearisation.
 
 A response therefore always comes with the state in which it was computed, the range for which it is meant, and the assumptions about contacts. A joint that slips
 is outside of any linear model; it enters the [uncertainty](uncertainty.md) instead.

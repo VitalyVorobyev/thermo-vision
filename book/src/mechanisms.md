@@ -18,18 +18,21 @@ The first three are elastic and can be computed. The fourth is history: it can o
 ## Orders of magnitude
 
 Take two parallel cameras 100 mm apart that look at an object 1 m away. The focal length is 8 mm, the bar and the
-barrels are aluminium, the sensors are silicon. The error of the measured depth is (*derived here*; the formulas are in
+barrels are aluminium, the sensors are silicon, and the lenses are treated as thin (pupil magnification 1, constant focal length). The error of the measured depth is (*derived here*; the formulas are in
 [Measurement error](measurement.md)):
 
 | Cause | Change of the camera model | Depth error |
 |---|---|---|
 | Everything 20 K warmer: the bar | baseline +472 ppm | −0.47 mm |
 | Everything 20 K warmer: the barrels | principal distance +421 ppm | −0.42 mm |
-| Bar 1 K warmer on one side than on the other, 10 mm thick | cameras converge by 236 µrad (0.014°) | +2.4 mm |
+| Bar 10 mm thick, its back 1 K warmer than its front | cameras converge by 236 µrad (0.014°) | +2.4 mm |
 | One sensor shifts sideways by 1 µm | principal point moves by 1 µm | 1.25 mm |
 
+If the front is warmer, the cameras diverge and the sign changes. For a lens with pupil magnification 2.7, the error from the barrels is less than half as large, see [Lens and
+sensor](lens.md).
+
 One kelvin *across* the bar does more harm than twenty kelvin of the *whole* bar. This is a property of this geometry, not a law:
-at a third of the distance, or with a thicker bar, the order changes. That is the reason to compute a budget for each device
+at a distance of 0.2 m, or with a bar five times thicker, both errors are equal. That is the reason to compute a budget for each device
 instead of trusting a rule of thumb.
 
 ## What has been measured

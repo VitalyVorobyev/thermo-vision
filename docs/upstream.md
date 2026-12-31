@@ -18,7 +18,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | etendue | map from optics to pixel homography as plain numbers in `etendue-optics` (today `etendue-core/src/optics/camera.rs`, bound to a calibration-rs type) | phase 2 | same issue |
 | calibration-rs | essential and fundamental matrix from known poses; public SE(3) and SO(3) exponential and logarithm | phase 3 | [calibration-rs issue](https://github.com/VitalyVorobyev/calibration-rs/issues/608) |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
-| thermo-fem | several load cases per solve; nodal area weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
+| thermo-fem | several load cases per solve; integration points and weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
 | lab-ui | signed contribution chart (tornado) | phase 5 | not requested |
 | lab-ui | mesh with scalar colours and displacement; picking of faces | phases 5, 7 | not requested |
 

@@ -26,16 +26,17 @@ Let the temperature vary linearly through the thickness, $T = G z$. The displace
 $$u = \alpha G \left( xz,\; yz,\; \tfrac12\left(z^2 - x^2 - y^2\right) \right)$$
 
 has equal expansion in all directions at every point and no shear, so it causes no stress. It is therefore the exact solution for a
-free body of *any* shape (*derived here*). A plate of thickness $h$ with the temperature difference $\Delta T_h$ between its faces takes
+free body of *any* shape made of one material (*derived here*). A plate of thickness $h$ with the temperature difference $\Delta T_h$ between its faces takes
 the curvature
 
 $$\kappa = \frac{\alpha\, \Delta T_h}{h},$$
 
-and its ends turn against each other by $\kappa L$. With 2 K across 5 mm of aluminium and a length of 60 mm, that is 576 µrad,
-and the middle rises by 17 µm.
+and its ends turn against each other by $\kappa L$. With 2 K across 5 mm of aluminium and a length of 60 mm, that is 566 µrad,
+and the middle rises by 4 µm against the ends.
 
-This case is also a strict test for a finite element model. Its displacement is a quadratic polynomial, so quadratic elements must
-give it without error on any mesh.
+This case is also a strict test for a finite element model. Its displacement is a quadratic polynomial, so quadratic elements with straight
+edges must give it without error, on any mesh and with any support that adds no force. Elements with curved edges do not contain all quadratic polynomials and have a small
+error.
 
 ### Two materials: a bonded pair bends without any gradient
 
@@ -59,9 +60,9 @@ A **tree** has one path from the base to each camera. No part pushes against ano
 elasticity. Only expansion coefficients and temperatures enter. Within its assumptions, the tree is not an approximation: both
 cases above are exact.
 
-As soon as there is a second path, the parts share a force. Two posts of different temperature that hold the same stiff plate
-settle at an average weighted by their stiffness. A tree cannot produce this value; it would return the motion of whichever
-post was listed.
+As soon as there is a second path, the result can depend on forces. Take two posts of different temperature that carry one stiff plate. If the plate is
+free to tilt, it tilts by the difference of their lengths divided by their distance, almost without force. If a guide prevents the tilt, the posts work against each other, and the
+plate settles at an average weighted by their stiffness. A tree produces neither; it would return the motion of whichever post was listed.
 
 **Our choice.** The fast model is a tree and refuses anything else. A device with a closed loop is reported as such and belongs in a finite
 element model. A precise number from the wrong model is worse than none.
@@ -101,6 +102,8 @@ to the exact value (*computed here*):
 | Linear, four layers | 3 075 | 80 % |
 | Linear, four finer layers | 10 935 | 88 % |
 | Quadratic, one layer | 243 | 100 % |
+
+The exact percentages for linear elements depend on how the bricks are cut into tetrahedra. The tendency does not.
 
 Independent comparisons agree: [Schneider et al. (2022)](references.md#schneider-2022) find linear tetrahedra clearly worse in
 beam bending, and [Klimchik et al. (2013)](references.md#klimchik-2013) report a 12 % error for a linear and 0.1 % for a coarser quadratic mesh of a

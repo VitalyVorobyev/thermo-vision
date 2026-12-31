@@ -32,4 +32,5 @@ Rules:
   that assumption.
 - A published figure that lacks inputs is a plausibility check: state the range of the unknown inputs and whether the
   figure falls inside the predicted band. Never tune an input until it does.
-- Known closed forms with worked numbers are in the book's chapters; reuse them.
+- Known closed forms with worked numbers: `docs/literature/thermal.md` (T1 to T8), `stop.md` (section 2), `lens.md` (section 2). The
+  book explains them.
