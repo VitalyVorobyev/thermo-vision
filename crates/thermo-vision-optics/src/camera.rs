@@ -1,3 +1,5 @@
+use std::fmt;
+
 use etendue_optics::{CameraOptics, Lens};
 use nalgebra::{Isometry3, Translation3, Vector3};
 use serde::Serialize;
@@ -111,6 +113,18 @@ pub enum OpticsWarning {
         /// Id of the heat source.
         source: String,
     },
+}
+
+impl fmt::Display for OpticsWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HeatedLens { camera, source } => write!(
+                f,
+                "camera `{camera}`: the source `{source}` heats the lens on one side or at its edge, which is not in the \
+                 model"
+            ),
+        }
+    }
 }
 
 /// A camera in the reference state, in which it was calibrated.
