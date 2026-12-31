@@ -69,3 +69,37 @@ $M\,\Delta q$ is reported as the error of the linearisation.
 
 A response therefore always comes with the state in which it was computed, the range for which it is meant, and the assumptions about contacts. A joint that slips
 is outside of any linear model; it enters the [uncertainty](uncertainty.md) instead.
+
+## The response of the library
+
+A response belongs to a device and to one of its frames, the datum, against which motions are measured. It is the derivative in the **reference state**, in which the device was
+calibrated, because drift is counted from there. It contains
+
+- the loads and temperatures of the reference state;
+- the settled response: temperatures of all nodes and motions of all frames, per kelvin of the ambient temperature and per watt of each source;
+- the same at chosen times after a load has changed suddenly;
+- for each node the temperatures for which all of its values are meant. A prediction outside of them carries a warning;
+- the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
+
+**Over time**, the network that is linearised in the reference state has an exact solution, so no time steps are needed. With the heat capacities $C$ and conductances $K$, the eigenvectors of $C^{1/2} K^{-1} C^{1/2}$ are
+the modes of the device and the eigenvalues are their time constants. The more common form $C^{-1/2} K\, C^{-1/2}$ gives the rates instead, and rounding then falls on the slow modes, which matter most.
+
+**Example.** In our device with two cameras, a board of 5 W sits behind the left half of the bar, and each camera takes 2.5 W. Settled response, motion of the right camera against the left one (*computed here*):
+
+| Load | Left camera, K | Right camera, K | Baseline, µm | Rotation about y, µrad |
+|---|---|---|---|---|
+| Ambient, per K | 0.94 | 0.94 | 5.12 | 0.00 |
+| Board, per W | 1.29 | 0.94 | 7.75 | −1.66 |
+| Left camera, per W | 2.94 | 0.74 | 6.19 | 0.78 |
+| Right camera, per W | 0.74 | 2.97 | 6.25 | 0.79 |
+
+The table ranks the causes at a glance. The rotation comes from the powers and not from the room. One kelvin of the room warms the device by less than one kelvin, because a warmer device loses heat more easily.
+
+The linear approximation is good for the room and poor for switching off:
+
+| Change since the calibration | Baseline, linear | Baseline, full model |
+|---|---|---|
+| Room 10 K warmer | 51.2 µm | 51.2 µm |
+| All sources off | −69.8 µm | −81.5 µm |
+
+The second case is the start of every warm-up. For such large changes, use the full model.

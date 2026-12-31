@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
+use crate::network::narrow;
 use nalgebra::{Isometry3, Matrix6xX, Quaternion, Translation3, UnitQuaternion, Vector3, Vector6};
-use thermo_vision_device::{Device, Gradient, Layer, Link, LinkBody, Material, Pose, WeightedNode};
+use thermo_vision_device::{
+    Device, Gradient, Layer, Link, LinkBody, Material, Pose, Quantity, WeightedNode,
+};
 use thiserror::Error;
 
 /// Larger changes of a temperature in kelvin are refused. No product of numbers in a manifest overflows with it.
@@ -190,17 +193,53 @@ impl<'d> MechanicalTree<'d> {
             }
         }
         let changes = nalgebra::DVectorView::from_slice(temperature_changes, nodes.len());
-        let motion = |frame: usize| -> Vector6<f64> { &self.influences[frame] * changes };
-        let of_datum = Matrix6xX::from_columns(&[motion(datum)]);
-        Ok((0..self.poses.len())
-            .map(|frame| {
-                let frame_se3_datum = self.poses[frame].inv_mul(&self.poses[datum]);
-                motion(frame) - carry(&frame_se3_datum, &of_datum).column(0)
-            })
-            .collect())
+        let influences = self.influences(datum);
+        Ok(influences.map(|influence| influence * changes).collect())
     }
 
-    fn datum(&self, id: &str) -> Result<usize, MechanicalError> {
+    /// Motion of each frame relative to a datum, one column per kelvin of each node.
+    pub(crate) fn influences(&self, datum: usize) -> impl Iterator<Item = Matrix6xX<f64>> {
+        self.poses
+            .iter()
+            .zip(&self.influences)
+            .map(move |(pose, influence)| {
+                let frame_se3_datum = pose.inv_mul(&self.poses[datum]);
+                influence - carry(&frame_se3_datum, &self.influences[datum])
+            })
+    }
+
+    /// Narrows the temperatures for which the values of the links of each node are meant.
+    pub(crate) fn limit(&self, valid: &mut [[f64; 2]]) {
+        let manifest = self.device.manifest();
+        let nodes = positions(manifest.thermal.nodes.iter().map(|node| &node.id));
+        let mut limit = |node: &str, value: &Option<Quantity>| {
+            if let Some(value) = value {
+                narrow(&mut valid[nodes[node]], value);
+            }
+        };
+        for link in manifest.mechanics.iter().flat_map(|m| &m.links) {
+            match &link.body {
+                LinkBody::Solid { mean, gradient } => {
+                    let expansion = &material_of(self.device, &link.a).expansion;
+                    let ends = gradient.iter().flat_map(|g| [&g.low, &g.high]);
+                    for node in mean.iter().map(|entry| &entry.node).chain(ends) {
+                        limit(node, expansion);
+                    }
+                }
+                LinkBody::Bonded { low, high, .. } => {
+                    for layer in [low, high] {
+                        let material = material(self.device, &layer.material);
+                        for entry in &layer.mean {
+                            limit(&entry.node, &material.expansion);
+                            limit(&entry.node, &material.elastic_modulus);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn datum(&self, id: &str) -> Result<usize, MechanicalError> {
         self.frames
             .get(id)
             .copied()

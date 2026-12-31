@@ -2,7 +2,9 @@
 //!
 //! ```
 //! use thermo_vision_device::Device;
-//! use thermo_vision_graph::{LoadPoint, Loads, MechanicalTree, ThermalNetwork};
+//! use thermo_vision_graph::{
+//!     LoadPoint, Loads, MechanicalTree, ThermalNetwork, ThermalResponse,
+//! };
 //!
 //! let device = Device::from_json(include_str!("../../../examples/stereo-rig.json"))?;
 //! let network = ThermalNetwork::new(&device);
@@ -29,6 +31,12 @@
 //!     .collect();
 //! let motions = MechanicalTree::new(&device)?.motions(&changes, "camera_left")?;
 //! assert_eq!(motions.len(), device.manifest().mechanics.as_ref().map_or(0, |m| m.frames.len()));
+//!
+//! // What each load contributes, per kelvin of the room and per watt of each source.
+//! let response = ThermalResponse::new(&device, "camera_left", &[])?;
+//! for (load, column) in response.loads.iter().zip(response.steady.motions.column_iter()) {
+//!     println!("{load}: {column}");
+//! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -37,11 +45,13 @@
 
 mod air;
 mod network;
+mod response;
 mod transient;
 mod tree;
 mod warning;
 
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
+pub use response::{Influence, Prediction, ResponseError, ThermalResponse};
 pub use transient::LoadPoint;
 pub use tree::{MechanicalError, MechanicalTree};
 pub use warning::{NodeCheck, SMALL_RATIO, Warning};

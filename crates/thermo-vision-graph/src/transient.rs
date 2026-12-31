@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use nalgebra::DVector;
 use thermo_vision_device::{AMBIENT_RANGE, Material, NodeBody, Quantity};
 
-use crate::network::{Loads, ROUNDING_STEP, ThermalError, ThermalNetwork};
+use crate::network::{Loads, ROUNDING_STEP, ThermalError, ThermalNetwork, narrow};
 use crate::{Transient, Warning};
 
 /// Largest estimated error of one step in kelvin.
@@ -181,6 +181,8 @@ impl ThermalNetwork<'_> {
         for warning in self.parts_without_nodes() {
             warnings.add(warning);
         }
+        let mut valid = vec![[0.0, f64::INFINITY]; initial.len()];
+        self.limit_by_capacity(&mut valid);
         let mut state = DVector::from_iterator(initial.len(), initial.iter().map(|t| t - zero));
         // Refused for any choice of outputs, as in the steady state, and not only once the steps are long.
         self.factor(self.slope(&course.rise(&state, zero), zero))?;
@@ -206,6 +208,7 @@ impl ThermalNetwork<'_> {
             if span > 0.0 && next_output.is_some() {
                 let ambient = from_drive.ambient;
                 warnings.extend(self.validity(&course.rise(&state, ambient), ambient).1);
+                warnings.extend(self.outside(&valid, state.iter().map(|value| zero + value)));
             }
             let mut now = from.time;
             let mut now_drive = from_drive.clone();
@@ -234,6 +237,8 @@ impl ThermalNetwork<'_> {
                         now_drive = then_drive;
                         let rise = course.rise(&state, now_drive.ambient);
                         warnings.extend(self.validity(&rise, now_drive.ambient).1);
+                        let absolute = state.iter().map(|value| zero + value);
+                        warnings.extend(self.outside(&valid, absolute));
                         next_output = record(&state, now);
                         // A step cut short by an output says little about the longest one possible.
                         proposal = if length < proposal {
@@ -255,6 +260,13 @@ impl ThermalNetwork<'_> {
             temperatures,
             warnings: warnings.into_list(),
         })
+    }
+
+    /// Warnings for nodes outside of their ranges of temperature.
+    fn outside(&self, valid: &[[f64; 2]], temperatures: impl Iterator<Item = f64>) -> Vec<Warning> {
+        let nodes = &self.device().manifest().thermal.nodes;
+        let ids = nodes.iter().map(|node| node.id.as_str());
+        outside(ids.zip(valid.iter().copied()).zip(temperatures))
     }
 
     fn check_times<'h>(
@@ -295,7 +307,7 @@ impl ThermalNetwork<'_> {
     }
 
     /// Heat capacity of each node in J/K.
-    fn capacities(&self) -> Result<DVector<f64>, ThermalError> {
+    pub(crate) fn capacities(&self) -> Result<DVector<f64>, ThermalError> {
         let nodes = &self.device().manifest().thermal.nodes;
         let capacities = nodes
             .iter()
@@ -326,8 +338,24 @@ impl ThermalNetwork<'_> {
         Ok(DVector::from_vec(capacities))
     }
 
+    /// Narrows the temperatures for which the values behind the heat capacity of each node are meant.
+    pub(crate) fn limit_by_capacity(&self, valid: &mut [[f64; 2]]) {
+        for (node, range) in self.device().manifest().thermal.nodes.iter().zip(valid) {
+            let values = match &node.body {
+                NodeBody::Part { part, .. } => {
+                    let (_, material) = self.part(part);
+                    [&material.density, &material.specific_heat]
+                }
+                NodeBody::Lump { capacity } => [capacity, &None],
+            };
+            for value in values.into_iter().flatten() {
+                narrow(range, value);
+            }
+        }
+    }
+
     /// Parts whose heat capacity is not in the model.
-    fn parts_without_nodes(&self) -> impl Iterator<Item = Warning> {
+    pub(crate) fn parts_without_nodes(&self) -> impl Iterator<Item = Warning> {
         let manifest = self.device().manifest();
         manifest
             .parts
@@ -360,6 +388,18 @@ fn ordered(start: f64, times: impl Iterator<Item = f64>) -> Result<(), ThermalEr
 fn volumetric_capacity(material: &Material) -> Option<f64> {
     let value = |quantity: &Option<Quantity>| quantity.as_ref().map(|quantity| quantity.value);
     Some(value(&material.density)? * value(&material.specific_heat)?)
+}
+
+/// A warning for every node whose temperature is outside of its range.
+pub(crate) fn outside<'a>(nodes: impl Iterator<Item = ((&'a str, [f64; 2]), f64)>) -> Vec<Warning> {
+    nodes
+        .filter(|((_, [low, high]), temperature)| temperature < low || temperature > high)
+        .map(|((id, valid), temperature)| Warning::NodeOutsideValidity {
+            node: id.to_owned(),
+            temperature,
+            valid,
+        })
+        .collect()
 }
 
 /// Of all warnings with the same subject the worst.

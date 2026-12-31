@@ -256,9 +256,9 @@ C1 = 20, C2 = 80 J/K, G12 = 0.25, G2 = 0.10 W/K, P = 2.5 W. Final 35 K and 25 K.
 | 60 | 5.391455 | 0.513275 |
 | 300 | 13.412883 | 5.172470 |
 | 900 | 23.061435 | 14.000491 |
-| 3600 | 34.160459 | 24.226495 |
+| 3600 | 34.160459 | 24.226494 |
 
-Checked by an independent Runge-Kutta run (agreement 1e-11 at 300 s). Forward Euler is unstable above 125.9 s.
+Checked with 40 digits from the characteristic polynomial. Forward Euler is unstable above 125.9 s.
 
 **T5. Camera box with convection and radiation (non-linear).** `P = A [h_c(dT) dT + eps sigma (T^4 - Ta^4)]`, h_c from Churchill-Chu
 Eq. 8.13a with H = 29 mm on all faces (an approximation: horizontal faces and the mount are treated as vertical plates).

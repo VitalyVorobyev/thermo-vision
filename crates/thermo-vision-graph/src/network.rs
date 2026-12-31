@@ -46,6 +46,33 @@ impl Loads {
                 .collect(),
         }
     }
+
+    /// Are these possible loads for the given sources?
+    pub(crate) fn check<'a>(
+        &self,
+        sources: impl ExactSizeIterator<Item = &'a str>,
+    ) -> Result<(), ThermalError> {
+        if self.source_powers.len() != sources.len() {
+            return Err(ThermalError::WrongNumberOfPowers {
+                found: self.source_powers.len(),
+                expected: sources.len(),
+            });
+        }
+        for (id, &value) in sources.zip(&self.source_powers) {
+            if !value.is_finite() {
+                return Err(ThermalError::InvalidPower {
+                    source_id: id.to_owned(),
+                    value,
+                });
+            }
+        }
+        let value = self.ambient_temperature;
+        if AMBIENT_RANGE.contains(&value) {
+            Ok(())
+        } else {
+            Err(ThermalError::InvalidAmbient { value })
+        }
+    }
 }
 
 /// Why temperatures could not be computed.
@@ -312,26 +339,7 @@ impl<'d> ThermalNetwork<'d> {
 
     pub(crate) fn check(&self, loads: &Loads) -> Result<(), ThermalError> {
         let sources = &self.device.manifest().thermal.sources;
-        if loads.source_powers.len() != sources.len() {
-            return Err(ThermalError::WrongNumberOfPowers {
-                found: loads.source_powers.len(),
-                expected: sources.len(),
-            });
-        }
-        for (source, &value) in sources.iter().zip(&loads.source_powers) {
-            if !value.is_finite() {
-                return Err(ThermalError::InvalidPower {
-                    source_id: source.id.clone(),
-                    value,
-                });
-            }
-        }
-        let value = loads.ambient_temperature;
-        if AMBIENT_RANGE.contains(&value) {
-            Ok(())
-        } else {
-            Err(ThermalError::InvalidAmbient { value })
-        }
+        loads.check(sources.iter().map(|source| source.id.as_str()))
     }
 
     fn couplings(&self) -> &'d [Coupling] {
@@ -345,10 +353,7 @@ impl<'d> ThermalNetwork<'d> {
     /// Conductance of a coupling in W/K at the given temperature of its node, which matters only for a
     /// surface.
     fn conductance(&self, coupling: &Coupling, node: f64, ambient: f64) -> Coefficient {
-        let constant = |conductance: f64| Coefficient {
-            secant: conductance,
-            tangent: conductance,
-        };
+        let constant = Coefficient::constant;
         match coupling {
             Coupling::Conduction {
                 part, length, area, ..
@@ -374,6 +379,8 @@ impl<'d> ThermalNetwork<'d> {
                 Coefficient {
                     secant: area * (factor * film.secant + radiation.secant),
                     tangent: area * (factor * film.tangent + radiation.tangent),
+                    ambient_tangent: area
+                        * (factor * film.ambient_tangent + radiation.ambient_tangent),
                 }
             }
         }
@@ -429,6 +436,21 @@ impl<'d> ThermalNetwork<'d> {
             }
         }
         slope
+    }
+
+    /// Heat into each node per kelvin of the ambient temperature, while the nodes keep theirs.
+    pub(crate) fn ambient_slope(&self, rise: &DVector<f64>, ambient: f64) -> DVector<f64> {
+        let mut slope = DVector::zeros(self.node_count());
+        for (a, b, conductance) in self.paths(rise, ambient) {
+            if let (Some(node), None) | (None, Some(node)) = (a, b) {
+                slope[node] += conductance.ambient_tangent;
+            }
+        }
+        slope
+    }
+
+    pub(crate) fn source_nodes(&self) -> &[usize] {
+        &self.source_nodes
     }
 
     /// Cholesky factor of [`Self::slope`], refused if rounding decides one of its pivots.
@@ -590,6 +612,17 @@ impl<'d> ThermalNetwork<'d> {
         }
     }
 
+    /// Narrows the temperatures for which the values of the couplings of each node are meant.
+    pub(crate) fn limit(&self, valid: &mut [[f64; 2]]) {
+        for (coupling, &(a, b)) in self.couplings().iter().zip(&self.ends) {
+            for (_, value) in self.values(coupling) {
+                for node in [a, b].into_iter().flatten() {
+                    narrow(&mut valid[node], value);
+                }
+            }
+        }
+    }
+
     /// The physical values that a coupling uses, with their names.
     fn values<'a>(&'a self, coupling: &'a Coupling) -> Vec<(&'static str, &'a Quantity)> {
         match coupling {
@@ -616,4 +649,11 @@ fn conductivity(material: &Material) -> &Quantity {
         .conductivity
         .as_ref()
         .expect("a valid device has the conductivity of every part that conducts")
+}
+
+/// Limits a range of temperatures to those for which a value is meant.
+pub(crate) fn narrow(range: &mut [f64; 2], value: &Quantity) {
+    if let Some([low, high]) = value.valid {
+        *range = [range[0].max(low), range[1].min(high)];
+    }
 }
