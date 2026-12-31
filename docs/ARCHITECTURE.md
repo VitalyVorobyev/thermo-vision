@@ -40,7 +40,7 @@ if the manifest is valid. The exact meaning is fixed in [D-008](decisions/008-ma
 **`ThermalResponse`.** The reference state, which is also the operating point of the linearisation, an ordered list of named loads
 (ambient temperature, each heat source), and per unit change of a load: the small motion of every named frame (6 numbers) and the
 temperature change of every named node. Steady state gives one matrix; each time after a sudden change of a load gives one more. It lists its
-contact assumptions, and a prediction warns outside of the range of validity ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
+contact assumptions. It is plain data that each tier fills; `LinearModel` does this for tier 1, predicts for given loads, and warns outside of the range of validity ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
 
 **Drift.** For a load vector: per camera the change of intrinsics, of focus and of the camera pose in the rig. Never a
 function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.md)). Scale and focus are separate

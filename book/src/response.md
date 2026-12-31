@@ -83,7 +83,7 @@ calibrated, because drift is counted from there. It contains
 A prediction checks the same limits as the full model: temperatures for which a value is not meant, and air outside the range of its data. It carries a warning for each.
 
 **Over time**, the network that is linearised in the reference state has an exact solution, so no time steps are needed. With the heat capacities $C$ and conductances $K$, the eigenvectors of $C^{1/2} K^{-1} C^{1/2}$ are
-the modes of the device and the eigenvalues are their time constants. The more common form $C^{-1/2} K\, C^{-1/2}$ gives the rates instead, and rounding then falls on the slow modes, which matter most.
+the modes of the device and the eigenvalues are their time constants. The more common form $C^{-1/2} K\, C^{-1/2}$ gives the rates instead, and rounding then falls on the slow modes, which matter most. Heat capacities that differ by more than a factor of $10^{12}$ are refused, because rounding would then become visible.
 
 **Example.** In our device with two cameras, a board of 5 W sits behind the left half of the bar, and each camera takes 2.5 W. Settled response, motion of the right camera against the left one (*computed here*):
 
@@ -95,7 +95,7 @@ the modes of the device and the eigenvalues are their time constants. The more c
 | Right camera, per W | 0.74 | 2.97 | 6.25 | 0.79 |
 
 The table ranks the causes at a glance. The rotation comes from the powers and not from the room. One kelvin of the room warms the device by less than one kelvin, because the coefficient of radiation grows with the third power of the absolute temperature, so that the same power needs a smaller difference. With natural
-convection alone it would be slightly more than one kelvin, since warmer air is thinner.
+convection alone, a warm wall of this size would gain slightly more than one kelvin, since warmer air is thinner.
 
 The linear approximation is good for the room and poor for switching off:
 

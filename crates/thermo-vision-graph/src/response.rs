@@ -30,12 +30,32 @@ pub enum ResponseError {
         /// The temperature in kelvin.
         temperature: f64,
     },
+    /// The linear approximation gives a motion that is not a number that can be computed with.
+    #[error("the linear response gives frame `{frame}` a motion that is not finite")]
+    InfiniteMotion {
+        /// Id of the frame.
+        frame: String,
+    },
+    /// The course over time cannot be computed precisely enough.
+    #[error(
+        "the heat capacities of the nodes, {smallest:e} to {largest:e} J/K, are too different for a \
+         response over time"
+    )]
+    CapacitiesTooDifferent {
+        /// The smallest one in J/K.
+        smallest: f64,
+        /// The largest one in J/K.
+        largest: f64,
+    },
 }
+
+/// Largest ratio of heat capacities. The error grows with it: with random networks, it stays below 1e-4 K per
+/// kelvin up to a ratio of 1e16, and reaches 1e-2 at 1e20.
+const CAPACITY_RATIO: f64 = 1e12;
 
 /// Changes per unit change of each load. The first column belongs to the ambient temperature, per kelvin; the
 /// others to the heat sources in the order of the manifest, per watt.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Influence {
     /// Temperature change in kelvin, one row per node.
     pub temperatures: DMatrix<f64>,
@@ -75,11 +95,11 @@ pub struct LinearisationError {
 /// contributions of the single loads.
 ///
 /// It assumes that closed joints neither slip nor open, and that released joints carry nothing. Convection and
-/// radiation are not linear; [`Self::linearisation_error`] tells what this costs for given loads.
+/// radiation are not linear; [`LinearModel::linearisation_error`] tells what this costs for given loads.
+///
+/// These are plain numbers, whatever model they come from. [`LinearModel`] computes them for a device.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct ThermalResponse {
-    device: Device,
     /// The loads in the reference state.
     pub reference_loads: Loads,
     /// Temperature of each node in the reference state, in kelvin.
@@ -102,18 +122,25 @@ pub struct ThermalResponse {
     pub warnings: Vec<Warning>,
 }
 
-impl ThermalResponse {
-    /// The response of a device, with motions relative to the frame `datum`.
+/// A device in the linear approximation.
+#[derive(Debug, Clone)]
+pub struct LinearModel<'a> {
+    network: ThermalNetwork<'a>,
+    tree: MechanicalTree<'a>,
+    response: ThermalResponse,
+}
+
+impl<'a> LinearModel<'a> {
+    /// Computes the response of a device, with motions relative to the frame `datum`.
     ///
     /// `times` are seconds after a sudden change of a load. Without any, only the settled response is computed,
-    /// and heat capacities are not needed. With them, the heat capacities of the nodes should differ by less than a
-    /// factor of 10²⁰, or rounding decides the result.
+    /// and heat capacities are not needed.
     ///
     /// # Errors
     ///
-    /// Everything that prevents the reference state or the mechanical tree, and
-    /// [`ResponseError::InvalidTime`].
-    pub fn new(device: &Device, datum: &str, times: &[f64]) -> Result<Self, ResponseError> {
+    /// Everything that prevents the reference state or the mechanical tree, [`ResponseError::InvalidTime`] and
+    /// [`ResponseError::CapacitiesTooDifferent`].
+    pub fn new(device: &'a Device, datum: &str, times: &[f64]) -> Result<Self, ResponseError> {
         if let Some(&time) = times.iter().find(|time| !time.is_finite() || **time < 0.0) {
             return Err(ResponseError::InvalidTime { time });
         }
@@ -146,7 +173,12 @@ impl ThermalResponse {
 
         let mut after = Vec::with_capacity(times.len());
         if with_capacity {
-            let modes = Modes::new(&network.capacities()?, &factor.inverse(), &settled);
+            let capacities = network.capacities()?;
+            let (smallest, largest) = (capacities.min(), capacities.max());
+            if largest > CAPACITY_RATIO * smallest {
+                return Err(ResponseError::CapacitiesTooDifferent { smallest, largest });
+            }
+            let modes = Modes::new(&capacities, &factor.inverse(), &settled);
             for &time in times {
                 after.push((time, influence(modes.after(time, &settled))));
             }
@@ -157,8 +189,7 @@ impl ThermalResponse {
         let frames = mechanics.clone().flat_map(|mechanics| &mechanics.frames);
         let joints = mechanics.flat_map(|mechanics| &mechanics.joints);
         let thermal = &manifest.thermal;
-        Ok(Self {
-            device: device.clone(),
+        let response = ThermalResponse {
             reference_loads: reference,
             reference_temperatures: state.temperatures,
             load_ids: std::iter::once(AMBIENT.to_owned())
@@ -174,33 +205,45 @@ impl ThermalResponse {
             steady: influence(settled),
             after,
             warnings,
+        };
+        Ok(Self {
+            network,
+            tree,
+            response,
         })
+    }
+
+    /// The response to each load.
+    pub fn response(&self) -> &ThermalResponse {
+        &self.response
     }
 
     /// The settled temperatures and motions for some loads, in the linear approximation.
     ///
     /// # Errors
     ///
-    /// Loads that do not fit the device or are not possible, and [`ResponseError::Impossible`].
+    /// Loads that do not fit the device or are not possible, [`ResponseError::Impossible`] and
+    /// [`ResponseError::InfiniteMotion`].
     pub fn predict(&self, loads: &Loads) -> Result<Prediction, ResponseError> {
-        loads.check(self.load_ids[1..].iter().map(String::as_str))?;
+        let response = &self.response;
+        loads.check(response.load_ids[1..].iter().map(String::as_str))?;
         let ambient = loads.ambient_temperature;
         let powers = loads.source_powers.iter();
         let changes = DVector::from_iterator(
-            self.load_ids.len(),
-            std::iter::once(ambient - self.reference_loads.ambient_temperature).chain(
+            response.load_ids.len(),
+            std::iter::once(ambient - response.reference_loads.ambient_temperature).chain(
                 powers
-                    .zip(&self.reference_loads.source_powers)
+                    .zip(&response.reference_loads.source_powers)
                     .map(|(now, then)| now - then),
             ),
         );
-        let temperatures: Vec<f64> = self
+        let temperatures: Vec<f64> = response
             .reference_temperatures
             .iter()
-            .zip(&(&self.steady.temperatures * &changes))
+            .zip(&(&response.steady.temperatures * &changes))
             .map(|(reference, change)| reference + change)
             .collect();
-        for (node, &temperature) in self.node_ids.iter().zip(&temperatures) {
+        for (node, &temperature) in response.node_ids.iter().zip(&temperatures) {
             if temperature <= 0.0 || !temperature.is_finite() {
                 return Err(ResponseError::Impossible {
                     node: node.clone(),
@@ -208,19 +251,19 @@ impl ThermalResponse {
                 });
             }
         }
-        let motions = &self.steady.motions * &changes;
-        let network = ThermalNetwork::new(&self.device);
-        let tree = MechanicalTree::new(&self.device)?;
+        let motions = &response.steady.motions * &changes;
+        for (frame, motion) in response.frame_ids.iter().zip(motions.as_slice().chunks(6)) {
+            if !motion.iter().all(|value| value.is_finite()) {
+                return Err(ResponseError::InfiniteMotion {
+                    frame: frame.clone(),
+                });
+            }
+        }
         let rise = DVector::from_vec(temperatures.clone()).add_scalar(-ambient);
-        let (_, mut warnings) = network.validity(&rise, ambient);
-        warnings.extend(limits(
-            &network,
-            &tree,
-            !self.after.is_empty(),
-            &temperatures,
-        ));
+        let (_, mut warnings) = self.network.validity(&rise, ambient);
+        warnings.extend(limits(&self.network, &self.tree, false, &temperatures));
         Ok(Prediction {
-            motions: (0..self.frame_ids.len())
+            motions: (0..response.frame_ids.len())
                 .map(|frame| motions.fixed_rows::<6>(6 * frame).into_owned())
                 .collect(),
             temperatures,
@@ -234,19 +277,13 @@ impl ThermalResponse {
     ///
     /// Those of [`Self::predict`], and loads for which the full model has no solution.
     pub fn linearisation_error(&self, loads: &Loads) -> Result<LinearisationError, ResponseError> {
+        let response = &self.response;
         let linear = self.predict(loads)?;
-        let network = ThermalNetwork::new(&self.device);
-        let tree = MechanicalTree::new(&self.device)?;
-        let full = network.steady(loads)?;
-        let changes = difference(&full.temperatures, &self.reference_temperatures);
-        let motions = tree.motions(&changes, &self.datum)?;
+        let full = self.network.steady(loads)?;
+        let changes = difference(&full.temperatures, &response.reference_temperatures);
+        let motions = self.tree.motions(&changes, &response.datum)?;
         let mut warnings = full.warnings;
-        warnings.extend(limits(
-            &network,
-            &tree,
-            !self.after.is_empty(),
-            &full.temperatures,
-        ));
+        warnings.extend(limits(&self.network, &self.tree, false, &full.temperatures));
         Ok(LinearisationError {
             temperatures: difference(&linear.temperatures, &full.temperatures),
             motions: linear
