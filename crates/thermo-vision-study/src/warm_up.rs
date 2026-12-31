@@ -78,14 +78,14 @@ impl WarmUp {
 
         let loads = scenario.loads.of(device);
         let settled = model.full(&loads)?;
-        let drifts = drift(&rig, response, &settled.temperatures, &settled.motions)?;
+        let drifts = drift(&rig, &settled.temperatures, &settled.motions)?;
         let settled_bias = BiasField::new(pair.bias(&drifts, &points)?);
 
         let course = model.full_over_time(&history.of(device, loads), &history.times)?;
         let mut steps = Vec::with_capacity(history.times.len());
         let states = course.temperatures.iter().zip(&course.motions);
         for (&time, (temperatures, motions)) in history.times.iter().zip(states) {
-            let bias = pair.bias(&drift(&rig, response, temperatures, motions)?, &points)?;
+            let bias = pair.bias(&drift(&rig, temperatures, motions)?, &points)?;
             let both = settled_bias.bias.iter().zip(&bias);
             steps.push(WarmUpStep {
                 time,

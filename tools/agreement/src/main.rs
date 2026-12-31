@@ -9,8 +9,8 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, LinearBias, MeasurementFrame, Sampling, Scenario,
-    StereoPair, UncertainBias, UncertainNumber, WarmUp,
+    BiasField, Budget, BudgetUncertainty, DriftEstimator, LinearBias, MeasurementFrame, Sampling,
+    Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -188,6 +188,27 @@ fn results() -> Result<String, Box<dyn Error>> {
         "linearisation_error.motions",
         error.motions.iter().flat_map(|motion| motion.iter()),
     );
+
+    let nodes = ["camera_left", "bar_left_front", "bar_right_front"];
+    let thermometers = Thermometers::new(&rig, &nodes)?;
+    let observe = |loads: &Loads| -> Result<_, Box<dyn Error>> {
+        let state = model.full(loads)?;
+        Ok(thermometers.observe(&state.temperatures, &state.motions)?)
+    };
+    let mut half_power = Loads::reference(&device);
+    half_power
+        .source_powers
+        .iter_mut()
+        .for_each(|power| *power *= 0.5);
+    let estimator = DriftEstimator::fit(&[observe(&half_power)?, observe(&warmer)?], 0.1)?;
+    let mut new = half_power;
+    new.ambient_temperature += 3.0;
+    let new = observe(&new)?;
+    let estimated = estimator.drift(&new.readings)?;
+    for bias in pairs[0].1.remaining_bias(&new.drifts, &estimated, &scene)? {
+        lines.add("remaining_bias", bias.position.iter());
+        lines.add("remaining_bias.epipolar", &[bias.epipolar_error]);
+    }
 
     let scenario = Scenario::from_json(SCENARIO)?;
     let budget = Budget::new(&device, &scenario)?;

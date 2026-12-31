@@ -3,6 +3,10 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the library, the program and the
 file formats.
 
+## Unreleased
+
+- Library: `DriftEstimator` estimates the drift of the cameras from thermometers, and `StereoPair::remaining_bias` gives the error that is left after such a correction.
+
 ## [0.1.0] - 2026-12-31
 
 First release. It predicts how temperature changes the measurements of a camera device, from a description of the device in JSON.

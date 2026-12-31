@@ -15,6 +15,7 @@
 #![warn(clippy::disallowed_methods)]
 
 mod budget;
+mod compensation;
 mod propagation;
 mod question;
 mod random;
@@ -24,6 +25,7 @@ mod uncertainty;
 mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
+pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
 };

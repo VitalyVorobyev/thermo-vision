@@ -6,15 +6,9 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 4: compensation
 
-### TV-021 Correction from temperatures
-
-Crate `study`. Given sensors at nodes (with noise and offset), estimate the drift of a camera pair and correct the measured points. First estimator: linear in the changes of the readings, regularised, no memory. Two ways to get its
-coefficients: from the nominal model, and fitted to runs of a "true" device drawn with `Quantity::quantile`. The drift is estimated, not the bias at points, so the correction holds for the whole volume.
-**Done when** as many exact sensors as thermal patterns that move something give a remainder at rounding level, one sensor reproduces the closed form of two bodies with one reading, and noise propagates as computed by hand.
-
 ### TV-022 Load histories for training and testing
 
-Seeded histories within stated ranges: warm-up, ambient step and ramp, switching sources. Training and test sets never share a history. `Scenario.history` already describes one. **Done when** the error on the training set and on the test set are both reported, and a
+Seeded histories within stated ranges: warm-up, ambient step and ramp, switching sources. Training and test sets never share a history. A rough first look, without a test (example rig, five devices drawn from the ranges, 1 to 4 thermometers, 0.05 K noise, fit to a warm-up and an ambient step of 10 K, depth error from 0.8 to 1.2 m): coefficients of the nominal model leave 70 to 220 µm of 190 to 600 µm on most devices, those fitted to the device itself 0 to 40 µm. Both fail when a source is switched that never changed in the fit, so the training needs each source alone. `Scenario.history` already describes one. **Done when** the error on the training set and on the test set are both reported, and a
 test shows a fit that is good on the first and bad on the second.
 
 ### TV-023 Where the sensors should sit

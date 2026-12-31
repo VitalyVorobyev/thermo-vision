@@ -96,6 +96,11 @@ impl<'r> RigModel<'r> {
         })
     }
 
+    /// The thermal response from which it was made.
+    pub fn response(&self) -> &'r ThermalResponse {
+        self.response
+    }
+
     /// The cameras, in the order of the manifest.
     pub fn cameras(&self) -> impl ExactSizeIterator<Item = &CameraModel> {
         self.cameras.iter().map(|camera| &camera.model)

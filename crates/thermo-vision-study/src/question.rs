@@ -1,6 +1,6 @@
 use nalgebra::{Point3, Vector6};
 use thermo_vision_device::{Camera, Device};
-use thermo_vision_graph::{LinearModel, ThermalResponse};
+use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
 
 use crate::{MeasurementFrame, Scenario, ScenarioFrame, StereoPair, StudyError};
@@ -83,11 +83,10 @@ impl<'a> Question<'a> {
 /// The drift of all cameras for absolute temperatures, and motions since the reference state.
 pub(crate) fn drift(
     rig: &RigModel<'_>,
-    response: &ThermalResponse,
     temperatures: &[f64],
     motions: &[Vector6<f64>],
 ) -> Result<Vec<CameraDrift>, StudyError> {
-    let reference = &response.reference_temperatures;
+    let reference = &rig.response().reference_temperatures;
     let changes = temperatures.iter().zip(reference);
     let changes: Vec<f64> = changes.map(|(now, then)| now - then).collect();
     Ok(rig.drift(&changes, motions)?)
