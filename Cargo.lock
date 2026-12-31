@@ -48,8 +48,8 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "etendue-optics"
-version = "0.5.0"
-source = "git+https://github.com/VitalyVorobyev/etendue?rev=53b39ab3aeb26a2252b2b489ca6690a307d383e5#53b39ab3aeb26a2252b2b489ca6690a307d383e5"
+version = "0.5.1"
+source = "git+https://github.com/VitalyVorobyev/etendue?tag=v0.5.1#d0fa22a5b2f7140a34b7ead3bfc2fdfe5bc7884d"
 dependencies = [
  "libm",
  "nalgebra",
