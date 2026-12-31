@@ -16,11 +16,19 @@ d(defocus) = dv0 − (1 + m)² df + m² du        m = v0/f − 1, u = object dis
 - `m_p = 2.7`, measured on real C-mount lenses: 63 % of `df` and only 37 % of `dv0` reach `fx`.
 - A lens that is athermal in focus still drifts in scale.
 
+**Rejected.** The lens frame at the flange or at the pupil: the way to the principal point then needs an expansion that no part has. The calibrated `fx` as an input beside `f`: two
+inputs for one quantity; the book gives the conversion.
+
 **Consequences.**
 
 - Inputs are `df/dT`, `dv0/dT`, `d(m_p)/dT` and the expansion of the pixel pitch, each with a range. Vendors do not publish `df/dT`, so
   the usual case is a prior, and the budget must show its share.
 - `m_p` is a required input. An unknown one gets a range, not the value 1.
 - The centre of projection is the entrance pupil. Its motion goes into the camera pose, not into the intrinsics.
+- A camera has two frames. Sensor: origin where the optical axis meets the pixels. Lens: origin at the rear principal point, so that the motion of one against
+  the other is `dv0`, the shift of the principal point and the tilt. The parts between them carry the expansion; the lens has none of its own except `df/dT`.
+- `v0` follows from focal length and focus distance (`etendue-optics`), not from the tree: `v0 − f` is too small a difference to read off a drawing, and a sampled `f` would pass `v0`.
+  The tree gives the *change* of `v0`. The crate `optics` refuses a tree whose nominal distance disagrees with `v0`.
+- The entrance pupil is an uncertain distance on the lens axis, not a frame. It expands with the part that carries the lens, otherwise a uniform expansion would not be a similarity.
 - Distortion stays constant by default, and the documentation says so.
 - The derivation and its numerical check are in the book's lens chapter.

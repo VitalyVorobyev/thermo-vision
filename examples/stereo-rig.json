@@ -8,6 +8,13 @@
       "specific_heat": { "value": 896.0, "range": [851.0, 991.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
       "conductivity": { "value": 167.0, "range": [153.0, 181.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
       "expansion": { "value": 2.26e-05, "range": [2.14e-05, 2.41e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+    },
+    {
+      "id": "silicon",
+      "density": { "value": 2330.0, "range": [2300.0, 2360.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "specific_heat": { "value": 705.0, "range": [669.0, 741.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "conductivity": { "value": 153.0, "range": [137.0, 169.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "expansion": { "value": 2.56e-06, "range": [2.4e-06, 2.8e-06], "distribution": "normal", "source": { "kind": "literature", "reference": "swenson-1983" }, "valid": [273.15, 323.15] }
     }
   ],
   "parts": [
@@ -233,10 +240,12 @@
       { "id": "rig", "part": "bar" },
       { "id": "bar_seat_left", "part": "bar" },
       { "id": "housing_seat_left", "part": "housing_left" },
-      { "id": "camera_left", "part": "housing_left" },
+      { "id": "lens_left", "part": "housing_left" },
+      { "id": "sensor_left", "part": "housing_left" },
       { "id": "bar_seat_right", "part": "bar" },
       { "id": "housing_seat_right", "part": "housing_right" },
-      { "id": "camera_right", "part": "housing_right" }
+      { "id": "lens_right", "part": "housing_right" },
+      { "id": "sensor_right", "part": "housing_right" }
     ],
     "links": [
       {
@@ -277,17 +286,31 @@
         }
       },
       {
-        "id": "housing_left",
+        "id": "lens_left",
         "a": "housing_seat_left",
-        "b": "camera_left",
+        "b": "lens_left",
         "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.05] },
         "body": { "kind": "solid", "mean": [{ "node": "camera_left", "weight": 1.0 }] }
       },
       {
-        "id": "housing_right",
+        "id": "sensor_left",
+        "a": "housing_seat_left",
+        "b": "sensor_left",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.03724] },
+        "body": { "kind": "solid", "mean": [{ "node": "camera_left", "weight": 1.0 }] }
+      },
+      {
+        "id": "lens_right",
         "a": "housing_seat_right",
-        "b": "camera_right",
+        "b": "lens_right",
         "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.05] },
+        "body": { "kind": "solid", "mean": [{ "node": "camera_right", "weight": 1.0 }] }
+      },
+      {
+        "id": "sensor_right",
+        "a": "housing_seat_right",
+        "b": "sensor_right",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.03724] },
         "body": { "kind": "solid", "mean": [{ "node": "camera_right", "weight": 1.0 }] }
       }
     ],
@@ -296,5 +319,50 @@
       { "id": "seat_right", "a": "bar_seat_right", "b": "housing_seat_right", "released": false }
     ]
   },
-  "cameras": [{ "id": "left", "frame": "camera_left" }, { "id": "right", "frame": "camera_right" }]
+  "cameras": [
+    {
+      "id": "left",
+      "sensor": {
+        "frame": "sensor_left",
+        "mean": [{ "node": "camera_left", "weight": 1.0 }],
+        "material": "silicon",
+        "pixel_pitch": 3.45e-06,
+        "image_size": [2448, 2048],
+        "principal_point": [1223.5, 1023.5]
+      },
+      "lens": {
+        "frame": "lens_left",
+        "mean": [{ "node": "camera_left", "weight": 1.0 }],
+        "focal_length": { "value": 0.0125, "range": [0.0121, 0.0129], "distribution": "normal", "source": { "kind": "assumed", "reference": "nominal, tolerance unknown" } },
+        "f_number": 4.0,
+        "focus_distance": { "value": 0.6, "range": [0.5, 0.7], "distribution": "normal", "source": { "kind": "assumed", "reference": "set by eye" } },
+        "pupil_magnification": { "value": 2.7, "range": [2.4, 3.0], "distribution": "normal", "source": { "kind": "literature", "reference": "steger-2017, a lens of 12.5 mm" } },
+        "entrance_pupil": { "value": 0.008, "range": [-0.002, 0.018], "distribution": "normal", "source": { "kind": "assumed", "reference": "principal planes less than 10 mm apart" } },
+        "focal_length_slope": { "value": 5e-06, "range": [-5e-06, 1.5e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "glass lens of unknown design" } },
+        "pupil_magnification_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "as large as that of the focal length" } }
+      }
+    },
+    {
+      "id": "right",
+      "sensor": {
+        "frame": "sensor_right",
+        "mean": [{ "node": "camera_right", "weight": 1.0 }],
+        "material": "silicon",
+        "pixel_pitch": 3.45e-06,
+        "image_size": [2448, 2048],
+        "principal_point": [1223.5, 1023.5]
+      },
+      "lens": {
+        "frame": "lens_right",
+        "mean": [{ "node": "camera_right", "weight": 1.0 }],
+        "focal_length": { "value": 0.0125, "range": [0.0121, 0.0129], "distribution": "normal", "source": { "kind": "assumed", "reference": "nominal, tolerance unknown" } },
+        "f_number": 4.0,
+        "focus_distance": { "value": 0.6, "range": [0.5, 0.7], "distribution": "normal", "source": { "kind": "assumed", "reference": "set by eye" } },
+        "pupil_magnification": { "value": 2.7, "range": [2.4, 3.0], "distribution": "normal", "source": { "kind": "literature", "reference": "steger-2017, a lens of 12.5 mm" } },
+        "entrance_pupil": { "value": 0.008, "range": [-0.002, 0.018], "distribution": "normal", "source": { "kind": "assumed", "reference": "principal planes less than 10 mm apart" } },
+        "focal_length_slope": { "value": 5e-06, "range": [-5e-06, 1.5e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "glass lens of unknown design" } },
+        "pupil_magnification_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "as large as that of the focal length" } }
+      }
+    }
+  ]
 }

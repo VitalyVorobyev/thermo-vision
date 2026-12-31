@@ -4,7 +4,7 @@
 //! so that a rule that also fires elsewhere is noticed.
 
 use thermo_vision_device::{
-    Coupling, Device, Distribution, Film, Frame, Joint, Layer, Link, LinkBody, Manifest,
+    Camera, Coupling, Device, Distribution, Film, Frame, Joint, Layer, Link, LinkBody, Manifest,
     ManifestError, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation,
     WeightedNode, material_library,
 };
@@ -189,7 +189,11 @@ fn a_list_does_not_replace_an_object() {
     };
     let message = "expected an object with named fields, found a list".to_owned();
     for (pointer, value, path) in [
-        ("/cameras/0", r#"["left", "camera_left"]"#, "cameras[0]"),
+        (
+            "/cameras/0/sensor",
+            r#"["sensor_left", [{ "node": "board", "weight": 1 }], "silicon", 1e-6, [9, 9], [4, 4]]"#,
+            "cameras[0].sensor",
+        ),
         (
             "/thermal/sources/1/reference_power/source",
             r#"["assumed", ""]"#,
@@ -247,7 +251,7 @@ fn duplicate_ids_in_every_list() {
     };
     assert_report(
         |m| m.materials.push(m.materials[0].clone()),
-        &[&again("materials", 1, "aluminium_6061_t6")],
+        &[&again("materials", 2, "aluminium_6061_t6")],
     );
     assert_report(
         |m| m.parts.push(m.parts[0].clone()),
@@ -274,7 +278,7 @@ fn duplicate_ids_in_every_list() {
             let again = mechanics(m).frames[0].clone();
             mechanics(m).frames.push(again);
         },
-        &[&again("mechanics.frames", 7, "rig")],
+        &[&again("mechanics.frames", 9, "rig")],
     );
     assert_report(
         |m| mechanics(m).links[1].id = "bar_left".into(),
@@ -339,8 +343,19 @@ fn unknown_references_in_every_place() {
         &["thermal.sources[0].node (`board`): there is no node `nowhere`"],
     );
     assert_report(
-        |m| m.cameras[0].frame = bad(),
-        &["cameras[0].frame (`left`): there is no frame `nowhere`"],
+        |m| {
+            let Camera { sensor, lens, .. } = &mut m.cameras[0];
+            (sensor.frame, sensor.material, lens.frame) = (bad(), bad(), "nowhere_else".into());
+            sensor.mean[0].node = bad();
+            lens.mean[0].node = bad();
+        },
+        &[
+            "cameras[0].sensor.frame (`left`): there is no frame `nowhere`",
+            "cameras[0].sensor.mean[0].node (`left`): there is no node `nowhere`",
+            "cameras[0].lens.frame (`left`): there is no frame `nowhere_else`",
+            "cameras[0].lens.mean[0].node (`left`): there is no node `nowhere`",
+            "cameras[0].sensor.material (`left`): there is no material `nowhere`",
+        ],
     );
     assert_report(
         |m| mechanics(m).base = bad(),
@@ -385,7 +400,18 @@ fn a_camera_without_mechanics_has_no_frame() {
             m.mechanics = None;
             m.cameras.truncate(1);
         },
-        &["cameras[0].frame (`left`): there is no frame `camera_left`"],
+        &[
+            "cameras[0].sensor.frame (`left`): there is no frame `sensor_left`",
+            "cameras[0].lens.frame (`left`): there is no frame `lens_left`",
+        ],
+    );
+}
+
+#[test]
+fn sensor_and_lens_need_two_frames() {
+    assert_report(
+        |m| m.cameras[1].sensor.frame = "lens_right".into(),
+        &["cameras[1] (`right`): sensor and lens need two frames, both have `lens_right`"],
     );
 }
 
@@ -612,6 +638,52 @@ fn every_limit_holds() {
             1.1e30,
         ),
     ]);
+    // Each number of a camera, just outside of both of its limits.
+    let camera: [(Set, f64, f64); 11] = [
+        (|m, x| m.cameras[0].sensor.pixel_pitch = x, 0.9e-7, 1.1e-3),
+        (
+            |m, x| m.cameras[0].sensor.principal_point[1] = x,
+            -1.1e30,
+            1.1e30,
+        ),
+        (|m, x| m.cameras[0].sensor.mean[0].weight = x, 0.0, 1.1e30),
+        (|m, x| m.cameras[0].lens.mean[0].weight = x, 0.0, 1.1e30),
+        (|m, x| m.cameras[0].lens.f_number = x, 0.09, 1001.0),
+        (
+            |m, x| m.cameras[0].lens.focal_length.value = x,
+            0.9e-4,
+            12.5,
+        ),
+        (
+            |m, x| m.cameras[0].lens.focus_distance.value = x,
+            0.0,
+            1.1e30,
+        ),
+        (
+            |m, x| m.cameras[0].lens.pupil_magnification.value = x,
+            0.009,
+            101.0,
+        ),
+        (
+            |m, x| m.cameras[0].lens.entrance_pupil.value = x,
+            -1.1e30,
+            1.1e30,
+        ),
+        (
+            |m, x| m.cameras[0].lens.focal_length_slope.value = x,
+            -0.011,
+            5.0,
+        ),
+        (
+            |m, x| m.cameras[0].lens.pupil_magnification_slope.value = x,
+            -0.011,
+            5.0,
+        ),
+    ];
+    for (set, low, high) in camera {
+        cases.extend([(set, low), (set, high)]);
+    }
+    cases.push((|m, _| m.cameras[0].sensor.image_size[1] = 0, 0.0));
     for (case, (set, value)) in cases.into_iter().enumerate() {
         let mut manifest = example();
         set(&mut manifest, value);
@@ -655,6 +727,10 @@ fn not_a_number_is_refused_everywhere() {
             size: [x, 1.0, 1.0],
         }
     });
+    one(|m, x| m.cameras[0].sensor.pixel_pitch = x);
+    one(|m, x| m.cameras[0].sensor.principal_point[0] = x);
+    one(|m, x| m.cameras[0].lens.f_number = x);
+    one(|m, x| m.cameras[0].lens.entrance_pupil.range[1] = x);
     one(|m, x| mechanics(m).links[0].a_se3_b.translation[1] = x);
     one(|m, x| mechanics(m).links[0].a_se3_b.rotation[1] = x);
     one(|m, x| solid(&mut mechanics(m).links[0]).0[0].weight = x);
@@ -804,6 +880,16 @@ fn empty_lists() {
         |m| solid(&mut mechanics(m).links[0]).0.clear(),
         &["mechanics.links[0].body.mean (`bar_left`): at least one entry is required"],
     );
+    assert_report(
+        |m| {
+            m.cameras[0].sensor.mean.clear();
+            m.cameras[0].lens.mean.clear();
+        },
+        &[
+            "cameras[0].sensor.mean (`left`): at least one entry is required",
+            "cameras[0].lens.mean (`left`): at least one entry is required",
+        ],
+    );
 }
 
 #[test]
@@ -858,10 +944,25 @@ fn a_property_is_required_where_it_is_used() {
         .collect::<Vec<_>>(),
     );
     let found = report(|m| m.materials[0].expansion = None);
-    assert_eq!(found.len(), 4, "one for each link: {found:?}");
+    assert_eq!(found.len(), 8, "six links and two lenses: {found:?}");
     assert!(
         found[0].contains("needs the expansion of material"),
         "{found:?}"
+    );
+    assert_eq!(
+        found[6],
+        "cameras[0].lens.frame (`left`): needs the expansion of material `aluminium_6061_t6`, \
+         which is not given"
+    );
+    let missing = |i: usize, id: &str| {
+        format!(
+            "cameras[{i}].sensor.material (`{id}`): needs the expansion of material `silicon`, \
+             which is not given"
+        )
+    };
+    assert_report(
+        |m| m.materials[1].expansion = None,
+        &[&missing(0, "left"), &missing(1, "right")],
     );
 
     // Heat capacity matters only for a warm-up.
@@ -1076,7 +1177,7 @@ fn links_and_joints_on_the_wrong_parts() {
     assert_report(
         |m| mechanics(m).links[2].a = "bar_seat_left".into(),
         &[
-            "mechanics.links[2] (`housing_left`): a link stays inside one part, but its frames are \
+            "mechanics.links[2] (`lens_left`): a link stays inside one part, but its frames are \
            on `bar` and `housing_left`; use a joint",
         ],
     );
@@ -1094,9 +1195,11 @@ fn a_released_joint_does_not_hold_a_part() {
     assert_report(
         |m| mechanics(m).joints[1].released = true,
         &[
-            "mechanics.frames[5] (`housing_seat_right`): no links and closed joints connect this \
+            "mechanics.frames[6] (`housing_seat_right`): no links and closed joints connect this \
              frame to the base `rig`",
-            "mechanics.frames[6] (`camera_right`): no links and closed joints connect this frame \
+            "mechanics.frames[7] (`lens_right`): no links and closed joints connect this frame \
+             to the base `rig`",
+            "mechanics.frames[8] (`sensor_right`): no links and closed joints connect this frame \
              to the base `rig`",
         ],
     );

@@ -462,14 +462,66 @@ pub struct Joint {
     pub released: bool,
 }
 
-/// A camera.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A camera: a sensor behind a lens. The mechanics carry the two separately, so that heat can move one against the
+/// other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Camera {
     /// Unique name.
     pub id: String,
-    /// Id of the camera's frame: origin at the centre of projection, x to the right in the image, y
-    /// down, z along the viewing direction.
+    /// The image sensor.
+    pub sensor: Sensor,
+    /// The lens.
+    pub lens: Lens,
+}
+
+/// An image sensor.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Sensor {
+    /// Id of the sensor's frame: origin where the optical axis meets the pixels, x to the right in the image, y down,
+    /// z towards the lens.
     pub frame: String,
+    /// The nodes whose weighted mean is the temperature of the sensor.
+    pub mean: Vec<WeightedNode>,
+    /// Id of the material whose expansion coefficient the pixel pitch follows, for example silicon.
+    pub material: String,
+    /// Distance between the centres of neighbouring pixels in metres.
+    pub pixel_pitch: f64,
+    /// Width and height of the image in pixels.
+    pub image_size: [u32; 2],
+    /// Where the optical axis meets the sensor, in pixels: the principal point of the calibration.
+    pub principal_point: [f64; 2],
+}
+
+/// A lens, described by what an ideal lens with an aperture inside needs. Its surfaces and glasses do not
+/// appear.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Lens {
+    /// Id of the lens's frame: origin at the rear principal point, z along the optical axis towards the
+    /// scene, x and y as in the image. The rear principal point lies in front of the sensor by the image distance, which is a
+    /// little more than the focal length.
+    pub frame: String,
+    /// The nodes whose weighted mean is the temperature of the lens.
+    pub mean: Vec<WeightedNode>,
+    /// Focal length in metres, as in the datasheet of the lens.
+    pub focal_length: Quantity,
+    /// Focal length divided by the diameter of the entrance pupil.
+    pub f_number: f64,
+    /// Distance in metres from the entrance pupil to the plane that is sharp in the reference state.
+    pub focus_distance: Quantity,
+    /// Diameter of the exit pupil divided by that of the entrance pupil. It decides how much of a change of the focal length
+    /// reaches the image scale. Not 1 for most lenses.
+    pub pupil_magnification: Quantity,
+    /// Coordinate in metres of the entrance pupil, the centre of projection, on the z axis of the lens's frame.
+    /// The distance expands like the part that carries the frame.
+    pub entrance_pupil: Quantity,
+    /// Relative change of the focal length per kelvin, in 1/K.
+    pub focal_length_slope: Quantity,
+    /// Relative change of the pupil magnification per kelvin, in 1/K.
+    pub pupil_magnification_slope: Quantity,
 }

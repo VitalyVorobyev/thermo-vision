@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AMBIENT, AMBIENT_RANGE, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
-    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
+    AMBIENT, AMBIENT_RANGE, Camera, Coupling, Distribution, Film, LinkBody, Manifest, Material,
+    Mechanics, NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
@@ -37,6 +37,31 @@ const TEMPERATURE: Rule = (
 const EXPANSION: Rule = (
     |x| x.abs() <= LARGEST_EXPANSION,
     "an expansion coefficient is in 1/K and at most 0.01",
+);
+
+const SLOPE: Rule = (
+    |x| x.abs() <= LARGEST_EXPANSION,
+    "a relative change per kelvin is in 1/K and at most 0.01",
+);
+
+const FOCAL_LENGTH: Rule = (
+    |x| (1e-4..=10.0).contains(&x),
+    "a focal length is in metres, from 1e-4 to 10",
+);
+
+const PUPIL_MAGNIFICATION: Rule = (
+    |x| (0.01..=100.0).contains(&x),
+    "a pupil magnification lies between 0.01 and 100",
+);
+
+const F_NUMBER: Rule = (
+    |x| (0.1..=1e3).contains(&x),
+    "an f-number lies between 0.1 and 1000",
+);
+
+const PIXEL_PITCH: Rule = (
+    |x| (1e-7..=1e-3).contains(&x),
+    "a pixel pitch is in metres, from 1e-7 to 1e-3",
 );
 
 const MODULUS: Rule = (
@@ -260,7 +285,68 @@ impl Checker {
                 path: &path,
                 id: &camera.id,
             };
-            self.resolve(at, "frame", &frames, &camera.frame);
+            self.camera(at, camera, &frames, &nodes);
+            if let Some(position) =
+                self.resolve(at, "sensor.material", &materials, &camera.sensor.material)
+                && manifest.materials[position].expansion.is_none()
+            {
+                let material = &manifest.materials[position];
+                self.missing(at, "sensor.material", material, "expansion");
+            }
+            // The entrance pupil keeps its distance from the origin of the frame up to the expansion of the part.
+            let carrier = manifest
+                .mechanics
+                .iter()
+                .flat_map(|mechanics| &mechanics.frames)
+                .find(|frame| frame.id == camera.lens.frame)
+                .and_then(|frame| material_of(&frame.part));
+            if let Some(material) = carrier
+                && material.expansion.is_none()
+            {
+                self.missing(at, "lens.frame", material, "expansion");
+            }
+        }
+    }
+
+    /// Checks a camera, except for the materials that it needs.
+    fn camera(&mut self, at: At<'_>, camera: &Camera, frames: &Index<'_>, nodes: &Index<'_>) {
+        let Camera { sensor, lens, .. } = camera;
+        self.resolve(at, "sensor.frame", frames, &sensor.frame);
+        self.mean(at, "sensor.mean", nodes, &sensor.mean);
+        self.number(at, "sensor.pixel_pitch", sensor.pixel_pitch, PIXEL_PITCH);
+        for (axis, size) in sensor.image_size.into_iter().enumerate() {
+            let field = format!("sensor.image_size[{axis}]");
+            self.number(at, &field, f64::from(size), POSITIVE);
+        }
+        for (axis, value) in sensor.principal_point.into_iter().enumerate() {
+            let field = format!("sensor.principal_point[{axis}]");
+            self.number(at, &field, value, FINITE);
+        }
+
+        self.resolve(at, "lens.frame", frames, &lens.frame);
+        if sensor.frame == lens.frame {
+            let frame = lens.frame.clone();
+            self.report_at(at, "", Problem::SameFrame { frame });
+        }
+        self.mean(at, "lens.mean", nodes, &lens.mean);
+        self.number(at, "lens.f_number", lens.f_number, F_NUMBER);
+        for (field, quantity, rule) in [
+            ("focal_length", &lens.focal_length, FOCAL_LENGTH),
+            ("focus_distance", &lens.focus_distance, POSITIVE),
+            (
+                "pupil_magnification",
+                &lens.pupil_magnification,
+                PUPIL_MAGNIFICATION,
+            ),
+            ("entrance_pupil", &lens.entrance_pupil, FINITE),
+            ("focal_length_slope", &lens.focal_length_slope, SLOPE),
+            (
+                "pupil_magnification_slope",
+                &lens.pupil_magnification_slope,
+                SLOPE,
+            ),
+        ] {
+            self.quantity(at, &join("lens", field), quantity, rule);
         }
     }
 

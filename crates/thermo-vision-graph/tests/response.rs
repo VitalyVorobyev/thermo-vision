@@ -310,13 +310,13 @@ fn derivative_and_state_are_different() {
 #[test]
 fn motions_follow_the_temperatures() {
     let device = example();
-    let model = LinearModel::new(&device, "camera_left", &[300.0]).unwrap();
+    let model = LinearModel::new(&device, "lens_left", &[300.0]).unwrap();
     let response = model.response();
     let tree = MechanicalTree::new(&device).unwrap();
     for influence in [&response.steady, &response.after[0].1] {
         for (load, temperatures) in influence.temperatures.column_iter().enumerate() {
             let changes: Vec<f64> = temperatures.iter().copied().collect();
-            let expected = tree.motions(&changes, "camera_left").unwrap();
+            let expected = tree.motions(&changes, "lens_left").unwrap();
             for (frame, expected) in expected.iter().enumerate() {
                 let found = influence.motions.fixed_view::<6, 1>(6 * frame, load);
                 assert!((found - expected).amax() < 1e-18);
@@ -334,12 +334,12 @@ fn example() -> Device {
 #[test]
 fn the_example_as_printed_in_the_book() {
     let device = example();
-    let model = LinearModel::new(&device, "camera_left", &[]).unwrap();
+    let model = LinearModel::new(&device, "lens_left", &[]).unwrap();
     let response = model.response();
     let right = response
         .frame_ids
         .iter()
-        .position(|id| id == "camera_right")
+        .position(|id| id == "lens_right")
         .unwrap();
     assert_eq!(
         response.load_ids,
@@ -601,12 +601,12 @@ fn predictions_check_the_air_and_the_couplings() {
 #[test]
 fn the_response_names_its_parts_and_assumptions() {
     let device = example();
-    let model = LinearModel::new(&device, "camera_left", &[]).unwrap();
+    let model = LinearModel::new(&device, "lens_left", &[]).unwrap();
     let response = model.response();
     let thermal = &device.manifest().thermal;
     assert_eq!(response.load_ids.len(), 1 + thermal.sources.len());
     assert_eq!(response.node_ids.len(), thermal.nodes.len());
-    assert_eq!(response.frame_ids[3], "camera_left");
+    assert_eq!(response.frame_ids[3], "lens_left");
     assert_eq!(response.released_joints, [""; 0]);
     assert!(
         !response.warnings.is_empty(),

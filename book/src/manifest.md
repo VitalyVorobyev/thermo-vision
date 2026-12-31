@@ -91,7 +91,38 @@ Links and joints must form a tree, for the [reasons given earlier](deformation.m
 There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs a finite element model. All frames of one part must be
 linked with each other, because otherwise a plate on two posts would look like the ends of two separate branches.
 
-The frame of a **camera** has its origin at the centre of projection, x to the right in the image, y down and z along the viewing direction.
+## Cameras
+
+A **camera** is a sensor behind a lens, and each has a frame of its own, because heat moves one against the other:
+
+| Frame | Origin | Axes |
+|---|---|---|
+| sensor | where the optical axis meets the pixels | x to the right in the image, y down, z towards the lens |
+| lens | the rear principal point | z along the optical axis towards the scene, x and y as in the image |
+
+The rear principal point is rarely marked on a lens, but its place follows from the focal length $f$, the pupil magnification $m_p$ and the distance $D$ from the entrance pupil to the sharp plane. It lies
+$v_0 = f(1 + m)$ in front of the sensor, with the magnification $m = c/D$ and the principal distance $c$ of the [lens chapter](lens.md#principal-distance). For $f = 12.5$ mm, $m_p = 2.7$ and $D = 0.6$ m
+this is 12.76 mm. A lens is held elsewhere, usually at its flange. A link of the barrel's material then leads from the flange to this point, whether it lies in front of the flange or behind it.
+
+What the optics need:
+
+| Field | Meaning | If it is unknown |
+|---|---|---|
+| `focal_length` | $f$ of the glass, from the datasheet | from the calibration: $f = c/(1 + m/m_p)$ with $c = f_x\,p$ and $m = c/D$ |
+| `f_number` | focal length over the diameter of the entrance pupil | read it off the ring |
+| `focus_distance` | from the entrance pupil to the sharp plane | a range |
+| `pupil_magnification` | diameter of the exit pupil over that of the entrance pupil | a [wide range](lens.md#principal-distance), but not 1 |
+| `entrance_pupil` | place of the centre of projection on the z axis of the lens frame | $f(1 - 1/m_p)$, with 10 mm in both directions for the distance between the two principal planes |
+| `focal_length_slope` | $\frac{1}{f}\frac{df}{dT}$ | [5 ± 10 ppm/K](lens.md#where-dfdt-comes-from) for glass |
+| `pupil_magnification_slope` | $\frac{1}{m_p}\frac{dm_p}{dT}$ | 0 ± 10 ppm/K, our assumption; at small magnification it hardly matters |
+
+None of them has a default. An assumed value is written into the file as assumed, so that the result can show its share.
+
+**Why the focus distance and not the image distance?** The image distance decides the focus through the small difference $v_0 - f$. In the example, 0.1 mm more or less in a drawing would put the sharp plane at 0.44 m or 0.97 m.
+The focus distance is known much better than that. The place of the lens frame only says between which points the material expands, and there 0.1 mm of 12.8 mm do no harm.
+
+The entrance pupil moves with the lens frame, and its distance from it expands like the part that carries the lens. The pixel pitch follows the expansion of the sensor's `material`. For a sensor whose package dominates, enter a material with the
+expansion of the package.
 
 ## The reference state
 
@@ -116,3 +147,4 @@ Dimensions and poses hold in this state.
 - A small part may do without a node and take the temperature of its neighbour. The library cannot tell this from a mistake, so it does not complain about a link or a conducting part
   that uses nodes of other parts.
 - A part that is held twice is found only if both joints are in the file.
+- The places of sensor and lens are not yet compared with the image distance that follows from the optics.

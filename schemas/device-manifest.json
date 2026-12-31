@@ -16,20 +16,25 @@
     },
     "Camera": {
       "additionalProperties": false,
-      "description": "A camera.",
+      "description": "A camera: a sensor behind a lens. The mechanics carry the two separately, so that heat can move one against the\nother.",
       "properties": {
-        "frame": {
-          "description": "Id of the camera's frame: origin at the centre of projection, x to the right in the image, y\ndown, z along the viewing direction.",
-          "type": "string"
-        },
         "id": {
           "description": "Unique name.",
           "type": "string"
+        },
+        "lens": {
+          "$ref": "#/$defs/Lens",
+          "description": "The lens."
+        },
+        "sensor": {
+          "$ref": "#/$defs/Sensor",
+          "description": "The image sensor."
         }
       },
       "required": [
         "id",
-        "frame"
+        "sensor",
+        "lens"
       ],
       "type": "object"
     },
@@ -397,6 +402,63 @@
         "material",
         "thickness",
         "mean"
+      ],
+      "type": "object"
+    },
+    "Lens": {
+      "additionalProperties": false,
+      "description": "A lens, described by what an ideal lens with an aperture inside needs. Its surfaces and glasses do not\nappear.",
+      "properties": {
+        "entrance_pupil": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Coordinate in metres of the entrance pupil, the centre of projection, on the z axis of the lens's frame.\nThe distance expands like the part that carries the frame."
+        },
+        "f_number": {
+          "description": "Focal length divided by the diameter of the entrance pupil.",
+          "type": "number"
+        },
+        "focal_length": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Focal length in metres, as in the datasheet of the lens."
+        },
+        "focal_length_slope": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Relative change of the focal length per kelvin, in 1/K."
+        },
+        "focus_distance": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Distance in metres from the entrance pupil to the plane that is sharp in the reference state."
+        },
+        "frame": {
+          "description": "Id of the lens's frame: origin at the rear principal point, z along the optical axis towards the\nscene, x and y as in the image. The rear principal point lies in front of the sensor by the image distance, which is a\nlittle more than the focal length.",
+          "type": "string"
+        },
+        "mean": {
+          "description": "The nodes whose weighted mean is the temperature of the lens.",
+          "items": {
+            "$ref": "#/$defs/WeightedNode"
+          },
+          "type": "array"
+        },
+        "pupil_magnification": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Diameter of the exit pupil divided by that of the entrance pupil. It decides how much of a change of the focal length\nreaches the image scale. Not 1 for most lenses."
+        },
+        "pupil_magnification_slope": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Relative change of the pupil magnification per kelvin, in 1/K."
+        }
+      },
+      "required": [
+        "frame",
+        "mean",
+        "focal_length",
+        "f_number",
+        "focus_distance",
+        "pupil_magnification",
+        "entrance_pupil",
+        "focal_length_slope",
+        "pupil_magnification_slope"
       ],
       "type": "object"
     },
@@ -792,6 +854,59 @@
         "range",
         "distribution",
         "source"
+      ],
+      "type": "object"
+    },
+    "Sensor": {
+      "additionalProperties": false,
+      "description": "An image sensor.",
+      "properties": {
+        "frame": {
+          "description": "Id of the sensor's frame: origin where the optical axis meets the pixels, x to the right in the image, y down,\nz towards the lens.",
+          "type": "string"
+        },
+        "image_size": {
+          "description": "Width and height of the image in pixels.",
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "material": {
+          "description": "Id of the material whose expansion coefficient the pixel pitch follows, for example silicon.",
+          "type": "string"
+        },
+        "mean": {
+          "description": "The nodes whose weighted mean is the temperature of the sensor.",
+          "items": {
+            "$ref": "#/$defs/WeightedNode"
+          },
+          "type": "array"
+        },
+        "pixel_pitch": {
+          "description": "Distance between the centres of neighbouring pixels in metres.",
+          "type": "number"
+        },
+        "principal_point": {
+          "description": "Where the optical axis meets the sensor, in pixels: the principal point of the calibration.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "frame",
+        "mean",
+        "material",
+        "pixel_pitch",
+        "image_size",
+        "principal_point"
       ],
       "type": "object"
     },

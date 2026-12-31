@@ -33,7 +33,7 @@ Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, ex
 ## Shared types
 
 **Device Manifest.** One versioned JSON document: parts and materials, thermal nodes and couplings, heat sources, the
-mechanical tree, cameras with their optics, the reference state. Unknown fields are errors. Every physical value carries its 95 %
+mechanical tree, cameras (sensor and lens, each with a frame and its optics), the reference state. Unknown fields are errors. Every physical value carries its 95 %
 range and its source. Models take a `Device`, which exists only
 if the manifest is valid. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
 
@@ -53,7 +53,7 @@ function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.
 
 - The **thermal network** is a general graph: nodes with heat capacity, conductances between them, convection and radiation
   to ambient, sources. Loops are normal.
-- The **mechanical tree** has one path from the rig's base to each camera frame. A link expands with its mean temperature
+- The **mechanical tree** has one path from the rig's base to each sensor and lens frame. A link expands with its mean temperature
   and bends with its through-thickness gradient, both read from network nodes. A part held at several places is not a tree:
   it is refused with an error that names the part ([D-003](decisions/003-network-and-tree.md)).
 
