@@ -13,8 +13,8 @@ contributions directly from the columns. Influence matrices are established prac
 - Never raise thermal zones one by one: results then depend on the zoning, and a zone has no gradient inside.
 - A part that can bend carries a gradient. Through its thickness, `N` layers of constant temperature keep only `1 − 1/N²` of the
   curvature; one node gives none. Interpolate linearly between nodes on both faces.
-- Every response states its reference state, operating point, range of validity and contact assumptions. A caller outside the
-  range gets a warning value or an error.
+- Every response states its reference state, operating point and contact assumptions. The model that made it knows the range of
+  validity: a prediction outside of it carries a warning or is an error.
 - Self-check: a uniform change of a body of one material gives pure growth and no rotation.
 
 **Limits.** Natural convection and radiation are nonlinear. The network is solved with them at an operating point, and

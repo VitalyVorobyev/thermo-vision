@@ -10,14 +10,27 @@ const GRAVITY: f64 = 9.806_65;
 pub(crate) const LARGEST_RAYLEIGH: f64 = 1e9;
 
 /// A coefficient `h` in W/(m² K), such that the heat flux from the surface is `h (T − T_ambient)`, and
-/// the derivative of that flux with respect to the surface temperature `T`.
+/// the derivatives of that flux with respect to the two temperatures.
 ///
-/// The two agree only for a constant coefficient. The first describes the state, the second how the
-/// state reacts to a small change.
+/// They agree only for a constant coefficient. The first describes the state, the others how the state
+/// reacts to a small change.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Coefficient {
     pub(crate) secant: f64,
+    /// Derivative with respect to the surface temperature.
     pub(crate) tangent: f64,
+    /// Derivative with respect to the ambient temperature, with the opposite sign.
+    pub(crate) ambient_tangent: f64,
+}
+
+impl Coefficient {
+    pub(crate) fn constant(value: f64) -> Self {
+        Self {
+            secant: value,
+            tangent: value,
+            ambient_tangent: value,
+        }
+    }
 }
 
 /// Radiation of a grey surface to large surroundings at the ambient temperature.
@@ -26,6 +39,7 @@ pub(crate) fn radiation(emissivity: f64, surface: f64, ambient: f64) -> Coeffici
     Coefficient {
         secant: factor * (surface * surface + ambient * ambient) * (surface + ambient),
         tangent: 4.0 * factor * surface * surface * surface,
+        ambient_tangent: 4.0 * factor * ambient * ambient * ambient,
     }
 }
 
@@ -96,10 +110,15 @@ pub(crate) fn natural_convection(height: f64, surface: f64, ambient: f64) -> Coe
     let shape_slope = 0.25 * s / (1.0 + s) * (air.viscosity_slope - air.conductivity_slope);
     let root_slope = 0.25 * (-3.0 / film - air.viscosity_slope - air.conductivity_slope);
     let film_slope = secant * air.conductivity_slope + scale * flow * (shape_slope + root_slope);
-    // The film warms by half of the change of the surface; `flow` grows with the fourth root of the
-    // difference.
-    let tangent = secant + 0.25 * scale * flow + 0.5 * (surface - ambient) * film_slope;
-    Coefficient { secant, tangent }
+    // `flow` grows with the fourth root of the difference. The film warms by half of the change of the
+    // surface or of the surroundings.
+    let difference_slope = secant + 0.25 * scale * flow;
+    let film_part = 0.5 * (surface - ambient) * film_slope;
+    Coefficient {
+        secant,
+        tangent: difference_slope + film_part,
+        ambient_tangent: difference_slope - film_part,
+    }
 }
 
 #[cfg(test)]
@@ -135,6 +154,7 @@ mod tests {
         let h = natural_convection(0.03, 300.0, 300.0);
         assert!((h.secant - 0.68 * Air::at(300.0).conductivity / 0.03).abs() < 1e-12);
         assert_eq!(h.secant, h.tangent);
+        assert_eq!(h.secant, h.ambient_tangent);
     }
 
     /// Air rising along a warm wall and sinking along a cold one are mirror images at the same film
@@ -158,16 +178,21 @@ mod tests {
                 |t, a| radiation(0.9, t, a),
             ];
             for law in laws {
-                let flux = |t: f64| law(t, ambient).secant * (t - ambient);
-                let tangent = law(surface, ambient).tangent;
-                let error = [1e-1, 1e-2, 1e-3, 1e-4]
-                    .map(|d| {
-                        let slope = (flux(surface + d) - flux(surface - d)) / (2.0 * d);
-                        (slope / tangent - 1.0).abs()
-                    })
-                    .into_iter()
-                    .fold(f64::INFINITY, f64::min);
-                assert!(error < 1e-8, "{surface}: {error:e}");
+                let flux = |t: f64, a: f64| law(t, a).secant * (t - a);
+                let found = law(surface, ambient);
+                let error = |tangent: f64, flux: &dyn Fn(f64) -> f64| {
+                    [1e-1, 1e-2, 1e-3, 1e-4]
+                        .map(|d| {
+                            let slope = (flux(d) - flux(-d)) / (2.0 * d);
+                            (slope / tangent - 1.0).abs()
+                        })
+                        .into_iter()
+                        .fold(f64::INFINITY, f64::min)
+                };
+                let of_surface = error(found.tangent, &|d| flux(surface + d, ambient));
+                let of_ambient = error(-found.ambient_tangent, &|d| flux(surface, ambient + d));
+                assert!(of_surface < 1e-8, "{surface}: {of_surface:e}");
+                assert!(of_ambient < 1e-8, "{surface}: {of_ambient:e}");
             }
         }
     }

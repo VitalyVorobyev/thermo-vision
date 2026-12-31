@@ -6,22 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 1: thermal response
 
-### TV-005 ThermalResponse
-
-Compose `ThermalNetwork` and `MechanicalTree`: a column per load, steady and per time sample; the linearisation error from a full solve.
-
-- The response states its range of validity and contact assumptions, and never has one column per zone (D-002).
-- The response is the derivative at the operating point (tangent conductances) and multiplies load *changes*; the state comes from the full
-  solve (secant conductances). A test shows that mixing them up fails.
-- `air::Coefficient` has secant and tangent with respect to the surface. The column for the ambient temperature also needs the derivative
-  with respect to the ambient.
-- `MechanicalTree` takes temperature changes and gives no warnings. Temperatures outside the valid range of an expansion coefficient or modulus
-  must be reported here (D-008).
-- `ThermalNetwork::transient` gives temperatures, not derivatives. Over time, a column is the response of the network that is linearised
-  at the operating point.
-- **Done when** superposition holds to rounding for a linear network, the reported linearisation error matches the full solve
-  for a radiating one, and the example rig gives a response that the book shows.
-
 ### TV-006 Native and wasm agreement
 
 CI job that runs `device` and `graph` in wasm and compares the example's response with the native one.

@@ -61,6 +61,17 @@ pub enum Warning {
         /// The temperatures for which the value is meant.
         valid: [f64; 2],
     },
+    /// A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the
+    /// expansion coefficient or elastic modulus of a link that follows it.
+    NodeOutsideValidity {
+        /// Id of the node.
+        node: String,
+        /// Its temperature in kelvin.
+        temperature: f64,
+        /// The temperatures for which all of these values are meant. If they have none in common, the first
+        /// number is the larger one.
+        valid: [f64; 2],
+    },
     /// The air at a wall is colder or warmer than the data on air are meant for.
     UnusualAir {
         /// Id of the coupling.
@@ -107,6 +118,11 @@ impl Warning {
             }
             Self::TurbulentAir { coupling, rayleigh } => (5, coupling, "", *rayleigh),
             Self::PartWithoutNode { part, .. } => (6, part, "", 0.0),
+            Self::NodeOutsideValidity {
+                node,
+                temperature,
+                valid: [low, high],
+            } => (7, node, "", outside(*temperature, *low, *high)),
         };
         ((kind, id.clone(), quantity), size)
     }
@@ -152,6 +168,15 @@ impl fmt::Display for Warning {
                 f,
                 "coupling `{coupling}`: the correlation for natural convection holds up to a \
                  Rayleigh number of 1e9, here it is {rayleigh:.1e}"
+            ),
+            Self::NodeOutsideValidity {
+                node,
+                temperature,
+                valid: [low, high],
+            } => write!(
+                f,
+                "node `{node}`: not every heat capacity, expansion coefficient or elastic modulus that depends \
+                 on it is meant for its temperature of {temperature:.1} K; the limits are {low} and {high} K"
             ),
             Self::PartWithoutNode { part, capacity } => {
                 write!(

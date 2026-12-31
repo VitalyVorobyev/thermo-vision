@@ -17,7 +17,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | Crate (`thermo-vision-…`) | Holds | Exists |
 |---|---|---|
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
-| `graph` | thermal network, mechanical tree, `ThermalResponse` | thermal network, mechanical tree |
+| `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | thermal laws of lens, barrel and sensor; drifted `CameraParams` and `CalibratedRig` | no |
 | `study` | measurement error, error budget, uncertainty, compensation | no |
 | `cli` | the program `thermo-vision` | no |
@@ -37,10 +37,10 @@ mechanical tree, cameras with their optics, the reference state. Unknown fields 
 range and its source. Models take a `Device`, which exists only
 if the manifest is valid. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
 
-**`ThermalResponse`.** The reference state, the operating point of the linearisation, an ordered list of named loads
+**`ThermalResponse`.** The reference state, which is also the operating point of the linearisation, an ordered list of named loads
 (ambient temperature, each heat source), and per unit change of a load: the small motion of every named frame (6 numbers) and the
-temperature change of every named node. Steady state gives one matrix; a transient gives one per time sample. It also states its
-range of validity and contact assumptions ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
+temperature change of every named node. Steady state gives one matrix; each time after a sudden change of a load gives one more. It lists its
+contact assumptions. It is plain data that each tier fills; `LinearModel` does this for tier 1, predicts for given loads, and warns outside of the range of validity ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
 
 **Drift.** For a load vector: per camera the change of intrinsics, of focus and of the camera pose in the rig. Never a
 function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.md)). Scale and focus are separate
