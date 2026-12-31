@@ -1,0 +1,99 @@
+# Describing a device
+
+**Question.** What does the library need to know about a device, and in which form?
+
+## One document
+
+A device is described by one JSON file, the **manifest**. It holds the materials, the parts, the paths of heat, the mechanics, the cameras and the thermal state
+of the calibration. The repository contains a complete example, a stereo rig of two cameras on an aluminium bar with a warm board behind it
+([`examples/stereo-rig.json`](https://github.com/VitalyVorobyev/thermo-vision/blob/main/examples/stereo-rig.json)), and a JSON Schema
+([`schemas/device-manifest.json`](https://github.com/VitalyVorobyev/thermo-vision/blob/main/schemas/device-manifest.json)) that lists every field with its unit. An editor that knows the schema
+completes and checks the file while it is written.
+
+```text
+materials ◄── parts ◄──┬── thermal:   nodes, couplings, sources, ambient      heat may flow in loops
+                       └── mechanics: frames, links, joints                   one path from the base to each frame
+                                        ▲
+                                     cameras
+```
+
+All numbers are in SI units and temperatures in kelvin. The library refuses unknown fields: a misspelled name would otherwise be a value that silently has no effect.
+
+## A value is more than a number
+
+```json
+{ "value": 167.0, "range": [153.0, 181.0], "distribution": "normal",
+  "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" },
+  "valid": [273.15, 323.15] }
+```
+
+| Field | Meaning |
+|---|---|
+| `value` | the median |
+| `range` | 2.5 % of the probability lies below the first number, 2.5 % above the second |
+| `distribution` | `normal`, `lognormal` or `uniform` |
+| `source` | `measured`, `datasheet`, `literature` or `assumed`, with a reference. Only an assumed value may leave the reference empty |
+| `valid` | optional: the temperatures for which the value is meant |
+
+The two sides of a range may differ. The value of a handbook is rarely in the middle of what several handbooks say, so each side has its own spread. A joint is known to a *factor*. Its
+distribution is `lognormal`, for example 4 W/K between 1.3 and 12.
+
+Lengths, areas and poses are plain numbers. Their tolerances are small compared with the uncertainty of the conductances.
+
+## Heat
+
+A **node** has one temperature. It stands for a region of a part, and its heat capacity then follows from volume and material, or for a lump such as a populated board. **Couplings** connect nodes with
+each other or with `ambient`:
+
+| Kind | Conductance | Use |
+|---|---|---|
+| `conduction` | $kA/L$ with the conductivity of a part | along or across a bar or plate |
+| `contact` | $h_c A$ | flat joint |
+| `conductance` | as given, in W/K | all screws of a joint together, cable, air gap |
+| `surface` | air film and radiation | every surface that faces the room |
+
+A `surface` contains both the heat given to the air and the emissivity, and the emissivity has no default. It decides about a third of the
+[temperature rise](heat.md#air-and-radiation) of a small camera, and a model in which someone forgot the radiation looks just as complete as one with it. The film coefficient is
+either given or computed for natural convection on a vertical wall. In the second case a factor with a range states how far the formula is trusted.
+
+A **source** releases heat in a node.
+
+## Mechanics
+
+A **frame** is a coordinate system fixed to a point of a part. A **link** connects two frames of the *same* part and carries the material that expands between them. A **joint** says that two
+frames on *different* parts coincide. The pose `a_se3_b` of a link maps coordinates of frame b into frame a.
+
+The temperature of a link is a weighted mean of nodes. A link that can bend also has a **gradient**: two nodes, the direction from one to the other and the `distance` between the points that they stand
+for. For a bar divided into a front and a back layer, this is the distance between the centres of the layers. With the full thickness instead, half of the
+bending would be lost.
+
+`middle` says where the mean temperature holds, measured from the origin of frame a. It matters: a frame on the *surface* of a plate of 5 mm with 2 K across it follows
+material that is 1 K warmer than the middle, and over 60 mm of aluminium this makes 1.4 µm.
+
+Links and joints must form a tree, for the [reasons given earlier](deformation.md#approaches). A part that is held twice closes a loop, and the library names its parts and joints and stops.
+There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. If all joints do carry load, the device needs a finite element model. All frames of one part must be
+linked with each other, because otherwise a plate on two posts would look like the ends of two separate branches.
+
+The frame of a **camera** has its origin at the centre of projection, x to the right in the image, y down and z along the viewing direction.
+
+## The reference state
+
+A calibrated camera has no error at the temperatures of its calibration. Drift is the difference from there. This **reference state** is not "20 °C everywhere", because a camera is calibrated while it runs. It is the
+steady state for an ambient temperature and a power of every source, and these are given as `reference_temperature` and `reference_power`. The temperatures of the nodes follow from them.
+Dimensions and poses hold in this state.
+
+## Alternatives
+
+| Approach | Why not |
+|---|---|
+| Robot formats such as URDF | they describe a tree of joints, without heat paths or uncertainty |
+| Names of built-in materials in the file | a correction in the library would change the result of an unchanged file. The library offers [material records](data.md#the-material-records-of-the-library) to copy instead |
+| Standard deviations | users know ranges; and a joint known to a factor of 3 has no useful standard deviation |
+| Default values for unknown inputs | the result would not show that something is missing |
+
+## Limits
+
+- Materials are isotropic. A circuit board conducts [very differently](data.md#what-the-ranges-mean) along and across, so its paths are entered as conductances.
+- There is one ambient temperature, for air and walls together.
+- The checks find missing and impossible input, not wrong input. An area that is ten times too large passes.
+- A part that is held twice is found only if both joints are in the file.

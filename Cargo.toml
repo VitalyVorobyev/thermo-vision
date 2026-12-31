@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["xtask"]
+members = ["crates/*", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,13 @@ repository = "https://github.com/VitalyVorobyev/thermo-vision"
 
 [workspace.dependencies]
 regex = "1"
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+# Without `float_roundtrip`, reading a number can change its last bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1"
+thermo-vision-device = { path = "crates/thermo-vision-device" }
+thiserror = "2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

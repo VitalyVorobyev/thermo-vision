@@ -1,0 +1,937 @@
+{
+  "$defs": {
+    "Ambient": {
+      "additionalProperties": false,
+      "description": "The surroundings: air and walls at one temperature.",
+      "properties": {
+        "reference_temperature": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Ambient temperature during the calibration, in kelvin."
+        }
+      },
+      "required": [
+        "reference_temperature"
+      ],
+      "type": "object"
+    },
+    "Camera": {
+      "additionalProperties": false,
+      "description": "A camera.",
+      "properties": {
+        "frame": {
+          "description": "Id of the camera's frame: origin at the centre of projection, x to the right in the image, y\ndown, z along the viewing direction.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "frame"
+      ],
+      "type": "object"
+    },
+    "Coupling": {
+      "description": "A path of heat between two ends `a` and `b`. An end is the id of a node, or `ambient`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Conduction inside a part: conductivity × area / length.",
+          "properties": {
+            "a": {
+              "description": "First end.",
+              "type": "string"
+            },
+            "area": {
+              "description": "Cross-section in m².",
+              "type": "number"
+            },
+            "b": {
+              "description": "Second end.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Unique name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "conduction",
+              "type": "string"
+            },
+            "length": {
+              "description": "Distance between the points that the two ends stand for, in metres.",
+              "type": "number"
+            },
+            "part": {
+              "description": "Id of the part whose material conducts.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "a",
+            "b",
+            "part",
+            "length",
+            "area"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A flat joint, given per area: coefficient × area.",
+          "properties": {
+            "a": {
+              "description": "First end.",
+              "type": "string"
+            },
+            "area": {
+              "description": "Contact area in m².",
+              "type": "number"
+            },
+            "b": {
+              "description": "Second end.",
+              "type": "string"
+            },
+            "coefficient": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Contact conductance in W/(m² K)."
+            },
+            "id": {
+              "description": "Unique name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "contact",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "a",
+            "b",
+            "coefficient",
+            "area"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A total conductance, for example of all screws of a joint, a cable or an air gap.",
+          "properties": {
+            "a": {
+              "description": "First end.",
+              "type": "string"
+            },
+            "b": {
+              "description": "Second end.",
+              "type": "string"
+            },
+            "conductance": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Conductance in W/K."
+            },
+            "id": {
+              "description": "Unique name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "conductance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "a",
+            "b",
+            "conductance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A surface that faces the surroundings and loses heat to the air and by radiation.",
+          "properties": {
+            "area": {
+              "description": "Area in m².",
+              "type": "number"
+            },
+            "emissivity": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Emissivity in the infrared, 0 to 1. Paint and anodised metal are near 0.9, bare metal is\nnear 0.05."
+            },
+            "film": {
+              "$ref": "#/$defs/Film",
+              "description": "Heat transfer to the air."
+            },
+            "id": {
+              "description": "Unique name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "surface",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node behind the surface.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "node",
+            "area",
+            "film",
+            "emissivity"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Distribution": {
+      "description": "Shape of the distribution on each side of the median.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Normal. Usual for material data.",
+          "type": "string"
+        },
+        {
+          "const": "lognormal",
+          "description": "Normal in the logarithm. Usual for joints and film coefficients, which are known to a factor.",
+          "type": "string"
+        },
+        {
+          "const": "uniform",
+          "description": "Constant density. The range covers 95 % of it, not all of it.",
+          "type": "string"
+        }
+      ]
+    },
+    "Film": {
+      "description": "Heat transfer between a surface and the air.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A known coefficient, for example with a fan.",
+          "properties": {
+            "coefficient": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Film coefficient in W/(m² K)."
+            },
+            "kind": {
+              "const": "given",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "coefficient"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Natural convection on a vertical wall. The coefficient follows from the temperatures.",
+          "properties": {
+            "factor": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Factor on the computed coefficient, without unit. 1 stands for the correlation as it is;\nthe range covers its error and that of treating the surface as a vertical wall."
+            },
+            "height": {
+              "description": "Height of the wall in metres.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "natural",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "height",
+            "factor"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Frame": {
+      "additionalProperties": false,
+      "description": "A right-handed coordinate frame fixed to a point of a part.",
+      "properties": {
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        },
+        "part": {
+          "description": "Id of the part that carries the frame.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "part"
+      ],
+      "type": "object"
+    },
+    "Gradient": {
+      "additionalProperties": false,
+      "description": "A linear temperature profile across a link, in frame a of the link. With `s` the coordinate along\n`direction` from the origin of frame a, the temperature is\n`mean + (T_high − T_low) / distance × (s − middle)`.",
+      "properties": {
+        "direction": {
+          "description": "Unit vector from the low to the high node, in frame a.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "distance": {
+          "description": "Distance in metres between the points that the two nodes stand for. For two layers these are the\ncentres of the layers, not the outer faces.",
+          "type": "number"
+        },
+        "high": {
+          "description": "Id of the node at the higher coordinate.",
+          "type": "string"
+        },
+        "low": {
+          "description": "Id of the node at the lower coordinate, not necessarily the colder one.",
+          "type": "string"
+        },
+        "middle": {
+          "description": "Coordinate in metres where the temperature equals the mean, usually the middle of the\nthickness. Zero if the origin of frame a lies there.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "low",
+        "high",
+        "distance",
+        "direction",
+        "middle"
+      ],
+      "type": "object"
+    },
+    "HeatSource": {
+      "additionalProperties": false,
+      "description": "A source of heat in a node.",
+      "properties": {
+        "id": {
+          "description": "Unique name. `ambient` is reserved, because results list the ambient temperature next to the\nsources.",
+          "type": "string"
+        },
+        "node": {
+          "description": "Id of the node that receives the heat.",
+          "type": "string"
+        },
+        "reference_power": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Power during the calibration in watts. Zero if the source was off, negative for a cooler."
+        }
+      },
+      "required": [
+        "id",
+        "node",
+        "reference_power"
+      ],
+      "type": "object"
+    },
+    "Joint": {
+      "additionalProperties": false,
+      "description": "A connection of two frames on different parts that have the same pose.",
+      "properties": {
+        "a": {
+          "description": "Id of the first frame.",
+          "type": "string"
+        },
+        "b": {
+          "description": "Id of the second frame.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        },
+        "released": {
+          "description": "True for a joint that holds nothing, for example a slot. It states that the connection carries no\nload, so that it does not close a mechanical loop.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "a",
+        "b",
+        "released"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "The material between two frames of one part.",
+      "properties": {
+        "a": {
+          "description": "Id of the first frame.",
+          "type": "string"
+        },
+        "a_se3_b": {
+          "$ref": "#/$defs/Pose",
+          "description": "Pose of frame b in frame a."
+        },
+        "b": {
+          "description": "Id of the second frame, on the same part.",
+          "type": "string"
+        },
+        "body": {
+          "$ref": "#/$defs/LinkBody",
+          "description": "How the link deforms."
+        },
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "a",
+        "b",
+        "a_se3_b",
+        "body"
+      ],
+      "type": "object"
+    },
+    "LinkBody": {
+      "description": "How a link deforms.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One material that expands freely, and bends if it has a gradient.",
+          "properties": {
+            "gradient": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Gradient"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Temperature gradient across the link. Without it the link does not bend."
+            },
+            "kind": {
+              "const": "solid",
+              "type": "string"
+            },
+            "mean": {
+              "description": "The nodes whose weighted mean is the temperature of the link.",
+              "items": {
+                "$ref": "#/$defs/WeightedNode"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "mean"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Material": {
+      "additionalProperties": false,
+      "description": "An isotropic material. A property may be missing as long as nothing needs it.",
+      "properties": {
+        "conductivity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Thermal conductivity in W/(m K)."
+        },
+        "density": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Density in kg/m³."
+        },
+        "expansion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linear thermal expansion coefficient in 1/K. May be negative."
+        },
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        },
+        "specific_heat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Specific heat capacity in J/(kg K)."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Mechanics": {
+      "additionalProperties": false,
+      "description": "The mechanical tree. Links run inside a part, joints connect two parts. Links and closed joints\ntogether must give exactly one path from the base to every frame.",
+      "properties": {
+        "base": {
+          "description": "Id of the frame that is held fixed.",
+          "type": "string"
+        },
+        "frames": {
+          "description": "Coordinate frames.",
+          "items": {
+            "$ref": "#/$defs/Frame"
+          },
+          "type": "array"
+        },
+        "joints": {
+          "default": [],
+          "description": "Connections between parts.",
+          "items": {
+            "$ref": "#/$defs/Joint"
+          },
+          "type": "array"
+        },
+        "links": {
+          "description": "Connections inside a part.",
+          "items": {
+            "$ref": "#/$defs/Link"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "base",
+        "frames",
+        "links"
+      ],
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "description": "A region that is described by one temperature.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/NodeBody",
+          "description": "What the node stands for."
+        },
+        "id": {
+          "description": "Unique name. `ambient` is reserved.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    },
+    "NodeBody": {
+      "description": "What a node stands for.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A region of a part. The heat capacity follows from volume and material.",
+          "properties": {
+            "kind": {
+              "const": "part",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            },
+            "weight": {
+              "description": "Share of the part's volume, relative to the other nodes of the same part: equal weights\ndivide it equally.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "weight"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A body that is not described by a part, for example a populated circuit board.",
+          "properties": {
+            "capacity": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Quantity"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Heat capacity in J/K. Needed for a warm-up, not for a steady state."
+            },
+            "kind": {
+              "const": "lump",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Part": {
+      "additionalProperties": false,
+      "description": "A solid piece of one material.",
+      "properties": {
+        "id": {
+          "description": "Unique name.",
+          "type": "string"
+        },
+        "material": {
+          "description": "Id of the material.",
+          "type": "string"
+        },
+        "shape": {
+          "$ref": "#/$defs/Shape",
+          "description": "Size of the part."
+        }
+      },
+      "required": [
+        "id",
+        "material",
+        "shape"
+      ],
+      "type": "object"
+    },
+    "Pose": {
+      "additionalProperties": false,
+      "description": "A rigid transform that maps coordinates of one frame into another: rotate, then translate.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion `[x, y, z, w]`. `[0, 0, 0, 1]` means parallel axes.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "translation": {
+          "description": "Translation in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "rotation",
+        "translation"
+      ],
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its uncertainty and its origin.\n\n`value` is the median. The true value lies between the two numbers of `range` with 95 %\nprobability: 2.5 % lies below the lower one and 2.5 % above the upper one. The two sides may differ in\nwidth; each has its own spread. A range of zero width marks a value taken as exact.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/Distribution",
+          "description": "Shape of the distribution."
+        },
+        "range": {
+          "description": "Lower and upper end of the 95 % range, in the same unit.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where the value comes from."
+        },
+        "valid": {
+          "description": "Lowest and highest temperature, in kelvin, for which the value is meant.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "value": {
+          "description": "The median, in the SI unit that the field with this quantity states.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "range",
+        "distribution",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Shape": {
+      "description": "Size of a part, as far as heat flow needs it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A solid cuboid: bar, plate, block.",
+          "properties": {
+            "kind": {
+              "const": "box",
+              "type": "string"
+            },
+            "size": {
+              "description": "The three edge lengths in metres, in any order.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Anything else, for example a hollow housing.",
+          "properties": {
+            "kind": {
+              "const": "irregular",
+              "type": "string"
+            },
+            "length": {
+              "description": "Longest outer dimension in metres.",
+              "type": "number"
+            },
+            "thickness": {
+              "description": "Typical wall thickness in metres.",
+              "type": "number"
+            },
+            "volume": {
+              "description": "Volume of the material in m³, without cavities.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volume",
+            "length",
+            "thickness"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Origin of a value.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SourceKind",
+          "description": "What supports the value."
+        },
+        "reference": {
+          "description": "Publication, part number, date or reason. May be empty only for an assumed value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "SourceKind": {
+      "description": "What supports a value.",
+      "oneOf": [
+        {
+          "const": "measured",
+          "description": "A measurement on this device or this part.",
+          "type": "string"
+        },
+        {
+          "const": "datasheet",
+          "description": "The data sheet of a supplier.",
+          "type": "string"
+        },
+        {
+          "const": "literature",
+          "description": "A publication or a handbook.",
+          "type": "string"
+        },
+        {
+          "const": "assumed",
+          "description": "A guess. Results that depend on it say so.",
+          "type": "string"
+        }
+      ]
+    },
+    "Thermal": {
+      "additionalProperties": false,
+      "description": "The thermal network: nodes with one temperature each, and the paths of heat between them.",
+      "properties": {
+        "ambient": {
+          "$ref": "#/$defs/Ambient",
+          "description": "The surroundings."
+        },
+        "couplings": {
+          "description": "The paths of heat. Loops are allowed.",
+          "items": {
+            "$ref": "#/$defs/Coupling"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "description": "The nodes.",
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "description": "The heat sources, in the order in which results list them.",
+          "items": {
+            "$ref": "#/$defs/HeatSource"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ambient",
+        "nodes",
+        "couplings",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "WeightedNode": {
+      "additionalProperties": false,
+      "description": "A node and its share in a mean.",
+      "properties": {
+        "node": {
+          "description": "Id of the node.",
+          "type": "string"
+        },
+        "weight": {
+          "description": "Share relative to the other nodes of the mean: equal weights give the plain average.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "weight"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Description of a device. All numbers are in SI units, temperatures in kelvin.\n\nElements are lists with an `id` that is unique within its list. An id consists of ASCII letters, digits, `_` and\n`-`. Dimensions and poses are nominal and hold in the reference state, the thermal state in\nwhich the device was calibrated.",
+  "properties": {
+    "cameras": {
+      "default": [],
+      "description": "The cameras.",
+      "items": {
+        "$ref": "#/$defs/Camera"
+      },
+      "type": "array"
+    },
+    "materials": {
+      "default": [],
+      "description": "Materials that the parts refer to.",
+      "items": {
+        "$ref": "#/$defs/Material"
+      },
+      "type": "array"
+    },
+    "mechanics": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Mechanics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The mechanical tree. Without it, only temperatures can be computed."
+    },
+    "name": {
+      "description": "Name of the device, free text.",
+      "type": "string"
+    },
+    "parts": {
+      "default": [],
+      "description": "Solid parts.",
+      "items": {
+        "$ref": "#/$defs/Part"
+      },
+      "type": "array"
+    },
+    "thermal": {
+      "$ref": "#/$defs/Thermal",
+      "description": "The thermal network."
+    },
+    "version": {
+      "description": "Version of the document format.",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "thermal"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

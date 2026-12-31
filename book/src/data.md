@@ -34,6 +34,21 @@ measured a laminate whose sheet value was 20 to 40 % too high. Open sources disa
 reduce such values strongly, and differently in different directions. Values for filled plastics and adhesives must come from the supplier. We have no
 source for them that is good enough for a default.
 
+## The material records of the library
+
+The library contains records of five materials in the form of the [manifest](manifest.md#a-value-is-more-than-a-number), to be copied into a device description: aluminium 6061-T6, stainless steel
+304, Ti-6Al-4V, N-BK7 and silicon. The value comes from the one source that the record names. The range is wider than that source, and its width is **our judgement**:
+
+- It covers every source for this material in the table above, with the error that the source states.
+- It is at least ±10 % for the conductivity of steel and silicon, ±8 % for the conductivity of aluminium and the expansion of steel, ±15 % for the heat capacity of steel, ±1 % for densities and
+  about ±5 % for the rest.
+- All values are meant for 0 to 50 °C, the glass expansion for −30 to 70 °C as in its data sheet. The change of the expansion of aluminium over this interval is about 3 %, according to the numbers of
+  [Swyt (1994)](references.md#swyt-1994), and lies inside the range. We did not check this for the other values.
+
+Handbooks quoted by Swyt give up to 5 ppm/K for silicon. The range of the record follows the measurements of [Swenson (1983)](references.md#swenson-1983) instead.
+
+Steel without a grade, Invar, circuit boards, adhesives and plastics have no record, for the reasons above.
+
 ## Boundary values
 
 | Quantity | Value | Source |

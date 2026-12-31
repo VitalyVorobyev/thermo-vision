@@ -25,6 +25,7 @@
 
 # Data and evidence
 
+- [Describing a device](manifest.md)
 - [Material and boundary data](data.md)
 - [From CAD to a model](cad.md)
 - [Validation](validation.md)

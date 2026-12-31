@@ -1,0 +1,964 @@
+//! Reading and writing manifests, and one test for every rule that can be broken.
+//!
+//! The tests of the rules start from the valid example, break one thing and compare the complete report,
+//! so that a rule that also fires elsewhere is noticed.
+
+use thermo_vision_device::{
+    Coupling, Device, Distribution, Film, Frame, Joint, Link, LinkBody, Manifest, ManifestError,
+    Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation, WeightedNode,
+    material_library,
+};
+
+const EXAMPLE: &str = include_str!("../../../examples/stereo-rig.json");
+
+fn example() -> Manifest {
+    Device::from_json(EXAMPLE)
+        .expect("the example is valid")
+        .into_manifest()
+}
+
+fn violations(manifest: Manifest) -> Vec<Violation> {
+    match Device::new(manifest) {
+        Err(ManifestError::Invalid(violations)) => violations,
+        other => panic!("expected violations, got {other:?}"),
+    }
+}
+
+/// The report for the example after `change`.
+fn report(change: impl FnOnce(&mut Manifest)) -> Vec<String> {
+    let mut manifest = example();
+    change(&mut manifest);
+    violations(manifest)
+        .iter()
+        .map(Violation::to_string)
+        .collect()
+}
+
+#[track_caller]
+fn assert_report(change: impl FnOnce(&mut Manifest), expected: &[&str]) {
+    assert_eq!(report(change), expected);
+}
+
+fn mechanics(manifest: &mut Manifest) -> &mut Mechanics {
+    manifest.mechanics.as_mut().expect("the example has one")
+}
+
+fn solid(link: &mut Link) -> (&mut Vec<WeightedNode>, &mut thermo_vision_device::Gradient) {
+    let LinkBody::Solid { mean, gradient } = &mut link.body;
+    (mean, gradient.as_mut().expect("the link has a gradient"))
+}
+
+fn density(manifest: &mut Manifest) -> &mut Quantity {
+    manifest.materials[0].density.as_mut().expect("it is given")
+}
+
+// Reading and writing
+
+#[test]
+fn the_example_survives_writing_and_reading() {
+    let device = Device::from_json(EXAMPLE).unwrap();
+    let text = device.to_json();
+    let again = Device::from_json(&text).unwrap();
+    assert_eq!(device, again);
+    assert_eq!(text, again.to_json());
+}
+
+#[test]
+fn numbers_survive_bit_for_bit() {
+    let mut manifest = example();
+    let mut state = 1_u64;
+    for _ in 0..2000 {
+        // A linear congruential generator, spread over 60 decades.
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        let fraction = (state >> 11) as f64 / (1_u64 << 53) as f64;
+        let number = (0.5 + fraction) * 10_f64.powi((state % 61) as i32 - 30);
+        solid(&mut mechanics(&mut manifest).links[0]).1.middle = number;
+        let device = Device::new(manifest.clone()).unwrap();
+        let mut again = Device::from_json(&device.to_json())
+            .unwrap()
+            .into_manifest();
+        let read = solid(&mut mechanics(&mut again).links[0]).1.middle;
+        assert_eq!(read.to_bits(), number.to_bits(), "{number:e}");
+    }
+}
+
+#[test]
+fn a_device_without_mechanics_is_valid() {
+    let mut manifest = example();
+    manifest.mechanics = None;
+    manifest.cameras.clear();
+    assert!(Device::new(manifest).is_ok());
+}
+
+fn syntax_error(text: &str) -> (String, String) {
+    match Device::from_json(text) {
+        Err(ManifestError::Syntax { path, message }) => (path, message),
+        other => panic!("expected a syntax error, got {other:?}"),
+    }
+}
+
+#[test]
+fn unknown_fields_are_refused_with_their_place() {
+    let text = EXAMPLE.replacen("\"name\":", "\"colour\": 1, \"name\":", 1);
+    let (_, message) = syntax_error(&text);
+    assert!(message.contains("unknown field `colour`"), "{message}");
+
+    // Inside a variant.
+    let text = EXAMPLE.replacen(
+        "\"kind\": \"box\",",
+        "\"kind\": \"box\", \"hollow\": true,",
+        1,
+    );
+    let (path, message) = syntax_error(&text);
+    assert!(path.starts_with("parts[0].shape"), "{path}");
+    assert!(message.contains("unknown field `hollow`"), "{message}");
+}
+
+#[test]
+fn repeated_fields_and_trailing_text_are_refused() {
+    let text = EXAMPLE.replacen("\"name\":", "\"name\": \"x\", \"name\":", 1);
+    assert!(syntax_error(&text).1.contains("duplicate field `name`"));
+    let text = EXAMPLE.replacen(
+        "\"kind\": \"box\",",
+        "\"kind\": \"box\", \"size\": [1, 1, 1],",
+        1,
+    );
+    assert!(syntax_error(&text).1.contains("duplicate field `size`"));
+    assert!(
+        syntax_error(&format!("{EXAMPLE} {{}}"))
+            .1
+            .contains("trailing")
+    );
+}
+
+#[test]
+fn a_missing_emissivity_is_an_error() {
+    let mut document: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+    let couplings = document["thermal"]["couplings"].as_array_mut().unwrap();
+    let surface = couplings
+        .iter_mut()
+        .find(|c| c["kind"] == "surface")
+        .unwrap();
+    surface.as_object_mut().unwrap().remove("emissivity");
+    let (path, message) = syntax_error(&document.to_string());
+    assert!(path.starts_with("thermal.couplings["), "{path}");
+    assert!(message.contains("missing field `emissivity`"), "{message}");
+}
+
+#[test]
+fn other_versions_are_refused_as_such() {
+    // The unknown field must not hide the real reason.
+    let newer = EXAMPLE.replacen("\"version\": 1", "\"version\": 2, \"new\": 0", 1);
+    let zero = EXAMPLE.replacen("\"version\": 1", "\"version\": 0", 1);
+    for (text, found) in [(newer, 2), (zero, 0)] {
+        let expected = ManifestError::UnsupportedVersion { found, newest: 1 };
+        assert_eq!(Device::from_json(&text), Err(expected));
+    }
+    let mut manifest = example();
+    manifest.version = 7;
+    let expected = ManifestError::UnsupportedVersion {
+        found: 7,
+        newest: 1,
+    };
+    assert_eq!(Device::new(manifest), Err(expected));
+    assert!(syntax_error("{}").1.contains("missing field `version`"));
+}
+
+// Ids and references
+
+#[test]
+fn invalid_ids() {
+    let rule = "an id needs one or more ASCII letters, digits, `_` or `-`";
+    assert_report(
+        |m| m.cameras[0].id = String::new(),
+        &[&format!("cameras[0] (``): {rule}")],
+    );
+    assert_report(
+        |m| m.cameras[1].id = "right camera".into(),
+        &[&format!("cameras[1] (`right camera`): {rule}")],
+    );
+}
+
+#[test]
+fn reserved_ids() {
+    assert_report(
+        |m| m.thermal.sources[0].id = "ambient".into(),
+        &["thermal.sources[0] (`ambient`): the id `ambient` is reserved for the surroundings"],
+    );
+    let found = report(|m| m.thermal.nodes[0].id = "ambient".into());
+    assert!(found[0].contains("is reserved"), "{found:?}");
+}
+
+#[test]
+fn duplicate_ids_in_every_list() {
+    let again = |list: &str, position: usize, id: &str| {
+        format!("{list}[{position}] (`{id}`): the id is already used by {list}[0]")
+    };
+    assert_report(
+        |m| m.materials.push(m.materials[0].clone()),
+        &[&again("materials", 1, "aluminium_6061_t6")],
+    );
+    assert_report(
+        |m| m.parts.push(m.parts[0].clone()),
+        &[&again("parts", 3, "bar")],
+    );
+    assert_report(
+        |m| m.thermal.nodes.push(m.thermal.nodes[0].clone()),
+        &[&again("thermal.nodes", 7, "bar_left_back")],
+    );
+    assert_report(
+        |m| m.thermal.couplings.push(m.thermal.couplings[0].clone()),
+        &[&again("thermal.couplings", 14, "bar_back")],
+    );
+    assert_report(
+        |m| m.thermal.sources.push(m.thermal.sources[0].clone()),
+        &[&again("thermal.sources", 3, "board")],
+    );
+    assert_report(
+        |m| m.cameras[1].id = "left".into(),
+        &[&again("cameras", 1, "left")],
+    );
+    assert_report(
+        |m| {
+            let again = mechanics(m).frames[0].clone();
+            mechanics(m).frames.push(again);
+        },
+        &[&again("mechanics.frames", 7, "rig")],
+    );
+    assert_report(
+        |m| mechanics(m).links[1].id = "bar_left".into(),
+        &[&again("mechanics.links", 1, "bar_left")],
+    );
+    assert_report(
+        |m| mechanics(m).joints[1].id = "seat_left".into(),
+        &[&again("mechanics.joints", 1, "seat_left")],
+    );
+}
+
+#[test]
+fn unknown_references_in_every_place() {
+    let bad = || "nowhere".to_owned();
+    assert_report(
+        |m| m.parts[1].material = bad(),
+        &["parts[1].material (`housing_left`): there is no material `nowhere`"],
+    );
+    assert_report(
+        |m| {
+            m.thermal.nodes[0].body = NodeBody::Part {
+                part: bad(),
+                weight: 1.0,
+            };
+        },
+        &["thermal.nodes[0].body.part (`bar_left_back`): there is no part `nowhere`"],
+    );
+    assert_report(
+        |m| {
+            let Coupling::Conduction { a, part, .. } = &mut m.thermal.couplings[0] else {
+                panic!()
+            };
+            (*a, *part) = (bad(), bad());
+        },
+        &[
+            "thermal.couplings[0].a (`bar_back`): there is no node `nowhere`",
+            "thermal.couplings[0].part (`bar_back`): there is no part `nowhere`",
+        ],
+    );
+    assert_report(
+        |m| {
+            let Coupling::Conductance { b, .. } = &mut m.thermal.couplings[4] else {
+                panic!()
+            };
+            *b = bad();
+        },
+        &["thermal.couplings[4].b (`board_screws`): there is no node `nowhere`"],
+    );
+    assert_report(
+        |m| {
+            let Coupling::Surface { node, .. } = &mut m.thermal.couplings[7] else {
+                panic!()
+            };
+            // The surroundings have no surface.
+            *node = "ambient".into();
+        },
+        &["thermal.couplings[7].node (`board_air`): there is no node `ambient`"],
+    );
+    assert_report(
+        |m| m.thermal.sources[0].node = bad(),
+        &["thermal.sources[0].node (`board`): there is no node `nowhere`"],
+    );
+    assert_report(
+        |m| m.cameras[0].frame = bad(),
+        &["cameras[0].frame (`left`): there is no frame `nowhere`"],
+    );
+    assert_report(
+        |m| mechanics(m).base = bad(),
+        &["mechanics.base: there is no frame `nowhere`"],
+    );
+    assert_report(
+        |m| mechanics(m).frames[0].part = bad(),
+        &[
+            "mechanics.frames[0].part (`rig`): there is no part `nowhere`",
+            "mechanics.links[0] (`bar_left`): a link stays inside one part, but its frames are on \
+             `nowhere` and `bar`; use a joint",
+            "mechanics.links[1] (`bar_right`): a link stays inside one part, but its frames are on \
+             `nowhere` and `bar`; use a joint",
+        ],
+    );
+    assert_report(
+        |m| {
+            let link = &mut mechanics(m).links[0];
+            link.b = bad();
+            let (mean, gradient) = solid(link);
+            mean[0].node = bad();
+            gradient.low = bad();
+            gradient.high = "nowhere_else".into();
+        },
+        &[
+            "mechanics.links[0].b (`bar_left`): there is no frame `nowhere`",
+            "mechanics.links[0].body.mean[0].node (`bar_left`): there is no node `nowhere`",
+            "mechanics.links[0].body.gradient.low (`bar_left`): there is no node `nowhere`",
+            "mechanics.links[0].body.gradient.high (`bar_left`): there is no node `nowhere_else`",
+        ],
+    );
+    assert_report(
+        |m| mechanics(m).joints[0].a = bad(),
+        &["mechanics.joints[0].a (`seat_left`): there is no frame `nowhere`"],
+    );
+}
+
+#[test]
+fn a_camera_without_mechanics_has_no_frame() {
+    assert_report(
+        |m| {
+            m.mechanics = None;
+            m.cameras.truncate(1);
+        },
+        &["cameras[0].frame (`left`): there is no frame `camera_left`"],
+    );
+}
+
+// Values
+
+#[test]
+fn quantities_must_be_physical() {
+    let must_be_positive = |path: &str, id: &str, value: &str| {
+        format!("{path} (`{id}`): {value} is not possible, it must be positive")
+    };
+    assert_report(
+        |m| density(m).range[0] = 0.0,
+        &[&must_be_positive(
+            "materials[0].density.range[0]",
+            "aluminium_6061_t6",
+            "0",
+        )],
+    );
+    // In ppm/K.
+    let found = report(|m| m.materials[0].expansion.as_mut().unwrap().value = 22.6);
+    assert_eq!(
+        found,
+        [
+            "materials[0].expansion.value (`aluminium_6061_t6`): 22.6 is not possible, an \
+             expansion coefficient is in 1/K and at most 0.01"
+        ]
+    );
+    // In degrees Celsius.
+    let found = report(|m| {
+        let temperature = &mut m.thermal.ambient.reference_temperature;
+        temperature.value = 23.0;
+        temperature.range = [22.0, 24.0];
+    });
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[0].starts_with("thermal.ambient.reference_temperature.value"));
+    assert!(found[0].contains("in kelvin"), "{found:?}");
+
+    let surface = |m: &mut Manifest, change: fn(&mut f64, &mut Film, &mut Quantity)| {
+        let Coupling::Surface {
+            area,
+            film,
+            emissivity,
+            ..
+        } = &mut m.thermal.couplings[7]
+        else {
+            panic!()
+        };
+        change(area, film, emissivity);
+    };
+    assert_report(
+        |m| surface(m, |_, _, emissivity| emissivity.range[1] = 1.1),
+        &[
+            "thermal.couplings[7].emissivity.range[1] (`board_air`): 1.1 is not possible, it must \
+           lie between 0 and 1",
+        ],
+    );
+    assert_report(
+        |m| {
+            surface(m, |area, film, _| {
+                *area = -1.0;
+                let Film::Natural { height, factor } = film else {
+                    panic!()
+                };
+                *height = 0.0;
+                factor.range[0] = -1.0;
+            });
+        },
+        &[
+            &must_be_positive("thermal.couplings[7].area", "board_air", "-1"),
+            &must_be_positive("thermal.couplings[7].film.height", "board_air", "0"),
+            &must_be_positive(
+                "thermal.couplings[7].film.factor.range[0]",
+                "board_air",
+                "-1",
+            ),
+        ],
+    );
+    assert_report(
+        |m| {
+            surface(m, |_, film, emissivity| {
+                let mut coefficient = emissivity.clone();
+                coefficient.range[0] = 0.0;
+                *film = Film::Given { coefficient };
+            });
+        },
+        &[&must_be_positive(
+            "thermal.couplings[7].film.coefficient.range[0]",
+            "board_air",
+            "0",
+        )],
+    );
+    assert_report(
+        |m| {
+            for coupling in &mut m.thermal.couplings {
+                match coupling {
+                    Coupling::Conduction { length, area, .. } => (*length, *area) = (0.0, 0.0),
+                    Coupling::Contact {
+                        coefficient, area, ..
+                    } => (coefficient.range[0], *area) = (0.0, 0.0),
+                    Coupling::Conductance { conductance, .. } => conductance.range[0] = 0.0,
+                    Coupling::Surface { .. } => {}
+                }
+            }
+            m.thermal.couplings.drain(1..4);
+            m.thermal.couplings.remove(3);
+        },
+        &[
+            &must_be_positive("thermal.couplings[0].length", "bar_back", "0"),
+            &must_be_positive("thermal.couplings[0].area", "bar_back", "0"),
+            &must_be_positive(
+                "thermal.couplings[1].conductance.range[0]",
+                "board_screws",
+                "0",
+            ),
+            &must_be_positive(
+                "thermal.couplings[2].coefficient.range[0]",
+                "mount_left",
+                "0",
+            ),
+            &must_be_positive("thermal.couplings[2].area", "mount_left", "0"),
+        ],
+    );
+    assert_report(
+        |m| {
+            let NodeBody::Part { weight, .. } = &mut m.thermal.nodes[0].body else {
+                panic!()
+            };
+            *weight = 0.0;
+            let NodeBody::Lump { capacity } = &mut m.thermal.nodes[6].body else {
+                panic!()
+            };
+            capacity.as_mut().unwrap().range[0] = 0.0;
+        },
+        &[
+            &must_be_positive("thermal.nodes[0].body.weight", "bar_left_back", "0"),
+            &must_be_positive("thermal.nodes[6].body.capacity.range[0]", "board", "0"),
+        ],
+    );
+}
+
+#[test]
+fn a_cooler_and_a_shrinking_material_are_allowed() {
+    let mut manifest = example();
+    let power = &mut manifest.thermal.sources[0].reference_power;
+    (power.value, power.range) = (-5.0, [-6.0, -4.0]);
+    let expansion = manifest.materials[0].expansion.as_mut().unwrap();
+    (expansion.value, expansion.range) = (0.5e-6, [-0.5e-6, 1.5e-6]);
+    assert!(Device::new(manifest).is_ok());
+}
+
+#[test]
+fn not_a_number_is_refused_everywhere() {
+    let nan = f64::NAN;
+    let one = |change: fn(&mut Manifest, f64)| {
+        for value in [nan, f64::INFINITY] {
+            let found = report(|m| change(m, value));
+            assert_eq!(found.len(), 1, "{found:?}");
+        }
+    };
+    one(|m, x| density(m).value = x);
+    one(|m, x| density(m).range[1] = x);
+    one(|m, x| density(m).valid = Some([x, 300.0]));
+    one(|m, x| density(m).valid = Some([200.0, x]));
+    one(|m, x| m.thermal.sources[0].reference_power.value = x);
+    one(|m, x| {
+        m.parts[0].shape = Shape::Box {
+            size: [x, 1.0, 1.0],
+        }
+    });
+    one(|m, x| mechanics(m).links[0].a_se3_b.translation[1] = x);
+    one(|m, x| mechanics(m).links[0].a_se3_b.rotation[1] = x);
+    one(|m, x| solid(&mut mechanics(m).links[0]).0[0].weight = x);
+    one(|m, x| solid(&mut mechanics(m).links[0]).1.middle = x);
+    one(|m, x| solid(&mut mechanics(m).links[0]).1.distance = x);
+    one(|m, x| solid(&mut mechanics(m).links[0]).1.direction[0] = x);
+}
+
+#[test]
+fn ranges_must_fit_the_value() {
+    let place = "materials[0].density.range (`aluminium_6061_t6`)";
+    let inside = format!("{place}: the value must lie inside its range, given as [low, high]");
+    assert_report(|m| density(m).value = 2000.0, &[&inside]);
+    assert_report(|m| density(m).range.reverse(), &[&inside]);
+    assert_report(
+        |m| {
+            let power = &mut m.thermal.sources[0].reference_power;
+            power.range[0] = 0.0;
+            power.distribution = Distribution::Lognormal;
+        },
+        &[
+            "thermal.sources[0].reference_power.range (`board`): a lognormal quantity needs a \
+           positive range",
+        ],
+    );
+    let valid = "materials[0].density.valid (`aluminium_6061_t6`): the valid temperatures are \
+                 [low, high] in kelvin, both positive";
+    assert_report(|m| density(m).valid = Some([-40.0, 85.0]), &[valid]);
+    assert_report(|m| density(m).valid = Some([300.0, 300.0]), &[valid]);
+
+    // A value taken as exact.
+    let mut manifest = example();
+    density(&mut manifest).range = [2700.0; 2];
+    assert!(Device::new(manifest).is_ok());
+}
+
+#[test]
+fn only_an_assumed_value_may_lack_a_reference() {
+    assert_report(
+        |m| density(m).source.reference = " ".into(),
+        &[
+            "materials[0].density.source (`aluminium_6061_t6`): only an assumed value may have an \
+           empty reference",
+        ],
+    );
+    assert!(
+        example().thermal.sources[0]
+            .reference_power
+            .source
+            .reference
+            .is_empty()
+    );
+}
+
+#[test]
+fn shapes_must_be_possible() {
+    let irregular = |volume, length, thickness| Shape::Irregular {
+        volume,
+        length,
+        thickness,
+    };
+    assert_report(
+        |m| {
+            m.parts[0].shape = Shape::Box {
+                size: [0.3, 0.0, 0.02],
+            }
+        },
+        &["parts[0].shape.size[1] (`bar`): 0 is not possible, it must be positive"],
+    );
+    assert_report(
+        |m| m.parts[1].shape = irregular(0.0, -1.0, 0.0),
+        &[
+            "parts[1].shape.volume (`housing_left`): 0 is not possible, it must be positive",
+            "parts[1].shape.length (`housing_left`): -1 is not possible, it must be positive",
+            "parts[1].shape.thickness (`housing_left`): 0 is not possible, it must be positive",
+        ],
+    );
+    // The volume in cm³ and the thickness in mm.
+    assert_report(
+        |m| m.parts[1].shape = irregular(33.0, 0.06, 3.0),
+        &[
+            "parts[1].shape.thickness (`housing_left`): 3 is not possible, it cannot exceed the \
+             longest dimension",
+            "parts[1].shape.volume (`housing_left`): 33 is not possible, it cannot exceed a cube \
+             of the longest dimension; it is in m³",
+        ],
+    );
+}
+
+#[test]
+fn shape_dimensions() {
+    let plate = Shape::Box {
+        size: [0.04, 0.5, 0.02],
+    };
+    assert!((plate.volume() - 4e-4).abs() < 1e-18);
+    assert_eq!((plate.length(), plate.thickness()), (0.5, 0.02));
+    let shell = Shape::Irregular {
+        volume: 1e-5,
+        length: 0.1,
+        thickness: 0.002,
+    };
+    assert_eq!(
+        (shell.volume(), shell.length(), shell.thickness()),
+        (1e-5, 0.1, 0.002)
+    );
+}
+
+#[test]
+fn directions_and_rotations_must_have_length_one() {
+    assert_report(
+        |m| {
+            let link = &mut mechanics(m).links[0];
+            link.a_se3_b.rotation = [0.0; 4];
+            solid(link).1.direction = [0.0, 3.0, 4.0];
+        },
+        &[
+            "mechanics.links[0].a_se3_b.rotation (`bar_left`): the length is 0, it must be 1",
+            "mechanics.links[0].body.gradient.direction (`bar_left`): the length is 5, it must be 1",
+        ],
+    );
+    // 45 degrees, typed with seven digits.
+    let mut manifest = example();
+    mechanics(&mut manifest).links[0].a_se3_b.rotation = [0.0, 0.3826834, 0.0, 0.9238795];
+    assert!(Device::new(manifest).is_ok());
+}
+
+#[test]
+fn empty_lists() {
+    assert_report(
+        |m| {
+            m.mechanics = None;
+            m.cameras.clear();
+            m.thermal.sources.clear();
+            m.thermal.couplings.clear();
+            m.thermal.nodes.clear();
+        },
+        &["thermal.nodes: at least one entry is required"],
+    );
+    assert_report(
+        |m| solid(&mut mechanics(m).links[0]).0.clear(),
+        &["mechanics.links[0].body.mean (`bar_left`): at least one entry is required"],
+    );
+}
+
+#[test]
+fn both_ends_the_same() {
+    assert_report(
+        |m| {
+            let Coupling::Conductance { a, b, .. } = &mut m.thermal.couplings[4] else {
+                panic!()
+            };
+            *b = a.clone();
+        },
+        &["thermal.couplings[4] (`board_screws`): both ends are `board`"],
+    );
+    assert_report(
+        |m| {
+            let gradient = solid(&mut mechanics(m).links[0]).1;
+            gradient.high = gradient.low.clone();
+        },
+        &["mechanics.links[0].body.gradient (`bar_left`): both ends are `bar_left_back`"],
+    );
+    assert_report(
+        |m| mechanics(m).links[0].b = "rig".into(),
+        &["mechanics.links[0] (`bar_left`): both ends are `rig`"],
+    );
+    assert_report(
+        |m| mechanics(m).joints[0].b = "bar_seat_left".into(),
+        &["mechanics.joints[0] (`seat_left`): both ends are `bar_seat_left`"],
+    );
+}
+
+#[test]
+fn a_property_is_required_where_it_is_used() {
+    assert_report(
+        |m| m.materials[0].conductivity = None,
+        &[
+            "bar_back",
+            "bar_front",
+            "bar_across_left",
+            "bar_across_right",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            format!(
+                "thermal.couplings[{i}].part (`{id}`): needs the conductivity of material \
+                     `aluminium_6061_t6`, which is not given"
+            )
+        })
+        .collect::<Vec<_>>()
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>(),
+    );
+    let found = report(|m| m.materials[0].expansion = None);
+    assert_eq!(found.len(), 4, "one for each link: {found:?}");
+    assert!(
+        found[0].contains("needs the expansion of material"),
+        "{found:?}"
+    );
+
+    // Heat capacity matters only for a warm-up.
+    let mut manifest = example();
+    manifest.materials[0].density = None;
+    manifest.materials[0].specific_heat = None;
+    assert!(Device::new(manifest).is_ok());
+}
+
+// Graphs
+
+#[test]
+fn a_node_without_a_path_to_the_surroundings() {
+    let floating = "no path of heat leads from this node to the surroundings";
+    // Board and bar are connected with each other, but nothing cools them.
+    assert_report(
+        |m| {
+            m.thermal.couplings.retain(|c| {
+                !matches!(c, Coupling::Surface { .. } | Coupling::Contact { .. })
+                    || c.id().starts_with("camera")
+            });
+        },
+        &[
+            &format!("thermal.nodes[0] (`bar_left_back`): {floating}"),
+            &format!("thermal.nodes[1] (`bar_left_front`): {floating}"),
+            &format!("thermal.nodes[2] (`bar_right_back`): {floating}"),
+            &format!("thermal.nodes[3] (`bar_right_front`): {floating}"),
+            &format!("thermal.nodes[6] (`board`): {floating}"),
+        ],
+    );
+}
+
+#[test]
+fn links_and_joints_on_the_wrong_parts() {
+    assert_report(
+        |m| mechanics(m).links[2].a = "bar_seat_left".into(),
+        &[
+            "mechanics.links[2] (`housing_left`): a link stays inside one part, but its frames are \
+           on `bar` and `housing_left`; use a joint",
+        ],
+    );
+    assert_report(
+        |m| mechanics(m).joints[0].b = "rig".into(),
+        &[
+            "mechanics.joints[0] (`seat_left`): a joint connects two parts, but both frames are on \
+           `bar`; use a link",
+        ],
+    );
+}
+
+#[test]
+fn a_released_joint_does_not_hold_a_part() {
+    assert_report(
+        |m| mechanics(m).joints[1].released = true,
+        &[
+            "mechanics.frames[5] (`housing_seat_right`): no links and closed joints connect this \
+             frame to the base `rig`",
+            "mechanics.frames[6] (`camera_right`): no links and closed joints connect this frame \
+             to the base `rig`",
+        ],
+    );
+}
+
+#[test]
+fn a_ring_of_links_inside_one_part() {
+    let found = report(|m| {
+        let mechanics = mechanics(m);
+        let mut link = mechanics.links[0].clone();
+        link.id = "shortcut".into();
+        link.a = "bar_seat_right".into();
+        mechanics.links.push(link);
+    });
+    assert_eq!(
+        found,
+        [
+            "mechanics: links `bar_left`, `bar_right`, `shortcut` of part `bar` form a ring; remove \
+          one of them"
+        ]
+    );
+}
+
+/// Two posts on a base carry one plate, the case in which a tree gives a precise wrong answer.
+fn portal() -> Manifest {
+    let mut manifest = example();
+    manifest.cameras.clear();
+    let shape = Shape::Box {
+        size: [0.05, 0.05, 0.05],
+    };
+    for id in ["base", "post_1", "post_2", "plate"] {
+        let material = manifest.materials[0].id.clone();
+        manifest.parts.push(thermo_vision_device::Part {
+            id: id.into(),
+            material,
+            shape,
+        });
+    }
+    let frame = |id: &str, part: &str| Frame {
+        id: id.into(),
+        part: part.into(),
+    };
+    let link = |id: &str, a: &str, b: &str| Link {
+        id: id.into(),
+        a: a.into(),
+        b: b.into(),
+        a_se3_b: Pose {
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            translation: [0.0, 0.0, 0.05],
+        },
+        body: LinkBody::Solid {
+            mean: vec![WeightedNode {
+                node: "board".into(),
+                weight: 1.0,
+            }],
+            gradient: None,
+        },
+    };
+    let joint = |id: &str, a: &str, b: &str| Joint {
+        id: id.into(),
+        a: a.into(),
+        b: b.into(),
+        released: false,
+    };
+    manifest.mechanics = Some(Mechanics {
+        base: "ground_1".into(),
+        frames: vec![
+            frame("ground_1", "base"),
+            frame("ground_2", "base"),
+            frame("foot_1", "post_1"),
+            frame("top_1", "post_1"),
+            frame("foot_2", "post_2"),
+            frame("top_2", "post_2"),
+            frame("seat_1", "plate"),
+            frame("seat_2", "plate"),
+        ],
+        links: vec![
+            link("base", "ground_1", "ground_2"),
+            link("post_1", "foot_1", "top_1"),
+            link("post_2", "foot_2", "top_2"),
+            link("plate", "seat_1", "seat_2"),
+        ],
+        joints: vec![
+            joint("bolt_1", "ground_1", "foot_1"),
+            joint("bolt_2", "ground_2", "foot_2"),
+            joint("bolt_3", "top_1", "seat_1"),
+            joint("bolt_4", "top_2", "seat_2"),
+        ],
+    });
+    manifest
+}
+
+#[test]
+fn a_plate_on_two_posts_is_a_closed_loop() {
+    let found = violations(portal());
+    let [
+        Violation {
+            problem:
+                Problem::ClosedLoop {
+                    parts,
+                    links,
+                    joints,
+                },
+            ..
+        },
+    ] = found.as_slice()
+    else {
+        panic!("expected one closed loop, got {found:?}")
+    };
+    let sorted = |ids: &[String]| {
+        let mut ids = ids.to_vec();
+        ids.sort();
+        ids
+    };
+    assert_eq!(sorted(parts), ["base", "plate", "post_1", "post_2"]);
+    assert_eq!(sorted(links), ["base", "plate", "post_1", "post_2"]);
+    assert_eq!(sorted(joints), ["bolt_1", "bolt_2", "bolt_3", "bolt_4"]);
+    let text = found[0].to_string();
+    assert!(text.contains("Release a joint"), "{text}");
+}
+
+#[test]
+fn releasing_any_joint_opens_the_loop() {
+    for released in 0..4 {
+        let mut manifest = portal();
+        mechanics(&mut manifest).joints[released].released = true;
+        assert!(Device::new(manifest).is_ok(), "joint {released}");
+    }
+}
+
+#[test]
+fn a_part_held_twice_cannot_hide_behind_a_missing_link() {
+    // Without the link inside the plate, the plate would look like the ends of two branches.
+    let mut manifest = portal();
+    mechanics(&mut manifest).links.pop();
+    let found: Vec<String> = violations(manifest)
+        .iter()
+        .map(Violation::to_string)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "mechanics.frames[7] (`seat_2`): no link connects this frame to frame `seat_1` on the \
+          same part `plate`"
+        ]
+    );
+}
+
+// Material library
+
+#[test]
+fn the_library_is_valid_and_complete() {
+    let library = material_library();
+    assert!(!library.is_empty());
+    let mut manifest = example();
+    let mut ids: Vec<&str> = library.iter().map(|m| m.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), library.len());
+    manifest.materials.clone_from(&library);
+    Device::new(manifest).expect("every entry passes the rules");
+    for material in &library {
+        let Material {
+            id,
+            density: Some(density),
+            specific_heat: Some(specific_heat),
+            conductivity: Some(conductivity),
+            expansion: Some(expansion),
+        } = material
+        else {
+            panic!("incomplete: {material:?}")
+        };
+        for quantity in [density, specific_heat, conductivity, expansion] {
+            assert!(quantity.range[0] < quantity.range[1], "{id}: {quantity:?}");
+            assert!(quantity.valid.is_some(), "{id}: {quantity:?}");
+        }
+    }
+}
+
+#[test]
+fn library_sources_are_in_the_bibliography() {
+    let bibliography = include_str!("../../../book/src/references.md");
+    for material in material_library() {
+        for quantity in [
+            material.density,
+            material.specific_heat,
+            material.conductivity,
+            material.expansion,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let reference = quantity.source.reference;
+            let key = reference.split(',').next().unwrap();
+            let anchor = format!("<a id=\"{key}\"></a>");
+            assert!(bibliography.contains(&anchor), "{}: {key}", material.id);
+        }
+    }
+}

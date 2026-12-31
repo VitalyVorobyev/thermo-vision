@@ -13,10 +13,13 @@ gate_clippy() { cargo clippy --workspace --all-targets --all-features --locked -
 gate_test() { cargo test --workspace --all-features --locked --quiet; }
 gate_doc() { RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked --quiet; }
 gate_text() { cargo xtask check-docs; }
+gate_schema() { cargo xtask schemas --check; }
+# The crates that run in a browser.
+gate_wasm() { cargo check --locked --target wasm32-unknown-unknown -p thermo-vision-device; }
 gate_deny() { cargo deny --locked check; }
 gate_book() { mdbook build book; }
 
-all=(fmt clippy test doc text deny book)
+all=(fmt clippy test doc text schema wasm deny book)
 [ $# -gt 0 ] || set -- "${all[@]}"
 
 failed=()
