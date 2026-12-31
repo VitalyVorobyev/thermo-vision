@@ -338,7 +338,8 @@
         "focus_distance": { "value": 0.6, "range": [0.5, 0.7], "distribution": "normal", "source": { "kind": "assumed", "reference": "set by eye" } },
         "pupil_magnification": { "value": 2.7, "range": [2.4, 3.0], "distribution": "normal", "source": { "kind": "literature", "reference": "steger-2017, a lens of 12.5 mm" } },
         "entrance_pupil": { "value": 0.008, "range": [-0.002, 0.018], "distribution": "normal", "source": { "kind": "assumed", "reference": "principal planes less than 10 mm apart" } },
-        "focal_length_slope": { "value": 5e-06, "range": [-5e-06, 1.5e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "glass lens of unknown design" } },
+        "focal_length_slope": { "value": 5e-06, "range": [-1e-05, 2e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "short glass lens of unknown design" } },
+        "principal_point_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "short glass lens of unknown design" } },
         "pupil_magnification_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "as large as that of the focal length" } }
       }
     },
@@ -360,7 +361,8 @@
         "focus_distance": { "value": 0.6, "range": [0.5, 0.7], "distribution": "normal", "source": { "kind": "assumed", "reference": "set by eye" } },
         "pupil_magnification": { "value": 2.7, "range": [2.4, 3.0], "distribution": "normal", "source": { "kind": "literature", "reference": "steger-2017, a lens of 12.5 mm" } },
         "entrance_pupil": { "value": 0.008, "range": [-0.002, 0.018], "distribution": "normal", "source": { "kind": "assumed", "reference": "principal planes less than 10 mm apart" } },
-        "focal_length_slope": { "value": 5e-06, "range": [-5e-06, 1.5e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "glass lens of unknown design" } },
+        "focal_length_slope": { "value": 5e-06, "range": [-1e-05, 2e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "short glass lens of unknown design" } },
+        "principal_point_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "short glass lens of unknown design" } },
         "pupil_magnification_slope": { "value": 0.0, "range": [-1e-05, 1e-05], "distribution": "normal", "source": { "kind": "assumed", "reference": "as large as that of the focal length" } }
       }
     }

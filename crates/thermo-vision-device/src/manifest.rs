@@ -481,8 +481,9 @@ pub struct Camera {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Sensor {
-    /// Id of the sensor's frame: origin where the optical axis meets the pixels, x to the right in the image, y down,
-    /// z towards the lens.
+    /// Id of the sensor's frame: origin where the optical axis meets the pixels, z towards the lens, x to the right
+    /// and y down for someone who stands behind the camera and looks at the scene. The image on a sensor is upside
+    /// down, so the column and row of a pixel grow against x and y.
     pub frame: String,
     /// The nodes whose weighted mean is the temperature of the sensor.
     pub mean: Vec<WeightedNode>,
@@ -492,7 +493,8 @@ pub struct Sensor {
     pub pixel_pitch: f64,
     /// Width and height of the image in pixels.
     pub image_size: [u32; 2],
-    /// Where the optical axis meets the sensor, in pixels: the principal point of the calibration.
+    /// Where the optical axis meets the sensor, in pixels: the principal point of the calibration. The centre of the
+    /// first pixel is `[0, 0]`.
     pub principal_point: [f64; 2],
 }
 
@@ -503,10 +505,10 @@ pub struct Sensor {
 #[serde(deny_unknown_fields)]
 pub struct Lens {
     /// Id of the lens's frame: origin at the rear principal point, z along the optical axis towards the
-    /// scene, x and y as in the image. The rear principal point lies in front of the sensor by the image distance, which is a
-    /// little more than the focal length.
+    /// scene, x and y as in the sensor's frame. The rear principal point lies in front of the sensor by the image distance:
+    /// the focal length times one plus the magnification.
     pub frame: String,
-    /// The nodes whose weighted mean is the temperature of the lens.
+    /// The nodes whose weighted mean is the temperature of the lens. All changes of the lens follow it.
     pub mean: Vec<WeightedNode>,
     /// Focal length in metres, as in the datasheet of the lens.
     pub focal_length: Quantity,
@@ -518,10 +520,13 @@ pub struct Lens {
     /// reaches the image scale. Not 1 for most lenses.
     pub pupil_magnification: Quantity,
     /// Coordinate in metres of the entrance pupil, the centre of projection, on the z axis of the lens's frame.
-    /// The distance expands like the part that carries the frame.
+    /// The distance has the expansion coefficient of the part that carries the frame and the temperature of the lens.
     pub entrance_pupil: Quantity,
     /// Relative change of the focal length per kelvin, in 1/K.
     pub focal_length_slope: Quantity,
+    /// Motion of the rear principal point against the lens's frame per kelvin, towards the scene, divided by the focal
+    /// length, in 1/K. The spaces between the elements expand and shift it inside the lens.
+    pub principal_point_slope: Quantity,
     /// Relative change of the pupil magnification per kelvin, in 1/K.
     pub pupil_magnification_slope: Quantity,
 }

@@ -639,7 +639,7 @@ fn every_limit_holds() {
         ),
     ]);
     // Each number of a camera, just outside of both of its limits.
-    let camera: [(Set, f64, f64); 11] = [
+    let camera: [(Set, f64, f64); 12] = [
         (|m, x| m.cameras[0].sensor.pixel_pitch = x, 0.9e-7, 1.1e-3),
         (
             |m, x| m.cameras[0].sensor.principal_point[1] = x,
@@ -649,11 +649,7 @@ fn every_limit_holds() {
         (|m, x| m.cameras[0].sensor.mean[0].weight = x, 0.0, 1.1e30),
         (|m, x| m.cameras[0].lens.mean[0].weight = x, 0.0, 1.1e30),
         (|m, x| m.cameras[0].lens.f_number = x, 0.09, 1001.0),
-        (
-            |m, x| m.cameras[0].lens.focal_length.value = x,
-            0.9e-4,
-            12.5,
-        ),
+        (|m, x| m.cameras[0].lens.focal_length.value = x, 0.9e-4, 2.1),
         (
             |m, x| m.cameras[0].lens.focus_distance.value = x,
             0.0,
@@ -662,22 +658,23 @@ fn every_limit_holds() {
         (
             |m, x| m.cameras[0].lens.pupil_magnification.value = x,
             0.009,
-            101.0,
+            1.01e4,
         ),
-        (
-            |m, x| m.cameras[0].lens.entrance_pupil.value = x,
-            -1.1e30,
-            1.1e30,
-        ),
+        (|m, x| m.cameras[0].lens.entrance_pupil.value = x, -2.1, 2.1),
         (
             |m, x| m.cameras[0].lens.focal_length_slope.value = x,
             -0.011,
-            5.0,
+            0.011,
+        ),
+        (
+            |m, x| m.cameras[0].lens.principal_point_slope.value = x,
+            -0.011,
+            0.011,
         ),
         (
             |m, x| m.cameras[0].lens.pupil_magnification_slope.value = x,
             -0.011,
-            5.0,
+            0.011,
         ),
     ];
     for (set, low, high) in camera {
@@ -696,6 +693,26 @@ fn every_limit_holds() {
             "case {case}: {problem:?}"
         );
     }
+}
+
+#[test]
+fn the_sharp_plane_needs_a_real_image() {
+    // The nearest plane for the unfavourable ends of the ranges: 12.9 mm / 2.4 = 5.375 mm.
+    let with_nearest = |low: f64| {
+        let mut manifest = example();
+        manifest.cameras[0].lens.focus_distance.range[0] = low;
+        Device::new(manifest)
+    };
+    assert!(with_nearest(5.376e-3).is_ok());
+    let Err(ManifestError::Invalid(found)) = with_nearest(5.375e-3) else {
+        panic!()
+    };
+    assert_eq!(
+        found[0].to_string(),
+        "cameras[0].lens.focus_distance.range[0] (`left`): 0.005375 is not possible, it must exceed focal length / \
+         pupil magnification, also at the ends of the ranges, or nothing is sharp on the sensor"
+    );
+    assert_eq!(found.len(), 1);
 }
 
 #[test]

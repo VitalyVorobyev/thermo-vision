@@ -26,7 +26,9 @@ inputs for one quantity; the book gives the conversion.
 - `m_p` is a required input. An unknown one gets a range, not the value 1.
 - The centre of projection is the entrance pupil. Its motion goes into the camera pose, not into the intrinsics.
 - A camera has two frames. Sensor: origin where the optical axis meets the pixels. Lens: origin at the rear principal point, so that the motion of one against
-  the other is `dv0`, the shift of the principal point and the tilt. The parts between them carry the expansion; the lens has none of its own except `df/dT`.
+  the other is `dv0`, the shift of the principal point and the tilt. The parts between them carry the expansion.
+- Air gaps in the lens expand too: they change `f` and shift the rear principal point against the frame, for a wide-angle lens by 40 % of what the mount does. Both are inputs with a
+  prior; `principal_point_slope` adds to `dv0`.
 - `v0` follows from focal length and focus distance (`etendue-optics`), not from the tree: `v0 − f` is too small a difference to read off a drawing, and a sampled `f` would pass `v0`.
   The tree gives the *change* of `v0`. The crate `optics` refuses a tree whose nominal distance disagrees with `v0`.
 - The entrance pupil is an uncertain distance on the lens axis, not a frame. It expands with the part that carries the lens, otherwise a uniform expansion would not be a similarity.

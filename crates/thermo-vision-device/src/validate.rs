@@ -45,13 +45,18 @@ const SLOPE: Rule = (
 );
 
 const FOCAL_LENGTH: Rule = (
-    |x| (1e-4..=10.0).contains(&x),
-    "a focal length is in metres, from 1e-4 to 10",
+    |x| (1e-4..=2.0).contains(&x),
+    "a focal length is in metres, from 1e-4 to 2",
 );
 
 const PUPIL_MAGNIFICATION: Rule = (
-    |x| (0.01..=100.0).contains(&x),
-    "a pupil magnification lies between 0.01 and 100",
+    |x| (0.01..=1e4).contains(&x),
+    "a pupil magnification lies between 0.01 and 10000",
+);
+
+const PUPIL_PLACE: Rule = (
+    |x| x.abs() <= 2.0,
+    "the place of the entrance pupil is in metres, at most 2 from the origin",
 );
 
 const F_NUMBER: Rule = (
@@ -310,6 +315,7 @@ impl Checker {
 
     /// Checks a camera, except for the materials that it needs.
     fn camera(&mut self, at: At<'_>, camera: &Camera, frames: &Index<'_>, nodes: &Index<'_>) {
+        let before = self.violations.len();
         let Camera { sensor, lens, .. } = camera;
         self.resolve(at, "sensor.frame", frames, &sensor.frame);
         self.mean(at, "sensor.mean", nodes, &sensor.mean);
@@ -338,8 +344,9 @@ impl Checker {
                 &lens.pupil_magnification,
                 PUPIL_MAGNIFICATION,
             ),
-            ("entrance_pupil", &lens.entrance_pupil, FINITE),
+            ("entrance_pupil", &lens.entrance_pupil, PUPIL_PLACE),
             ("focal_length_slope", &lens.focal_length_slope, SLOPE),
+            ("principal_point_slope", &lens.principal_point_slope, SLOPE),
             (
                 "pupil_magnification_slope",
                 &lens.pupil_magnification_slope,
@@ -347,6 +354,15 @@ impl Checker {
             ),
         ] {
             self.quantity(at, &join("lens", field), quantity, rule);
+        }
+        // The front focal point lies `f / m_p` in front of the entrance pupil. Only what is farther away has a real image.
+        let value = lens.focus_distance.range[0];
+        let nearest = lens.focal_length.range[1] / lens.pupil_magnification.range[0];
+        if self.violations.len() == before && value <= nearest {
+            let rule = "it must exceed focal length / pupil magnification, also at the ends of the ranges, or nothing \
+                        is sharp on the sensor";
+            let problem = Problem::NonPhysical { value, rule };
+            self.report_at(at, "lens.focus_distance.range[0]", problem);
         }
     }
 

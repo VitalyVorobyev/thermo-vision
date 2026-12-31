@@ -398,7 +398,8 @@ our search, not proof of novelty; the unread works in section 5 (Yu 2014 above a
 | best-focus shift per kelvin | sometimes MTF or focus graphs of "athermal" lenses | gives (D) only |
 | both `df` and `dv0` | user test: fx and best focus at two temperatures | good, via section 2.6 |
 
-Suggested prior when nothing is known (our judgement, not from a source): `(1/f) df/dT = 5 +- 10 ppm/K` for glass lenses. Single glasses
+Suggested prior when nothing is known (our judgement, not from a source): `(1/f) df/dT = 5 +- 15 ppm/K` for short glass lenses, and `0 +- 10 ppm/K` of `f` for the shift of the rear
+principal point inside the lens. Expanding air gaps give up to 0.6 times the CTE of the barrel in `df/f` and 0.4 times in the shift (two thin lenses, book). Single glasses
 span -10 to +26, common ones -0.4 to +7, and a BK7/SF11 achromat is 8.5. For plastic lenses start near +130 ppm/K per element
 and refuse a tight prediction.
 
