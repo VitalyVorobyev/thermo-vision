@@ -13,6 +13,7 @@ publish = false
 etendue-optics = { workspace = true }
 nalgebra = { workspace = true }
 thermo-vision-device = { workspace = true }
+thermo-vision-graph = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

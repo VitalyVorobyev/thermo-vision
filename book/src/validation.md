@@ -43,7 +43,7 @@ What the library computes so far, temperatures, motions and the drift of a camer
 | Uniform camera, uniform temperature | below 10⁻¹¹ px |
 | Change of the focal length alone with $m_p = 1$ | scale unchanged, focus not |
 
-A native build and one for browsers give the same bits for temperatures and motions of the example.
+A native build and one for browsers give the same bits for all results of the example.
 
 ## Published measurements (P)
 

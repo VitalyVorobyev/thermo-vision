@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
+use thermo_vision_optics::RigModel;
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
 const DATUM: &str = "lens_left";
@@ -67,6 +68,30 @@ fn results() -> Result<String, Box<dyn Error>> {
             );
         }
     }
+
+    let rig = RigModel::new(&device, response)?;
+    let drift = rig.drift_per_load();
+    let settled = (f64::INFINITY, &drift.steady);
+    let after = drift.after.iter().map(|(time, loads)| (*time, loads));
+    for (time, loads) in std::iter::once(settled).chain(after) {
+        for (load, cameras) in drift.load_ids.iter().zip(loads) {
+            for (camera, drift) in drift.camera_ids.iter().zip(cameras) {
+                let name = format!("drift({time} s).{load}.{camera}");
+                let numbers = [drift.focal_length, drift.focus, drift.defocus];
+                lines.add(&name, &numbers);
+                lines.add(
+                    &format!("{name}.principal_point"),
+                    drift.principal_point.iter(),
+                );
+                lines.add(&format!("{name}.tilt"), drift.tilt.iter());
+                lines.add(&format!("{name}.motion"), drift.motion.iter());
+            }
+            let baseline = rig.relative_motion(cameras, 0, 1);
+            let baseline = baseline.ok_or("the example has two cameras")?;
+            lines.add(&format!("drift({time} s).{load}.baseline"), baseline.iter());
+        }
+    }
+
     let error = model.linearisation_error(&warmer)?;
     lines.add("linearisation_error.temperatures", &error.temperatures);
     Ok(lines.0)

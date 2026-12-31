@@ -24,6 +24,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 thermo-vision-device = { path = "crates/thermo-vision-device" }
 thermo-vision-graph = { path = "crates/thermo-vision-graph" }
+thermo-vision-optics = { path = "crates/thermo-vision-optics" }
 thiserror = "2"
 
 [workspace.lints.rust]

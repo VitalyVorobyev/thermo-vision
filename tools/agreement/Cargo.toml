@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 thermo-vision-device = { workspace = true }
 thermo-vision-graph = { workspace = true }
+thermo-vision-optics = { workspace = true }
 
 # As in the workspace, but the functions that JavaScript calls need `no_mangle`, which counts as unsafe.
 [lints.rust]

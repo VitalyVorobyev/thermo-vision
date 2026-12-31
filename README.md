@@ -11,8 +11,8 @@ camera model, and the error of a triangulated point. This is known as structural
 analysis. Most published work on it is about telescopes; thermo-vision is about industrial cameras and stereo rigs.
 
 > **Early stage, no release yet.** The library reads the [description of a device](examples/stereo-rig.json) and computes its
-> temperatures, steady and over time, and the motions of its cameras, for each heat source and the ambient. From the motions
-> and temperatures of a sensor and its lens it computes how the calibration of a camera drifts. The measurement error is not there yet. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains
+> temperatures, steady and over time, and the motions of its cameras, for each heat source and the ambient. From these it computes
+> how the calibration of each camera and the pose between two cameras drift. The measurement error is not there yet. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains
 > the physics, compares the published methods and says which of them the library is built on.
 
 ## What it is for
