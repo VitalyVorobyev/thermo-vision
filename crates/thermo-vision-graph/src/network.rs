@@ -23,10 +23,6 @@ const MOST_ITERATIONS: usize = 100;
 /// refused. Up to there, rounding leaves about nine of sixteen digits.
 const WORST_RATIO: f64 = 1e-7;
 
-/// Conduction runs along a part if its cross-section is not much larger than the mean section of the part,
-/// volume over length. Conduction from one layer to the next has a much larger one.
-const ALONG_SECTION: f64 = 1.5;
-
 /// The physical loads of a device.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loads {
@@ -175,7 +171,8 @@ impl<'d> ThermalNetwork<'d> {
     ///
     /// # Errors
     ///
-    /// Loads that do not fit the device or are not possible, and [`ThermalError::NoSteadyState`].
+    /// Loads that do not fit the device or are not possible,
+    /// [`ThermalError::TooDifferentConductances`] and [`ThermalError::NoSteadyState`].
     pub fn steady(&self, loads: &Loads) -> Result<SteadyState, ThermalError> {
         self.check(loads)?;
         let ambient = loads.ambient_temperature;
@@ -393,8 +390,22 @@ impl<'d> ThermalNetwork<'d> {
         let nodes = &self.device.manifest().thermal.nodes;
         let paths: Vec<_> = self.paths(rise, ambient).collect();
         let mut checks = Vec::new();
+        let total_weight = |id: &str| -> f64 {
+            nodes
+                .iter()
+                .filter_map(|node| match &node.body {
+                    NodeBody::Part { part, weight, .. } if part == id => Some(weight),
+                    _ => None,
+                })
+                .sum()
+        };
         for (node, entry) in nodes.iter().enumerate() {
-            let NodeBody::Part { part: id, .. } = &entry.body else {
+            let NodeBody::Part {
+                part: id,
+                weight,
+                length,
+            } = &entry.body
+            else {
                 continue;
             };
             let mut surfaces = 0.0;
@@ -418,11 +429,11 @@ impl<'d> ThermalNetwork<'d> {
                 });
                 continue;
             };
-            let (extent, volume) = self.region(node, part);
+            let volume = part.shape.volume() * weight / total_weight(id);
             let check = NodeCheck {
                 node,
                 across: largest_coefficient * part.shape.thickness() / conductivity.value,
-                along: surfaces * extent * extent / (conductivity.value * volume),
+                along: surfaces * length * length / (conductivity.value * volume),
             };
             if check.across > SMALL_RATIO {
                 warnings.push(Warning::ThickNode {
@@ -439,52 +450,6 @@ impl<'d> ThermalNetwork<'d> {
             checks.push(check);
         }
         checks
-    }
-
-    /// Extent of a node along its part in metres, estimated, and its volume in m³.
-    ///
-    /// The manifest does not say where a node lies, only how far apart nodes are. In a part that is divided
-    /// along its length, the way between the two outermost nodes is the length of the part without half of
-    /// each of them. This gives the ratio of extent to weight, also for unequal nodes. Two nodes on both
-    /// sides of a bar have no conduction *along* it between them, so each gets the whole length.
-    fn region(&self, node: usize, part: &Part) -> (f64, f64) {
-        // The weights of the nodes of this part.
-        let weights: Vec<Option<f64>> = self
-            .device
-            .manifest()
-            .thermal
-            .nodes
-            .iter()
-            .map(|node| match &node.body {
-                NodeBody::Part { part: id, weight } if *id == part.id => Some(*weight),
-                _ => None,
-            })
-            .collect();
-        let length = part.shape.length();
-        let section = part.shape.volume() / length;
-        let mut neighbours = vec![Vec::new(); weights.len()];
-        for (coupling, &ends) in self.couplings().iter().zip(&self.ends) {
-            if let Coupling::Conduction {
-                length: step, area, ..
-            } = coupling
-                && let (Some(a), Some(b)) = ends
-                && weights[a].is_some()
-                && weights[b].is_some()
-                && *area <= ALONG_SECTION * section
-            {
-                neighbours[a].push((b, *step));
-                neighbours[b].push((a, *step));
-            }
-        }
-        // In a chain, the node furthest from any node is one end, and the node furthest from there the other.
-        let (first, _) = furthest(&neighbours, node);
-        let (last, way) = furthest(&neighbours, first);
-        let weight = |node: usize| weights[node].expect("only nodes of the part have neighbours");
-        let share = weight(node) / weights.iter().flatten().sum::<f64>();
-        let ratio = 2.0 * (length - way) / (weight(first) + weight(last));
-        // A node is at least as long as its share of a part that is divided along its length only.
-        let extent = (ratio * weight(node)).max(share * length).min(length);
-        (extent, share * part.shape.volume())
     }
 
     /// Is every value used at temperatures for which it is meant?
@@ -562,27 +527,4 @@ fn conductivity(material: &Material) -> &Quantity {
         .conductivity
         .as_ref()
         .expect("a valid device has the conductivity of every part that conducts")
-}
-
-/// The vertex with the longest of the shortest ways from `start`, and that way.
-fn furthest(neighbours: &[Vec<(usize, f64)>], start: usize) -> (usize, f64) {
-    let mut ways = vec![f64::INFINITY; neighbours.len()];
-    ways[start] = 0.0;
-    let mut pending = vec![start];
-    while let Some(vertex) = pending.pop() {
-        for &(next, step) in &neighbours[vertex] {
-            let way = ways[vertex] + step;
-            if way < ways[next] {
-                ways[next] = way;
-                pending.push(next);
-            }
-        }
-    }
-    let mut furthest = (start, 0.0);
-    for (vertex, way) in ways.into_iter().enumerate() {
-        if way.is_finite() && way > furthest.1 {
-            furthest = (vertex, way);
-        }
-    }
-    furthest
 }

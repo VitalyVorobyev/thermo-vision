@@ -31,6 +31,17 @@ fn lump(id: &str) -> Node {
     }
 }
 
+fn region(id: &str, weight: f64, length: f64) -> Node {
+    Node {
+        id: id.into(),
+        body: NodeBody::Part {
+            part: "bar".into(),
+            weight,
+            length,
+        },
+    }
+}
+
 fn conductance(a: &str, b: &str, value: f64) -> Coupling {
     Coupling::Conductance {
         id: format!("{a}-{b}"),
@@ -181,13 +192,8 @@ fn fin(n: usize) -> (f64, SteadyState) {
     let mut couplings = Vec::new();
     for i in 0..n {
         let id = format!("fin{i}");
-        nodes.push(Node {
-            id: id.clone(),
-            body: NodeBody::Part {
-                part: "bar".into(),
-                weight: 1.0,
-            },
-        });
+        // Thin slices are longer across the fin than along it.
+        nodes.push(region(&id, 1.0, step.max(width)));
         couplings.push(if i == 0 {
             conduction("base", &id, 0.5 * step, area)
         } else {
@@ -223,7 +229,7 @@ fn a_fin_converges_with_second_order() {
 /// and a sixth, for a short one.
 #[test]
 fn the_check_along_a_part_predicts_the_error() {
-    for n in [2, 4, 8] {
+    for n in [2, 3, 4, 5] {
         let (ratio, state) = fin(n);
         let along = state.checks[0].along;
         let share = (1.0 - ratio) / along;
@@ -244,13 +250,7 @@ fn the_check_along_a_part_predicts_the_error() {
 /// A bar of 0.5 m in one node passes the check across and fails the one along: (m L)² = 3.0.
 #[test]
 fn a_long_bar_passes_across_and_fails_along() {
-    let bar = Node {
-        id: "bar".into(),
-        body: NodeBody::Part {
-            part: "bar".into(),
-            weight: 1.0,
-        },
-    };
+    let bar = region("bar", 1.0, 0.5);
     let size = [0.5, 0.02, 0.02];
     let couplings = vec![surface("bar", 0.5 * 0.08, given(10.0), 0.0)];
     let state = solve(&device(
@@ -271,64 +271,32 @@ fn a_long_bar_passes_across_and_fails_along() {
     assert_close(*biot, 1.0, 1e-12);
 }
 
-/// A bar of 0.5 × 0.02 × 0.02 m, k = 167, h = 10, with (m L)² = 2.994 for its whole length.
-fn along(nodes: &[(&str, f64)], inside: Vec<Coupling>) -> Vec<f64> {
-    let total: f64 = nodes.iter().map(|(_, weight)| weight).sum();
-    let mut couplings = inside;
-    for (id, weight) in nodes {
-        let area = 0.5 * 0.08 * weight / total;
-        couplings.push(surface(id, area, given(10.0), 0.0));
-    }
-    let nodes = nodes
+/// The check for nodes of equal weight in one part with h = 10 on the given surface.
+fn along(k: f64, size: [f64; 3], count: usize, length: f64, faces: f64) -> f64 {
+    let ids: Vec<String> = (0..count).map(|i| format!("n{i}")).collect();
+    let nodes = ids.iter().map(|id| region(id, 1.0, length)).collect();
+    let couplings = ids
         .iter()
-        .map(|&(id, weight)| Node {
-            id: id.into(),
-            body: NodeBody::Part {
-                part: "bar".into(),
-                weight,
-            },
-        })
+        .map(|id| surface(id, faces / count as f64, given(10.0), 0.0))
         .collect();
-    let bar = Some((167.0, [0.5, 0.02, 0.02]));
-    let state = solve(&device(nodes, couplings, 1.0, bar));
-    state.checks.iter().map(|check| check.along).collect()
+    solve(&device(nodes, couplings, 1.0, Some((k, size)))).checks[0].along
 }
 
-/// Front and back nodes divide the bar for bending. Each is still as long as the bar.
+/// `h P l² / (k A)` of a bar and `2 h l² / (k t)` of a plate, whatever the division.
 #[test]
-fn a_division_across_does_not_hide_the_length() {
+fn the_check_along_uses_the_length_of_the_node() {
+    let bar = [0.5, 0.02, 0.02];
     let whole = 10.0 * 0.08 * 0.25 / (167.0 * 4e-4);
-    let across = |a, b, length| conduction(a, b, 0.01, length * 0.02);
-    for found in along(
-        &[("back", 1.0), ("front", 1.0)],
-        vec![across("back", "front", 0.5)],
-    ) {
-        assert_close(found, whole, 1e-12);
-    }
-    // Divided into two halves as well: each is a quarter of the whole by its square.
-    let nodes = [("lb", 1.0), ("lf", 1.0), ("rb", 1.0), ("rf", 1.0)];
-    let couplings = vec![
-        across("lb", "lf", 0.25),
-        across("rb", "rf", 0.25),
-        conduction("lb", "rb", 0.25, 2e-4),
-        conduction("lf", "rf", 0.25, 2e-4),
-    ];
-    for found in along(&nodes, couplings) {
-        assert_close(found, whole / 4.0, 1e-12);
-    }
-}
-
-#[test]
-fn unequal_nodes_are_measured_by_their_own_length() {
-    let whole = 10.0 * 0.08 * 0.25 / (167.0 * 4e-4);
-    let couplings = vec![conduction("long", "short", 0.25, 4e-4)];
-    let found = along(&[("long", 98.0), ("short", 2.0)], couplings);
-    assert_close(found[0], whole * 0.98 * 0.98, 1e-12);
-    assert_close(found[1], whole * 0.02 * 0.02, 1e-12);
-    // Nodes without conduction between them cannot be placed; the length of the part is the safe guess.
-    for found in along(&[("a", 1.0), ("b", 1.0)], vec![]) {
-        assert_close(found, 2.0 * whole / 2.0, 1e-12);
-    }
+    assert_close(along(167.0, bar, 1, 0.5, 0.04), whole, 1e-12);
+    // Front and back side, then also two halves.
+    assert_close(along(167.0, bar, 2, 0.5, 0.04), whole, 1e-12);
+    assert_close(along(167.0, bar, 4, 0.25, 0.04), whole / 4.0, 1e-12);
+    // A plate of 0.4 × 0.4 × 0.005 m in 3 × 3 nodes.
+    let step = 0.4 / 3.0;
+    let expected = 2.0 * 10.0 * step * step / (167.0 * 0.005);
+    let found = along(167.0, [0.4, 0.4, 0.005], 9, step, 0.32);
+    assert_close(found, expected, 1e-12);
+    assert!(found > 0.4);
 }
 
 /// Radiation alone: `T⁴ = T_a⁴ + P / (ε σ A)`.

@@ -44,7 +44,8 @@ Lengths, areas and poses are plain numbers. Their tolerances are small compared 
 
 ## Heat
 
-A **node** has one temperature. It stands for a region of a part, and its heat capacity then follows from volume and material, or for a lump such as a populated board. **Couplings** connect nodes with
+A **node** has one temperature. It stands for a region of a part, and its heat capacity then follows from volume and material, or for a lump such as a populated board. A region also has a `length`, its longest extent along the material. With it the library checks
+whether one temperature [is enough](heat.md#how-many-nodes-does-a-part-need). **Couplings** connect nodes with
 each other or with `ambient`:
 
 | Kind | Conductance | Use |

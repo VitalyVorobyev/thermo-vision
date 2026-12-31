@@ -571,6 +571,10 @@
               "const": "part",
               "type": "string"
             },
+            "length": {
+              "description": "Longest extent of the region in metres, measured along the material: for a bar divided into\nhalves, half of its length; for a bar divided into a front and a back side, its full length.",
+              "type": "number"
+            },
             "part": {
               "description": "Id of the part.",
               "type": "string"
@@ -583,7 +587,8 @@
           "required": [
             "kind",
             "part",
-            "weight"
+            "weight",
+            "length"
           ],
           "type": "object"
         },

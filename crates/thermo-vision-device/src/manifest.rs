@@ -176,6 +176,9 @@ pub enum NodeBody {
         /// Share of the part's volume, relative to the other nodes of the same part: equal weights
         /// divide it equally.
         weight: f64,
+        /// Longest extent of the region in metres, measured along the material: for a bar divided into
+        /// halves, half of its length; for a bar divided into a front and a back side, its full length.
+        length: f64,
     },
     /// A body that is not described by a part, for example a populated circuit board.
     Lump {

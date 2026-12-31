@@ -117,11 +117,11 @@ element, and if it is small, the heat flow is too small by a fraction between $(
 described by a single temperature loses too much heat instead, by about $(mL)^2/3$.
 
 **The library checks both** for every node that belongs to a part and has a surface: the Biot number with the thickness of the part, and $(ml)^2$. Above 0.1 it warns. Below, the error of the heat flow is
-at most 2 % for a divided part and about 3 % for a single node. The length $l$ of a node is estimated from the distances between the nodes of the part. A bar that is divided only into a front and a
-back side, as bending requires, is still as long as before, and is reported.
+at most 2 % for a part divided along its length and about 3 % for a single node. The length $l$ of a node is part of the manifest. A bar that is divided only into a front and
+a back side, as bending requires, has nodes as long as the bar, and is reported.
 
-Three things are not checked: a board or another lump, which has no dimensions; a part that is cooled only through its joints; and heat that enters a part at one end and leaves it at the other,
-which needs several nodes even if the surface plays no role.
+Some things are not checked: a board or another lump, which has no dimensions; a part that is cooled only through its joints; and heat that enters a part at one place and leaves it at
+another, or spreads from a screw into a plate. These need several nodes even if the surface plays no role.
 
 **For bending**, one node per section is never enough. A part that can bend needs nodes on both sides, see [The linear thermal
 response](response.md#what-a-layer-of-constant-temperature-loses).

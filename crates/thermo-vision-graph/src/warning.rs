@@ -15,10 +15,11 @@ pub struct NodeCheck {
     /// Across the part: Biot number `h × thickness / k` of its worst surface.
     pub across: f64,
     /// Along the part: `(m l)²`, the conductance of the surfaces over the conductance along the region of
-    /// the node, whose length `l` is estimated from the distances between the nodes of the part.
+    /// the node, with `l` its length in the manifest.
     ///
     /// If it is small, the heat flow in a part divided along its length is too low by a fraction between an
-    /// eighth and a sixth of this number. In a part with a single node it is too high by a third.
+    /// eighth and a sixth of this number. In a part with a single node it is too high by about a third of
+    /// this number.
     pub along: f64,
 }
 

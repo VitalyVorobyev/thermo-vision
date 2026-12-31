@@ -39,13 +39,14 @@ const EXPANSION: Rule = (
     "an expansion coefficient is in 1/K and at most 0.01",
 );
 
-/// Every broken rule of `manifest`. The graphs are examined only if every element is valid.
+/// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
 pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     let mut checker = Checker {
         violations: Vec::new(),
     };
     checker.elements(manifest);
     if checker.violations.is_empty() {
+        checker.regions(manifest);
         checker.thermal_graph(&manifest.thermal);
         if let Some(mechanics) = &manifest.mechanics {
             checker.mechanical_graph(mechanics);
@@ -283,6 +284,41 @@ impl Checker {
         }
     }
 
+    /// The region of a node must have room for its share of the part. This finds a length that was given for
+    /// another division, or in another unit.
+    fn regions(&mut self, manifest: &Manifest) {
+        let nodes = &manifest.thermal.nodes;
+        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
+        for node in nodes {
+            if let NodeBody::Part { part, weight, .. } = &node.body {
+                *totals.entry(part).or_default() += weight;
+            }
+        }
+        let volumes: BTreeMap<&str, f64> = manifest
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part.shape.volume()))
+            .collect();
+        for (i, node) in nodes.iter().enumerate() {
+            let NodeBody::Part {
+                part,
+                weight,
+                length,
+            } = &node.body
+            else {
+                continue;
+            };
+            let volume = volumes[part.as_str()] * weight / totals[part.as_str()];
+            // The margin is for rounding, when the region is a cube.
+            if volume > length.powi(3) * (1.0 + 1e-9) {
+                let path = format!("thermal.nodes[{i}].body.length");
+                let rule = "a cube of this size is smaller than the node's share of the part";
+                let value = *length;
+                self.report(path, Some(&node.id), Problem::NonPhysical { value, rule });
+            }
+        }
+    }
+
     fn thermal<'m>(
         &mut self,
         thermal: &Thermal,
@@ -310,9 +346,14 @@ impl Checker {
                 id: &node.id,
             };
             match &node.body {
-                NodeBody::Part { part, weight } => {
+                NodeBody::Part {
+                    part,
+                    weight,
+                    length,
+                } => {
                     self.resolve(at, "body.part", parts, part);
                     self.number(at, "body.weight", *weight, POSITIVE);
+                    self.number(at, "body.length", *length, POSITIVE);
                 }
                 NodeBody::Lump { capacity } => {
                     if let Some(capacity) = capacity {
