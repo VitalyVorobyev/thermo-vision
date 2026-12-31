@@ -1,8 +1,8 @@
-//! Temperatures of a camera device, computed from the thermal network in its manifest.
+//! Temperatures of a camera device and the motions that follow, computed from its manifest.
 //!
 //! ```
 //! use thermo_vision_device::Device;
-//! use thermo_vision_graph::{LoadPoint, Loads, ThermalNetwork};
+//! use thermo_vision_graph::{LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 //!
 //! let device = Device::from_json(include_str!("../../../examples/stereo-rig.json"))?;
 //! let network = ThermalNetwork::new(&device);
@@ -20,6 +20,15 @@
 //! let cold = vec![loads.ambient_temperature; state.temperatures.len()];
 //! let warm_up = network.transient(&cold, &[LoadPoint { time: 0.0, loads }], &[60.0, 600.0])?;
 //! assert!(warm_up.temperatures[0][0] < warm_up.temperatures[1][0]);
+//!
+//! // Motions of all frames against the left camera since the calibration.
+//! let changes: Vec<f64> = warm_up.temperatures[1]
+//!     .iter()
+//!     .zip(&state.temperatures)
+//!     .map(|(now, reference)| now - reference)
+//!     .collect();
+//! let motions = MechanicalTree::new(&device)?.motions(&changes, "camera_left")?;
+//! assert_eq!(motions.len(), device.manifest().mechanics.as_ref().map_or(0, |m| m.frames.len()));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -29,8 +38,10 @@
 mod air;
 mod network;
 mod transient;
+mod tree;
 mod warning;
 
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
 pub use transient::LoadPoint;
+pub use tree::{MechanicalError, MechanicalTree};
 pub use warning::{NodeCheck, SMALL_RATIO, Warning};

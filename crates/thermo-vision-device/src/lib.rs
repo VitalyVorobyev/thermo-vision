@@ -30,8 +30,8 @@ pub use device::Device;
 pub use error::{ManifestError, Problem, Violation};
 pub use manifest::{
     AMBIENT, AMBIENT_RANGE, Ambient, Camera, Coupling, Film, Frame, Gradient, HeatSource, Joint,
-    Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose, Shape, Thermal,
-    VERSION, WeightedNode,
+    Layer, Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose, Shape,
+    Thermal, VERSION, WeightedNode,
 };
 pub use materials::material_library;
 pub use quantity::{Distribution, Quantity, Source, SourceKind};

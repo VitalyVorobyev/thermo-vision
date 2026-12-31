@@ -17,7 +17,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | Crate (`thermo-vision-…`) | Holds | Exists |
 |---|---|---|
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
-| `graph` | thermal network, mechanical tree, `ThermalResponse` | thermal network |
+| `graph` | thermal network, mechanical tree, `ThermalResponse` | thermal network, mechanical tree |
 | `optics` | thermal laws of lens, barrel and sensor; drifted `CameraParams` and `CalibratedRig` | no |
 | `study` | measurement error, error budget, uncertainty, compensation | no |
 | `cli` | the program `thermo-vision` | no |

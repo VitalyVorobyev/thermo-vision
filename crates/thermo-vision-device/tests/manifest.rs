@@ -4,9 +4,9 @@
 //! so that a rule that also fires elsewhere is noticed.
 
 use thermo_vision_device::{
-    Coupling, Device, Distribution, Film, Frame, Joint, Link, LinkBody, Manifest, ManifestError,
-    Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation, WeightedNode,
-    material_library,
+    Coupling, Device, Distribution, Film, Frame, Joint, Layer, Link, LinkBody, Manifest,
+    ManifestError, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation,
+    WeightedNode, material_library,
 };
 
 const EXAMPLE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -44,7 +44,9 @@ fn mechanics(manifest: &mut Manifest) -> &mut Mechanics {
 }
 
 fn solid(link: &mut Link) -> (&mut Vec<WeightedNode>, &mut thermo_vision_device::Gradient) {
-    let LinkBody::Solid { mean, gradient } = &mut link.body;
+    let LinkBody::Solid { mean, gradient } = &mut link.body else {
+        panic!()
+    };
     (mean, gradient.as_mut().expect("the link has a gradient"))
 }
 
@@ -869,6 +871,117 @@ fn a_property_is_required_where_it_is_used() {
     assert!(Device::new(manifest).is_ok());
 }
 
+/// The left bar of the example with a layer of another material on it.
+fn with_bonded_link() -> Manifest {
+    let mut manifest = example();
+    let modulus = |value: f64| Quantity {
+        value,
+        range: [0.95 * value, 1.05 * value],
+        ..density(&mut example()).clone()
+    };
+    let (first, second) = (modulus(69e9), modulus(200e9));
+    manifest.materials[0].elastic_modulus = Some(first);
+    let mut steel = manifest.materials[0].clone();
+    steel.id = "steel".into();
+    steel.elastic_modulus = Some(second);
+    manifest.materials.push(steel);
+    let layer = |material: &str, node: &str| Layer {
+        material: material.into(),
+        thickness: 0.01,
+        mean: vec![WeightedNode {
+            node: node.into(),
+            weight: 1.0,
+        }],
+    };
+    let body = LinkBody::Bonded {
+        low: layer("aluminium_6061_t6", "bar_left_back"),
+        high: layer("steel", "bar_left_front"),
+        direction: [0.0, 0.0, 1.0],
+        interface: 0.0,
+    };
+    mechanics(&mut manifest).links[0].body = body;
+    manifest
+}
+
+#[test]
+fn a_bonded_link_survives_writing_and_reading() {
+    let device = Device::new(with_bonded_link()).unwrap();
+    assert_eq!(Device::from_json(&device.to_json()).unwrap(), device);
+}
+
+#[test]
+fn a_bonded_link_is_checked() {
+    type Change = fn(&mut Manifest);
+    fn body(m: &mut Manifest) -> (&mut Layer, &mut [f64; 3], &mut f64) {
+        let LinkBody::Bonded {
+            high,
+            direction,
+            interface,
+            ..
+        } = &mut mechanics(m).links[0].body
+        else {
+            panic!()
+        };
+        (high, direction, interface)
+    }
+    let at = "mechanics.links[0].body";
+    let cases: [(Change, &str); 9] = [
+        (
+            |m| body(m).0.material = "wood".into(),
+            "high.material (`bar_left`): there is no material `wood`",
+        ),
+        (
+            |m| m.materials.last_mut().unwrap().elastic_modulus = None,
+            "high.material (`bar_left`): needs the elastic modulus of material `steel`, which is not given",
+        ),
+        (
+            |m| m.materials.last_mut().unwrap().expansion = None,
+            "high.material (`bar_left`): needs the expansion of material `steel`, which is not given",
+        ),
+        (
+            |m| body(m).0.thickness = 0.0,
+            "high.thickness (`bar_left`): 0 is not possible, it must be positive, from 1e-30 to 1e30",
+        ),
+        (
+            |m| body(m).0.mean.clear(),
+            "high.mean (`bar_left`): at least one entry is required",
+        ),
+        (
+            |m| body(m).0.mean[0].node = "wood".into(),
+            "high.mean[0].node (`bar_left`): there is no node `wood`",
+        ),
+        (
+            |m| body(m).0.mean[0].weight = -1.0,
+            "high.mean[0].weight (`bar_left`): -1 is not possible, it must be positive, from 1e-30 to 1e30",
+        ),
+        (
+            |m| body(m).1[2] = 0.5,
+            "direction (`bar_left`): the length is 0.5, it must be 1",
+        ),
+        (
+            |m| *body(m).2 = f64::INFINITY,
+            "interface (`bar_left`): inf is not possible, it must be finite, at most 1e30 in magnitude",
+        ),
+    ];
+    for (change, expected) in cases {
+        let mut manifest = with_bonded_link();
+        change(&mut manifest);
+        let found: Vec<String> = violations(manifest)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(found, [format!("{at}.{expected}")]);
+    }
+
+    // In GPa.
+    let mut manifest = with_bonded_link();
+    let modulus = manifest.materials[0].elastic_modulus.as_mut().unwrap();
+    (modulus.value, modulus.range) = (69.0, [65.0, 72.0]);
+    let found = violations(manifest);
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found[0].to_string().contains("in pascal"), "{found:?}");
+}
+
 // Graphs
 
 #[test]
@@ -1086,6 +1199,8 @@ fn the_library_is_valid_and_complete() {
             specific_heat: Some(specific_heat),
             conductivity: Some(conductivity),
             expansion: Some(expansion),
+            // No source was read for it.
+            elastic_modulus: None,
         } = material
         else {
             panic!("incomplete: {material:?}")

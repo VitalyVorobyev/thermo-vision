@@ -83,8 +83,11 @@ bending would be lost.
 `middle` says where the mean temperature holds, measured from the origin of frame a. It matters: a frame on the *surface* of a plate of 5 mm with 2 K across it follows
 material that is 1 K warmer than the middle, and over 60 mm of aluminium this makes 1.4 µm.
 
+**Two bonded layers**, such as a sensor on its substrate, bend at a uniform temperature. Such a link has the kind `bonded`: a `low` and a `high` layer, each with material, thickness and
+nodes, the direction from one to the other, and the height of the bond as `interface`. Both materials need an elastic modulus. The [formulas](deformation.md#the-motion-of-a-link) are those of a strip. For a plate, enter $E/(1-\nu)$.
+
 Links and joints must form a tree, for the [reasons given earlier](deformation.md#approaches). A part that is held twice closes a loop, and the library names its parts and joints and stops.
-There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. If all joints do carry load, the device needs a finite element model. All frames of one part must be
+There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs a finite element model. All frames of one part must be
 linked with each other, because otherwise a plate on two posts would look like the ends of two separate branches.
 
 The frame of a **camera** has its origin at the centre of projection, x to the right in the image, y down and z along the viewing direction.

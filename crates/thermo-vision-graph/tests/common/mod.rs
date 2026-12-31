@@ -93,6 +93,7 @@ pub fn device(
                     specific_heat: None,
                     conductivity: Some(exact(conductivity)),
                     expansion: None,
+                    elastic_modulus: None,
                 },
                 Part {
                     id: "bar".into(),

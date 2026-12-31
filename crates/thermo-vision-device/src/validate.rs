@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     AMBIENT, AMBIENT_RANGE, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
-    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation,
+    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
@@ -37,6 +37,11 @@ const TEMPERATURE: Rule = (
 const EXPANSION: Rule = (
     |x| x.abs() <= LARGEST_EXPANSION,
     "an expansion coefficient is in 1/K and at most 0.01",
+);
+
+const MODULUS: Rule = (
+    |x| (1e3..=1e13).contains(&x),
+    "an elastic modulus is in pascal, from 1e3 to 1e13",
 );
 
 /// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
@@ -205,6 +210,7 @@ impl Checker {
                 ("specific_heat", &material.specific_heat, POSITIVE),
                 ("conductivity", &material.conductivity, POSITIVE),
                 ("expansion", &material.expansion, EXPANSION),
+                ("elastic_modulus", &material.elastic_modulus, MODULUS),
             ] {
                 if let Some(quantity) = property {
                     self.quantity(at, field, quantity, rule);
@@ -238,7 +244,11 @@ impl Checker {
                 kind: "frame",
                 positions: BTreeMap::new(),
             },
-            |mechanics| self.mechanics(mechanics, &parts, &nodes, material_of),
+            |mechanics| {
+                let frames = self.mechanics(mechanics, &parts, &nodes, material_of);
+                self.layers(mechanics, &materials, &manifest.materials, &nodes);
+                frames
+            },
         );
         self.index("cameras", "camera", ids(&manifest.cameras, |c| &c.id));
         for (i, camera) in manifest.cameras.iter().enumerate() {
@@ -488,7 +498,8 @@ impl Checker {
                 if a != b {
                     let (a, b) = (a.to_owned(), b.to_owned());
                     self.report_at(at, "", Problem::LinkBetweenParts { a, b });
-                } else if let Some(material) = material_of(a)
+                } else if matches!(link.body, LinkBody::Solid { .. })
+                    && let Some(material) = material_of(a)
                     && material.expansion.is_none()
                 {
                     self.missing(at, "", material, "expansion");
@@ -499,13 +510,10 @@ impl Checker {
                 let field = format!("a_se3_b.translation[{axis}]");
                 self.number(at, &field, value, FINITE);
             }
-            let LinkBody::Solid { mean, gradient } = &link.body;
-            self.not_empty(&join(&path, "body.mean"), Some(&link.id), mean);
-            for (k, entry) in mean.iter().enumerate() {
-                let field = format!("body.mean[{k}]");
-                self.resolve(at, &join(&field, "node"), nodes, &entry.node);
-                self.number(at, &join(&field, "weight"), entry.weight, POSITIVE);
-            }
+            let LinkBody::Solid { mean, gradient } = &link.body else {
+                continue;
+            };
+            self.mean(at, "body.mean", nodes, mean);
             if let Some(gradient) = gradient {
                 self.resolve(at, "body.gradient.low", nodes, &gradient.low);
                 self.resolve(at, "body.gradient.high", nodes, &gradient.high);
@@ -538,6 +546,58 @@ impl Checker {
             }
         }
         frames
+    }
+
+    fn mean(&mut self, at: At<'_>, field: &str, nodes: &Index<'_>, mean: &[WeightedNode]) {
+        self.not_empty(&join(at.path, field), Some(at.id), mean);
+        for (k, entry) in mean.iter().enumerate() {
+            let field = format!("{field}[{k}]");
+            self.resolve(at, &join(&field, "node"), nodes, &entry.node);
+            self.number(at, &join(&field, "weight"), entry.weight, POSITIVE);
+        }
+    }
+
+    /// Checks the bodies of the bonded links.
+    fn layers(
+        &mut self,
+        mechanics: &Mechanics,
+        materials: &Index<'_>,
+        material_list: &[Material],
+        nodes: &Index<'_>,
+    ) {
+        for (i, link) in mechanics.links.iter().enumerate() {
+            let LinkBody::Bonded {
+                low,
+                high,
+                direction,
+                interface,
+            } = &link.body
+            else {
+                continue;
+            };
+            let path = format!("mechanics.links[{i}]");
+            let at = At {
+                path: &path,
+                id: &link.id,
+            };
+            for (name, layer) in [("low", low), ("high", high)] {
+                let field = |name_of_field: &str| format!("body.{name}.{name_of_field}");
+                let material = field("material");
+                if let Some(position) = self.resolve(at, &material, materials, &layer.material) {
+                    let entry = &material_list[position];
+                    if entry.expansion.is_none() {
+                        self.missing(at, &material, entry, "expansion");
+                    }
+                    if entry.elastic_modulus.is_none() {
+                        self.missing(at, &material, entry, "elastic modulus");
+                    }
+                }
+                self.number(at, &field("thickness"), layer.thickness, POSITIVE);
+                self.mean(at, &field("mean"), nodes, &layer.mean);
+            }
+            self.unit(at, "body.direction", direction);
+            self.number(at, "body.interface", *interface, FINITE);
+        }
     }
 
     /// The parts that carry frames `a` and `b`, if these are two existing frames.

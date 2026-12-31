@@ -61,6 +61,9 @@ pub struct Material {
     /// Linear thermal expansion coefficient in 1/K. May be negative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expansion: Option<Quantity>,
+    /// Elastic modulus in Pa. Only the layers of a bonded link need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elastic_modulus: Option<Quantity>,
 }
 
 /// A solid piece of one material.
@@ -379,6 +382,34 @@ pub enum LinkBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gradient: Option<Gradient>,
     },
+    /// Two layers that are bonded over their whole area and bend because they expand differently, for
+    /// example a sensor on its substrate. The material of the part is not used.
+    ///
+    /// The formulas are those of a strip and hold for the way along it. For a plate that bends equally in both
+    /// directions, enter `E / (1 − Poisson's ratio)` as elastic modulus.
+    Bonded {
+        /// The layer at the lower coordinate along `direction`.
+        low: Layer,
+        /// The layer at the higher coordinate.
+        high: Layer,
+        /// Unit vector across the layers, from the low to the high one, in frame a of the link.
+        direction: [f64; 3],
+        /// Coordinate in metres along `direction`, from the origin of frame a, where the layers meet.
+        interface: f64,
+    },
+}
+
+/// One layer of a bonded link.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    /// Id of the material. It needs an expansion coefficient and an elastic modulus.
+    pub material: String,
+    /// Thickness in metres.
+    pub thickness: f64,
+    /// The nodes whose weighted mean is the temperature of the layer.
+    pub mean: Vec<WeightedNode>,
 }
 
 /// A node and its share in a mean.
