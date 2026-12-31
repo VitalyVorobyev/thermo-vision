@@ -16,6 +16,7 @@
 
 mod budget;
 mod compensation;
+mod placement;
 mod propagation;
 mod question;
 mod random;
@@ -27,6 +28,7 @@ mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
+pub use placement::{Placement, PlacementStep};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
     random_device,

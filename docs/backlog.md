@@ -6,11 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 4: compensation
 
-### TV-023 Where the sensors should sit
-
-Greedy choice over the nodes by the remaining stereo error, not by temperature (van der Sanden & Philips 2013), against all combinations for a small device. **Done when** the greedy result is within a stated distance of the best one, and
-the curve "error against number of sensors" of the example is in the book.
-
 ### TV-024 A model with memory
 
 Known so far (`tests/trial.rs`, example rig): drift is linear in the node temperatures, so with a thermometer at every moving node nothing is left for a memory to improve. With four thermometers 1 to 4 µm are left. The review found that a missing

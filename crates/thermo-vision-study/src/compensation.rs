@@ -18,6 +18,12 @@ pub enum CompensationError {
         /// The id.
         node: String,
     },
+    /// A state has no reading at this position.
+    #[error("there is no thermometer {thermometer}")]
+    UnknownThermometer {
+        /// The position.
+        thermometer: usize,
+    },
     /// There are no thermometers.
     #[error("there are no thermometers")]
     NoThermometers,
@@ -100,6 +106,24 @@ pub struct ObservedState {
     pub readings: Vec<f64>,
     /// The drift of each camera since the reference state.
     pub drifts: Vec<CameraDrift>,
+}
+
+impl ObservedState {
+    /// The same state with only some of the thermometers, given by their positions in [`Self::readings`].
+    ///
+    /// # Errors
+    ///
+    /// [`CompensationError::UnknownThermometer`]
+    pub fn only(&self, thermometers: &[usize]) -> Result<Self, CompensationError> {
+        let reading = |&thermometer: &usize| {
+            let reading = self.readings.get(thermometer).copied();
+            reading.ok_or(CompensationError::UnknownThermometer { thermometer })
+        };
+        Ok(Self {
+            readings: thermometers.iter().map(reading).collect::<Result<_, _>>()?,
+            drifts: self.drifts.clone(),
+        })
+    }
 }
 
 impl<'m, 'r> Thermometers<'m, 'r> {

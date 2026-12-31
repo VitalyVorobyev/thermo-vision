@@ -10,7 +10,7 @@ use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, Thermal
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, Conditions, DriftEstimator, Event, Judgement, LinearBias,
-    MeasurementFrame, Run, Sampling, Scenario, StereoPair, Thermometers, UncertainBias,
+    MeasurementFrame, Placement, Run, Sampling, Scenario, StereoPair, Thermometers, UncertainBias,
     UncertainNumber, WarmUp, random_device,
 };
 
@@ -202,10 +202,16 @@ fn results() -> Result<String, Box<dyn Error>> {
         .iter_mut()
         .for_each(|power| *power *= 0.5);
     let estimator = DriftEstimator::fit(&[observe(&half_power)?, observe(&warmer)?], 0.1)?;
-    let mut new = half_power;
+    let mut new = half_power.clone();
     new.ambient_temperature += 3.0;
     let new = observe(&new)?;
     let estimated = estimator.drift(&new.readings)?;
+    let states = [observe(&half_power)?, observe(&warmer)?];
+    let placement = Placement::greedy(&pairs[0].1, &states, &states, &scene, 0.1, 3)?;
+    for step in &placement.steps {
+        lines.add("placement", &[step.thermometer as f64]);
+        lines.add("placement.remaining", step.judgement.remaining().iter());
+    }
     let conditions = Conditions {
         room: [288.0, 308.0],
         power: [0.7, 1.3],

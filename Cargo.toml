@@ -10,6 +10,10 @@ license = "MIT"
 authors = ["Vitaly Vorobyev"]
 repository = "https://github.com/VitalyVorobyev/thermo-vision"
 
+# The tests compute a lot: they run ten times faster. The checks for overflow stay.
+[profile.dev]
+opt-level = 1
+
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 etendue-optics = { git = "https://github.com/VitalyVorobyev/etendue", tag = "v0.5.1" }

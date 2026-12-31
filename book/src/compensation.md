@@ -125,6 +125,37 @@ The second question is how many thermometers it takes. Here the fit has six diff
 - The drifts and readings in the fit count as exact, although a real calibration has errors of its own.
 - What does not repeat [comes on top](#the-floor).
 
+## Where should the thermometers sit?
+
+| Approach | For | Against |
+|---|---|---|
+| At the hottest places | no model needed | heat alone moves nothing; hot places can show the same |
+| Try all sets | finds the best one | 127 sets for 7 places, a million for 20 |
+| **One after the other, by the remaining error** | few trials; gives an order | can miss a pair that is only good together |
+
+The library starts with the place that is best alone, and adds the one that helps most, again and again. What counts is the *error of the measurement* that remains, as in the choice of [van der Sanden & Philips (2013)](references.md#vandersanden-2013), and not the size of the temperature changes. The noise of
+the thermometers decides when another one is no longer worth it.
+
+**The example rig** (*computed here*). In the design phase no device exists yet, only the nominal model. So the places are chosen with the model. Then 12 other devices are drawn from the ranges, and the estimator is fitted to 12 runs of each. The runs are of all kinds, as above. The table
+has the remaining error in µm, here for x, y and z together, as the median of the devices. For comparison, all 127 sets of the seven nodes were tried on each device:
+
+| Number | Added | Chosen with the nominal model | Best set for the device | Middle of all sets | Worst set |
+|---|---|---|---|---|---|
+| 1 | bar, right, front | **17.4** | 17.4 | 30.8 | 50.4 |
+| 2 | left camera | **9.4** | 8.5 | 17.2 | 32.0 |
+| 3 | right camera | **2.8** | 2.7 | 13.4 | 25.3 |
+| 4 | board | **1.3** | 1.3 | 6.4 | 18.9 |
+| 5 | bar, right, back | **1.2** | 1.1 | 4.5 | 16.5 |
+| 6 | bar, left, front | **1.1** | 1.1 | 1.1 | 8.7 |
+| 7 | bar, left, back | **1.0** | 1.0 | 1.0 | 1.0 |
+
+- **The places from the model are good for the real devices, too**, although its own coefficients are not. Which part tells what is a matter of the design. How much it moves per kelvin is a matter of the single device.
+- **The place matters more than the number.** Three good places are better than most sets of five.
+- **The board comes fourth, although it moves nothing.** It is screwed to the back of the bar on the left, where none of the first three sits. Its temperature probably tells how much heat enters there.
+- After four there is little to gain. The noise of the thermometers then causes about as much error as everything else.
+
+For the model and the 12 devices, with one to seven places, the greedy choice was as good as the best set in 82 of 91 cases (within 0.1 %). In the worst case, its error was 41 % larger. The candidates here are the nodes of the model. A place between them needs a finer model first.
+
 ## Warm-up is the hard case
 
 A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different
