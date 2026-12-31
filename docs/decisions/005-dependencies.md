@@ -2,7 +2,8 @@
 
 **Decision.**
 
-- `vision-calibration` from crates.io through its facade; `optics` and `study` use it, `device` and `graph` do not.
+- `vision-calibration-core` and `vision-geometry` from crates.io, first used by `study`. Not the facade `vision-calibration`: it brings target detection, image
+  codecs and solvers (about 280 packages instead of 41) and with them a second `nalgebra`, 0.35.
 - `etendue-optics` by git tag. No other etendue crate: `etendue-scene` and `etendue-core` pin an exact calibration-rs version,
   and a second copy of `CameraParams` would not be compatible with ours.
 - `nalgebra` 0.34, the version that both expose.

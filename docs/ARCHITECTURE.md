@@ -61,7 +61,8 @@ function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.
 
 | From | Used for |
 |---|---|
-| `vision-calibration` 1.9 (crates.io) | `CameraParams`, `CalibratedRig`, `mvg::triangulation::triangulate`, `mvg::metrology`, `mvg::rectification::rectify`, `mvg::residuals::sampson_distance`, `analysis::projection_difference`, `optim::problem` for least-squares fits with covariance |
+| `vision-calibration-core`, `vision-geometry` 1.9 (crates.io) | `CameraParams`, linear triangulation from bearings; not the facade, see [D-005](decisions/005-dependencies.md) |
+| `vision-mvg`, `vision-calibration-optim` 1.9 | compensation: rectification, least-squares fits with covariance; 136 packages, so only where needed |
 | `etendue-optics` (git tag) | `Lens`, `CameraOptics`, defocus and `blur_budget` |
 | `@vitavision/*` (npm, from lab-ui) | the studio's components, charts and 3D scene |
 | thermo-fem | problem and result documents, load cases, solver parity |
