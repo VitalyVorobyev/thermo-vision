@@ -6,20 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 3: error budget and CLI
 
-### TV-014 Bias of a stereo measurement
-
-Crate `study`. Input: two cameras of a `RigModel` with their `CameraDrift`, points of the scene. Output per point: bias in metres in a named frame, and the epipolar
-error in pixels. Project through the drifted rig, triangulate with the calibrated one, subtract; no new geometry.
-
-- `CameraParams` from `vision-calibration-core`, `triangulate_point_linear` from `vision-geometry` (D-005). Tried out: one `nalgebra`, 41 packages, 2880 numbers with
-  the same bits in wasm, also for tilted and distorted cameras. Its tilted sensor uses the system's `sin` and `cos`, so keep it in the gate `wasm`.
-- `triangulate` of `vision-mvg` refines on the reprojection error and needs a solver (136 packages). Compare it once, outside of the workspace, and state in the book how much the
-  bias depends on the way of triangulating when the rays no longer meet.
-- The full computation is the reference. The derivative per load comes from it or from `pixel_shift`; both must agree.
-- The frame of the result is an input: camera a, or a named frame of the device. Without it the bias has no meaning.
-- **Done when** the formula for two parallel cameras and the table of the book's chapter "Measurement error" come from the code, and a uniform rig has no bias
-  but the scale of its scene.
-
 ### TV-015 Scenario and budget
 
 What the user asks: changes of loads since the calibration, the measuring volume, the pair of cameras, the non-repeatable spread. A document of its own next to the manifest, with a schema.
@@ -27,6 +13,7 @@ Result: signed bias per load over the volume (worst point and RMS), the sum, the
 
 - One load has several paths into the image (baseline, rotation, scale, principal point). Show them as parts whose sum is the load's bias.
 - A missing non-repeatable part is reported as missing, never as zero.
+- `StereoPair` computes the bias of given points and does not check that they lie in both images; the volume has to.
 - **Done when** the parts add up to the linear total, and the total differs from the full model by the stated error, for the example with 10 K and with all sources off.
 
 ### TV-016 Uncertainty

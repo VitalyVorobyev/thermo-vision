@@ -4,10 +4,11 @@
 use std::error::Error;
 use std::fmt::Write;
 
-use nalgebra::Isometry3;
+use nalgebra::{Isometry3, Point3};
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
+use thermo_vision_study::{MeasurementFrame, StereoPair};
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
 const DATUM: &str = "lens_left";
@@ -87,6 +88,12 @@ fn results() -> Result<String, Box<dyn Error>> {
         .relative_pose(0, 1)
         .ok_or("the example has two cameras")?;
     lines.add("relative_pose", &numbers(&relative));
+    let scene = [[0.12, 0.0, 0.6], [0.17, 0.05, 0.6], [0.05, -0.1, 1.0]].map(Point3::from);
+    let pair = |frame| StereoPair::new(&rig, "left", "right", frame);
+    let pairs = [
+        ("datum", pair(MeasurementFrame::Datum)?),
+        ("first", pair(MeasurementFrame::FirstCamera)?),
+    ];
     let drift = rig.drift_per_load();
     let settled = (f64::INFINITY, &drift.steady);
     let after = drift.after.iter().map(|(time, loads)| (*time, loads));
@@ -107,6 +114,13 @@ fn results() -> Result<String, Box<dyn Error>> {
             let baseline = rig.relative_motion(cameras, 0, 1);
             let baseline = baseline.ok_or("the example has two cameras")?;
             lines.add(&format!("drift({time} s).{load}.baseline"), baseline.iter());
+            for (frame, pair) in &pairs {
+                let name = format!("bias({time} s).{load}.{frame}");
+                for bias in pair.bias(cameras, &scene)? {
+                    lines.add(&name, bias.position.iter());
+                    lines.add(&format!("{name}.epipolar"), &[bias.epipolar_error]);
+                }
+            }
         }
     }
 

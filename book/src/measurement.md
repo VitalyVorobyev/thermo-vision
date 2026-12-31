@@ -30,6 +30,8 @@ that of the right one.
   changes its shape.
 - **Convergence and principal point** cause an error proportional to $Z^2$. At a short distance the first group matters, at a long distance the second.
 
+Away from the axis of the camera that turns, the term with $\varphi$ grows by the factor $1 + (x/Z)^2$, where $x$ is the distance from that axis.
+
 The change of sign between the groups can make a device look good at one distance by accident. A budget must therefore be computed over the
 whole measuring volume.
 
@@ -71,6 +73,37 @@ The last row deserves a comment. A calibration can trade principal point against
 Comparing two calibrations parameter by parameter can therefore show large differences that cancel, or small ones that do not. We compare what the cameras
 measure.
 
+## The measurement error in the library
+
+The library takes two cameras of a rig, their [drifts](lens.md) and points of the scene. For each point it gives the bias in metres and the epipolar error in pixels, by the full computation above.
+Camera models and triangulation come from calibration-rs.
+
+**The frame** is a part of the question. The points are at rest in it, and the user states their coordinates in it. It is one of two:
+
+- the frame against which the motions of the device were computed, for example the flange that holds it;
+- the first camera, wherever it is. This is the usual frame of a stereo calibration, and drifts that move both cameras together disappear.
+
+**The epipolar error** is the distance of the point in the second image from the line on which the calibration expects it. It has a sign, so that the errors of several loads add up.
+
+**The way of triangulating** matters when the two rays no longer meet. The library takes the point with the smallest distances from the two rays, a linear method that needs no iteration. Other software
+minimises the distances in the images. Without an epipolar error both give the same point. We compared the two with $c$ = 3500 pixels and $B$ = 240 mm, at 0.6 to 0.7 m (*computed here*). For each pixel of epipolar error, the
+measured point moves by about 100 µm, and the two methods differ by up to 3 µm for parallel cameras. For cameras that converge by 26° at unequal distances from the point, they differ by up to 29 µm.
+
+**The example rig.** Bias in the frame of the left camera when everything has settled, for a point midway between the cameras. The epipolar error is that of a point 50 mm further to the right and 50 mm lower, at 0.6 m, since it is zero in the middle:
+
+| Load | Depth at 0.6 m | Depth at 1 m | Sideways at 0.6 m | Epipolar error |
+|---|---|---|---|---|
+| Ambient, per K | −17.9 µm | −29.9 µm | −2.6 µm | 0.000 px |
+| Board, per W | −22.7 µm | −35.2 µm | −3.1 µm | −0.001 px |
+| Left camera, per W | −25.1 µm | −44.2 µm | −1.8 µm | −0.008 px |
+| Right camera, per W | −28.4 µm | −47.6 µm | −4.9 µm | +0.008 px |
+
+The first row follows from the formula above. The baseline of 240 mm grows by 5.12 µm or 21.3 ppm and the principal distance by 8.5 ppm, and 29.8 ppm of 0.6 m are 17.9 µm. A room that is 10 K warmer gives an error of 0.18 mm, and nothing in the
+images shows it.
+
+**Small drifts.** The full computation is not linear, but for a drift of this size it nearly is. Ten times the drifts of the table give ten times the bias, to 0.2 µm of 0.4 mm. The larger error of adding loads lies in the
+[temperatures](response.md).
+
 ## Which error to report
 
 The answer depends on what the user measures:
@@ -84,6 +117,8 @@ did. The reference has to be stated with the result.
 
 ## Limits
 
+- **Distortion.** The library computes the error for images without distortion, as if it had been removed perfectly. That the distortion itself changes with temperature is not modelled.
+- **Field of view.** The library does not check whether a point lies within both images.
 - **Air.** A temperature gradient in the air bends light. [Robson et al. (2016)](references.md#robson-2016) give 50 µm at 10 m for 0.5 K/m. This does not matter
   for a compact rig, but it does for long distances. It is not modelled.
 - **The object** expands as well. Its temperature is the user's concern.

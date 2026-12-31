@@ -19,14 +19,14 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | measurement error, error budget, uncertainty, compensation | no |
+| `study` | error of a stereo measurement (`StereoPair`); later error budget, uncertainty, compensation | yes |
 | `cli` | the program `thermo-vision` | no |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
 | `xtask` | repository tasks | yes |
 
-`device`, `graph` and `optics` compile to wasm and do no I/O. The files are read by the CLI or the host page.
+`device`, `graph`, `optics` and `study` compile to wasm and do no I/O. The files are read by the CLI or the host page.
 
 Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, example devices in `examples/`.
 

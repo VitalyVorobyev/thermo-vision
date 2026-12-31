@@ -15,6 +15,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | Repository | Missing | Needed for | State |
 |---|---|---|---|
 | calibration-rs | essential and fundamental matrix from known poses; public SE(3) and SO(3) exponential and logarithm | phase 3 | [calibration-rs issue](https://github.com/VitalyVorobyev/calibration-rs/issues/608) |
+| calibration-rs | `epipolar_line_distance` without a solver: it sits in `vision-mvg`, so `study` has its own three lines | phase 3 | not requested |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
 | thermo-fem | several load cases per solve; integration points and weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
 | lab-ui | signed contribution chart (tornado) | phase 5 | not requested |

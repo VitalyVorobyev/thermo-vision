@@ -25,7 +25,7 @@ the model, but a match does not confirm it.
 | Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
 | Sum of loads | superposition |
 
-What the library computes so far, temperatures, motions and the drift of a camera, runs as tests against these cases:
+What the library computes so far, temperatures, motions, the drift of cameras and the error of a stereo measurement, runs as tests against these cases:
 
 | Case | Largest deviation |
 |---|---|
@@ -42,6 +42,9 @@ What the library computes so far, temperatures, motions and the drift of a camer
 | Defocus against the lens equation | below 10⁻¹³ m of 0.1 µm and more |
 | Uniform camera, uniform temperature | below 10⁻¹¹ px |
 | Change of the focal length alone with $m_p = 1$ | scale unchanged, focus not |
+| Depth error of two parallel cameras against the formula | below 2 · 10⁻⁴ relative |
+| Stereo error against its linear form, for converging cameras | 1 µm of 1 mm, falls with the square of the drift |
+| Uniform rig measures a scene that does not grow | below 10⁻¹² m of 0.1 µm and more |
 
 A native build and one for browsers give the same bits for all results of the example.
 
