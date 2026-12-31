@@ -13,7 +13,8 @@ the curve "error against number of sensors" of the example is in the book.
 
 ### TV-024 A model with memory
 
-First finding (`tests/trial.rs`): with four thermometers and a fit to the device, 2 to 5 µm are left of 80 to 200 µm, but 12 µm when the board is switched. Find out first whether noise or missing memory causes this.
+Known so far (`tests/trial.rs`, example rig): drift is linear in the node temperatures, so with a thermometer at every moving node nothing is left for a memory to improve. With four thermometers 1 to 4 µm are left. The review found that a missing
+thermometer, not missing memory, sets this floor. So a memory can only pay with fewer thermometers: compare it at one and two.
 
 The thermal network as an observer, driven by the sensors, against the estimator without memory. Only if the test histories show that a warm-up needs it. **Done when** the book can say with numbers when memory pays.
 

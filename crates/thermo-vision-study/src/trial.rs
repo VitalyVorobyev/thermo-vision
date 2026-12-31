@@ -13,13 +13,13 @@ use crate::{
 pub struct Conditions {
     /// Lowest and highest temperature of the room in kelvin.
     pub room: [f64; 2],
-    /// Smallest and largest power of a heat source that is on, relative to its power in the reference state of the device for which
+    /// Smallest and largest power of a heat source that is on, above zero and relative to its power in the reference state of the device for which
     /// the runs are drawn.
     pub power: [f64; 2],
     /// How long a run is watched, in seconds.
     pub duration: f64,
-    /// How many states of a run are looked at, at least 1. The state `i` of `n`, counted from 1, is at the time `(i / n)²` of the
-    /// duration, so that the fast beginning gets more of them.
+    /// How many states of a run are looked at, at least 2. The first is the settled one before the event, the last is at the end. The state
+    /// `i`, counted from 0, is at the part `(i / (states - 1))²` of the duration, so that the fast beginning gets more of them.
     pub states: u32,
 }
 
@@ -63,17 +63,20 @@ pub struct Run {
     pub event: Event,
     /// The loads. The device has settled under the first ones.
     pub history: Vec<LoadPoint>,
-    /// The times of the states in seconds after the event.
+    /// The times of the states in seconds after the event. The state at time 0 is still the one before it.
     pub times: Vec<f64>,
 }
 
 impl Run {
-    /// Draws `count` runs of each event. The same seed gives the same runs, bit by bit, on every platform. Runs from two seeds have
-    /// nothing in common, so one can serve for a fit and the other to judge it.
+    /// Draws `count` runs of each event. The same seed gives the same runs, bit by bit, on every platform. Runs from two seeds are
+    /// drawn independently, so one can serve for a fit and the other to judge it. Few runs can be alike or leave out a case by
+    /// chance, for example that a source goes off.
     ///
     /// # Errors
     ///
-    /// [`CompensationError::InvalidConditions`] and [`CompensationError::UnknownSource`].
+    /// [`CompensationError::InvalidConditions`], also if the room cannot change although an event wants it to;
+    /// [`CompensationError::UnknownSource`]; and [`CompensationError::SourceIsOff`] for a switch of a source without power in the
+    /// reference state.
     pub fn draw(
         device: &Device,
         events: &[Event],
@@ -89,9 +92,18 @@ impl Run {
                 Event::Switched { source } => {
                     let mut sources = device.manifest().thermal.sources.iter();
                     let found = sources.position(|known| known.id == *source);
-                    Some(found.ok_or_else(|| CompensationError::UnknownSource {
-                        source_id: source.clone(),
-                    })?)
+                    let source_id = source.clone();
+                    let Some(found) = found else {
+                        return Err(CompensationError::UnknownSource { source_id });
+                    };
+                    let power = &device.manifest().thermal.sources[found].reference_power;
+                    if power.value == 0.0 {
+                        return Err(CompensationError::SourceIsOff { source_id });
+                    }
+                    Some(found)
+                }
+                Event::RoomStep | Event::RoomRamp if conditions.room[0] == conditions.room[1] => {
+                    return Err(CompensationError::InvalidConditions { field: "room" });
                 }
                 _ => None,
             };
@@ -140,9 +152,9 @@ impl Run {
         } else {
             0.0
         };
-        let n = f64::from(conditions.states);
-        let times = (1..=conditions.states).map(|i| {
-            let part = f64::from(i) / n;
+        let last = conditions.states - 1;
+        let times = (0..=last).map(|i| {
+            let part = f64::from(i) / f64::from(last);
             conditions.duration * part * part
         });
         Self {
@@ -174,14 +186,13 @@ impl Run {
 
 impl Conditions {
     fn check(&self) -> Result<(), CompensationError> {
-        let range = |[low, high]: [f64; 2], smallest: f64| {
-            low.is_finite() && high.is_finite() && smallest <= low && low <= high
-        };
+        let range =
+            |[low, high]: [f64; 2]| low.is_finite() && high.is_finite() && 0.0 < low && low <= high;
         for (valid, field) in [
-            (range(self.room, 0.0) && self.room[0] > 0.0, "room"),
-            (range(self.power, 0.0), "power"),
+            (range(self.room), "room"),
+            (range(self.power), "power"),
             (self.duration.is_finite() && self.duration > 0.0, "duration"),
-            (self.states > 0, "states"),
+            (self.states > 1, "states"),
         ] {
             if !valid {
                 return Err(CompensationError::InvalidConditions { field });
@@ -219,7 +230,7 @@ impl Judgement {
     ///
     /// # Errors
     ///
-    /// [`CompensationError::NoStates`] if there are no states or points, [`CompensationError::InvalidNoise`], and what
+    /// [`CompensationError::NoStates`], [`CompensationError::NoPoints`], [`CompensationError::InvalidNoise`], and what
     /// [`DriftEstimator::drift`], [`StereoPair::bias`] and [`StereoPair::remaining_bias`] refuse.
     pub fn new(
         pair: &StereoPair<'_, '_>,
@@ -228,8 +239,11 @@ impl Judgement {
         points: &[Point3<f64>],
         noise: f64,
     ) -> Result<Self, CompensationError> {
-        if states.is_empty() || points.is_empty() {
+        if states.is_empty() {
             return Err(CompensationError::NoStates);
+        }
+        if points.is_empty() {
+            return Err(CompensationError::NoPoints);
         }
         if !(noise.is_finite() && noise >= 0.0) {
             return Err(CompensationError::InvalidNoise { noise });
@@ -248,14 +262,16 @@ impl Judgement {
             after += squares(pair.remaining_bias(&state.drifts, &estimated, points)?);
         }
         for per_kelvin in estimator.per_kelvin() {
-            from_noise += squares(pair.linear_bias(per_kelvin, points)?.total);
+            // A drift per kelvin need not be small, but its product with the noise is.
+            let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
+            from_noise += squares(pair.linear_bias(&drifts, points)?.total);
         }
         let points = points.len() as f64;
         let all = points * states.len() as f64;
         Ok(Self {
             before: (before / all).map(f64::sqrt),
             after: (after / all).map(f64::sqrt),
-            from_noise: (from_noise / points).map(f64::sqrt) * noise,
+            from_noise: (from_noise / points).map(f64::sqrt),
         })
     }
 }

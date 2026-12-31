@@ -186,14 +186,16 @@ struct Input {
 }
 
 /// Another device of the same design: each quantity whose range has a width is drawn from its [distribution](Quantity::quantile) and
-/// then taken as exact. The same seed gives the same device on every platform.
+/// then taken as exact. The same seed gives the same device on every platform. It is independent of [runs](crate::Run::draw) with this seed.
 ///
 /// # Errors
 ///
 /// The drawn numbers can contradict each other: [`DocumentError`].
 pub fn random_device(device: &Device, seed: u64) -> Result<Device, DocumentError> {
     let manifest = device.manifest();
-    let changes = draw(&uncertain_inputs(manifest), &mut Generator::new(seed));
+    // Not the stream of other draws with the same seed. The number is arbitrary.
+    let mut generator = Generator::new(seed ^ 0x7265_616c_2064_6576);
+    let changes = draw(&uncertain_inputs(manifest), &mut generator);
     with_values(manifest, &changes)
 }
 

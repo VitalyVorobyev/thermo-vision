@@ -21,12 +21,21 @@ pub enum CompensationError {
     /// There are no thermometers.
     #[error("there are no thermometers")]
     NoThermometers,
-    /// There are no states, or no points at which to judge them.
-    #[error("there are no observed states or no points")]
+    /// There are no states.
+    #[error("there are no observed states")]
     NoStates,
+    /// There are no points at which to judge a correction.
+    #[error("there are no points")]
+    NoPoints,
     /// The device has no heat source with this id.
     #[error("there is no heat source `{source_id}`")]
     UnknownSource {
+        /// The id.
+        source_id: String,
+    },
+    /// A heat source without power in the reference state cannot be switched on: how much power it would have is not known.
+    #[error("the heat source `{source_id}` has no power in the reference state")]
+    SourceIsOff {
         /// The id.
         source_id: String,
     },

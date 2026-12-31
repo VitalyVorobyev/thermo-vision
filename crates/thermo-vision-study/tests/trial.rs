@@ -129,8 +129,12 @@ fn runs_within_the_conditions() {
             }
         }
         assert_eq!(run.times.len(), 12);
-        assert_eq!((run.times[0], run.times[5]), (100.0, 3600.0));
-        assert_eq!(run.times[11], 14_400.0);
+        assert_eq!((run.times[0], run.times[11]), (0.0, 14_400.0));
+        assert!((run.times[5] - 14_400.0 * 25.0 / 121.0).abs() < 1e-9);
+        // Each source has a power of its own.
+        let on = if is_on(before, 0) { before } else { after };
+        assert_ne!(part(on, 0), part(after, 1));
+        assert_ne!(part(on, 0), part(after, 2));
     }
     // Of 120: five standard deviations of a fair coin are 27.
     assert!((33..88).contains(&turned_on), "{turned_on}");
@@ -153,6 +157,8 @@ fn a_source_that_is_off() {
     let device = Device::new(manifest).unwrap();
     assert!(!Event::all(&device).contains(&switched("camera_left")));
     assert_eq!(Event::all(&device).len(), 5);
+    let error = Run::draw(&device, &[switched("camera_left")], &conditions(), 1, 1).unwrap_err();
+    assert!(matches!(error, CompensationError::SourceIsOff { .. }));
 }
 
 #[test]
@@ -174,6 +180,29 @@ fn a_random_device() {
             assert!(beyond < 1.5, "{}: {beyond}", nominal.place);
         }
     }
+}
+
+/// A device and a run with the same seed must not have the same random numbers: here, the first one of each.
+#[test]
+fn one_seed_for_a_device_and_a_run() {
+    let nominal = device();
+    let known = nominal.manifest().quantities();
+    let first = known
+        .iter()
+        .position(|one| one.quantity.range[0] < one.quantity.range[1]);
+    let first = first.unwrap();
+    let same = (0..100).filter(|&seed| {
+        // Few drawn devices contradict themselves; they do not count.
+        let Ok(one) = random_device(&nominal, seed) else {
+            return false;
+        };
+        let above = one.manifest().quantities()[first].quantity.value > known[first].quantity.value;
+        let run = Run::draw(&nominal, &[Event::WarmUp], &conditions(), 1, seed).unwrap();
+        above == (run[0].history[1].loads.ambient_temperature > 298.15)
+    });
+    // Four standard deviations of a fair coin are 20.
+    let same = same.count();
+    assert!((30..70).contains(&same), "{same}");
 }
 
 /// The parts of a judgement, for states and an estimator that are made up.
@@ -223,64 +252,58 @@ fn the_judgement_by_hand() {
     assert!(close(wrong.remaining(), rms(both)), "{wrong:?}");
 }
 
-/// The tables in the book: depth error in micrometres, for five devices drawn from the ranges of the example, as the median and the
-/// worst of them.
+/// The tables in the book: depth error in micrometres for devices drawn from the ranges of the example, each with runs of its own.
 #[test]
 fn the_tables_in_the_book() {
+    const DEVICES: usize = 30;
     let nominal = device();
     let events = Event::all(&nominal);
     let conditions = conditions();
     let draw = |events: &[Event], count, seed| {
         Run::draw(&nominal, events, &conditions, count, seed).unwrap()
     };
-    let (known_warm_ups, known) = (draw(&[Event::WarmUp], 6, 1), draw(&events, 1, 2));
-    let new: Vec<_> = events
-        .iter()
-        .zip(3..)
-        .map(|(event, seed)| draw(std::slice::from_ref(event), 3, seed))
-        .collect();
-    let observe = |device: &Device, runs: &[&[Run]]| -> Vec<Vec<ObservedState>> {
+    let observe = |device: &Device, runs: &[Run]| -> Vec<Vec<ObservedState>> {
         let model = LinearModel::new(device, "rig", &[]).unwrap();
         let rig = RigModel::new(device, model.response()).unwrap();
         let thermometers = Thermometers::new(&rig, &NODES).unwrap();
-        let states = |runs: &[Run]| {
-            let states = runs.iter().map(|run| run.observe(&model, &thermometers));
-            states.collect::<Result<Vec<_>, _>>().unwrap().concat()
-        };
-        runs.iter().map(|runs| states(runs)).collect()
+        let states = runs.iter().map(|run| run.observe(&model, &thermometers));
+        states.collect::<Result<_, _>>().unwrap()
     };
-    let of_the_model = observe(&nominal, &[&known]).remove(0);
+    let of_the_model = observe(&nominal, &draw(&events, 4, 0)).concat();
     // The optics refuse some devices whose drawing does not fit their focal length.
-    let devices: Vec<Device> = (1..)
-        .filter_map(|seed| random_device(&nominal, seed).ok())
-        .filter(|device| {
+    let devices: Vec<(u64, Device)> = (1..)
+        .filter_map(|seed| Some((seed, random_device(&nominal, seed).ok()?)))
+        .filter(|(_, device)| {
             let model = LinearModel::new(device, "rig", &[]).unwrap();
             RigModel::new(device, model.response()).is_ok()
         })
-        .take(5)
+        .take(DEVICES)
         .collect();
 
     let points = corners();
     let sets: [&[usize]; 3] = [&[2], &[2, 3], &[0, 1, 2, 3]];
-    // For one device: the error without a correction in the new runs of each kind, and then for each set of thermometers and each
-    // way to fit the error in the known runs and in the new ones of each kind.
-    let judge_all = |device: &Device| -> Vec<Vec<f64>> {
-        let mut runs: Vec<&[Run]> = vec![&known, &known_warm_ups];
-        runs.extend(new.iter().map(Vec::as_slice));
-        let states = observe(device, &runs);
-        let (known, warm_ups, new) = (&states[0], &states[1], &states[2..]);
+    // For one device: the error without a correction in a new run of each kind, and then for each set of thermometers and each
+    // way to fit the error in the runs of the fit and in the new ones.
+    let judge_all = |seed: u64, device: &Device| -> Vec<Vec<f64>> {
+        let warm_ups = observe(device, &draw(&[Event::WarmUp], 6, 1000 + seed)).concat();
+        let mixed = observe(device, &draw(&events, 1, 2000 + seed)).concat();
+        let new = observe(device, &draw(&events, 1, 3000 + seed));
         let model = LinearModel::new(device, "rig", &[]).unwrap();
         let rig = RigModel::new(device, model.response()).unwrap();
         let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
         let mut rows = vec![Vec::new()];
         for set in sets {
-            for (fitted, own) in [(&of_the_model, known), (warm_ups, warm_ups), (known, known)] {
+            for (fitted, own) in [
+                (&of_the_model, &mixed),
+                (&warm_ups, &warm_ups),
+                (&mixed, &mixed),
+            ] {
                 let estimator = DriftEstimator::fit(&with(fitted, set), NOISE).unwrap();
                 let judge = |states: &Vec<ObservedState>| {
                     let states = with(states, set);
                     Judgement::new(&pair, &estimator, &states, &points, NOISE).unwrap()
                 };
-                let judged: Vec<_> = std::iter::once(own).chain(new).map(judge).collect();
+                let judged: Vec<_> = std::iter::once(own).chain(&new).map(judge).collect();
                 if rows[0].is_empty() {
                     rows[0] = judged[1..].iter().map(|new| new.before.z * 1e6).collect();
                 }
@@ -292,122 +315,148 @@ fn the_tables_in_the_book() {
     let judged: Vec<_> = std::thread::scope(|scope| {
         let judge_all = &judge_all;
         let threads: Vec<_> = devices
-            .iter()
-            .map(|device| scope.spawn(move || judge_all(device)))
+            .chunks(DEVICES.div_ceil(6))
+            .map(|devices| {
+                scope.spawn(move || {
+                    let judged = devices
+                        .iter()
+                        .map(|(seed, device)| judge_all(*seed, device));
+                    judged.collect::<Vec<_>>()
+                })
+            })
             .collect();
-        threads
-            .into_iter()
-            .map(|thread| thread.join().unwrap())
-            .collect()
+        let judged = threads.into_iter().map(|thread| thread.join().unwrap());
+        judged.flatten().collect()
     });
+    // The median, and what three of the thirty devices exceed.
     let summary = |row: usize| -> Vec<[f64; 2]> {
         let columns = 0..judged[0][row].len();
         columns
             .map(|column| {
                 let mut values: Vec<_> = judged.iter().map(|rows| rows[row][column]).collect();
                 values.sort_by(f64::total_cmp);
-                [values[2], values[4]]
+                [0.5 * (values[14] + values[15]), values[26]]
             })
             .collect()
     };
+    let better = |a: usize, b: usize, column: usize| {
+        let better = judged
+            .iter()
+            .filter(|rows| rows[a][column] < rows[b][column]);
+        better.count()
+    };
+    // Four thermometers, for each kind of new run: a fit to warm-ups of the device against the model, and a fit to different runs
+    // against warm-ups.
+    for event in 1..=events.len() {
+        assert!(better(8, 7, event) >= 29);
+    }
+    let counts: Vec<_> = (1..=events.len())
+        .map(|event| better(9, 8, event))
+        .collect();
+    assert!(
+        counts[0] < 15 && counts[1..].iter().all(|&count| count >= 22),
+        "{counts:?}"
+    );
     let expected: [&[[f64; 2]]; 10] = [
         &[
-            [168.0, 205.3],
-            [130.6, 139.1],
-            [163.4, 170.6],
-            [79.2, 107.8],
-            [203.7, 257.6],
-            [139.6, 142.4],
+            [183.5, 267.2],
+            [132.1, 243.2],
+            [109.1, 251.4],
+            [109.5, 242.4],
+            [145.8, 235.2],
+            [143.9, 301.5],
         ],
         &[
-            [40.5, 49.1],
-            [34.8, 53.2],
-            [25.3, 34.5],
-            [30.0, 49.8],
-            [28.8, 36.7],
-            [55.7, 66.1],
-            [41.3, 52.7],
+            [44.3, 81.8],
+            [40.4, 62.3],
+            [26.0, 71.9],
+            [27.7, 74.2],
+            [30.7, 63.0],
+            [78.7, 129.1],
+            [36.9, 100.4],
         ],
         &[
-            [22.8, 39.8],
-            [16.3, 29.2],
-            [27.9, 35.5],
-            [29.8, 38.3],
-            [24.1, 26.1],
-            [49.0, 84.5],
-            [61.3, 66.2],
+            [27.3, 38.3],
+            [22.1, 40.1],
+            [24.6, 53.2],
+            [21.6, 44.4],
+            [19.1, 51.5],
+            [69.9, 129.4],
+            [36.9, 68.4],
         ],
         &[
-            [23.9, 41.5],
-            [30.0, 45.6],
-            [20.6, 28.7],
-            [25.4, 42.3],
-            [18.7, 34.0],
-            [32.3, 53.4],
-            [29.1, 40.6],
+            [35.5, 51.1],
+            [24.2, 74.7],
+            [22.5, 41.7],
+            [24.1, 53.5],
+            [24.2, 49.8],
+            [70.5, 120.9],
+            [34.3, 64.5],
         ],
         &[
-            [19.2, 42.8],
-            [23.2, 44.8],
-            [16.5, 26.4],
-            [19.9, 30.4],
-            [16.3, 38.6],
-            [18.8, 58.5],
-            [45.5, 99.8],
+            [35.2, 48.4],
+            [34.5, 50.8],
+            [21.0, 45.5],
+            [16.2, 48.1],
+            [19.2, 59.7],
+            [29.4, 53.6],
+            [36.4, 72.1],
         ],
         &[
-            [7.1, 16.7],
-            [8.6, 20.6],
-            [3.7, 15.0],
-            [8.9, 18.7],
-            [14.5, 17.3],
-            [11.6, 16.5],
-            [29.9, 66.0],
+            [13.9, 24.0],
+            [15.0, 23.5],
+            [10.8, 21.2],
+            [4.5, 13.1],
+            [12.9, 20.9],
+            [13.0, 35.3],
+            [14.8, 43.0],
         ],
         &[
-            [8.0, 11.8],
-            [10.1, 25.6],
-            [4.8, 13.0],
-            [9.1, 17.0],
-            [15.9, 17.8],
-            [9.1, 10.9],
-            [33.4, 67.5],
+            [11.8, 19.4],
+            [16.1, 27.5],
+            [10.3, 17.1],
+            [8.0, 13.7],
+            [9.9, 16.2],
+            [21.2, 41.0],
+            [11.2, 20.1],
         ],
         &[
-            [15.8, 44.2],
-            [12.2, 48.5],
-            [10.3, 27.7],
-            [12.9, 31.6],
-            [14.7, 45.2],
-            [16.8, 59.6],
-            [9.9, 30.8],
+            [24.6, 45.1],
+            [29.0, 49.2],
+            [15.2, 45.9],
+            [15.4, 43.4],
+            [14.2, 51.8],
+            [20.5, 41.6],
+            [14.2, 65.2],
         ],
         &[
-            [2.0, 2.5],
-            [3.5, 4.2],
-            [1.8, 1.9],
-            [3.1, 3.5],
-            [11.6, 12.9],
-            [4.7, 5.5],
-            [4.4, 6.7],
+            [2.3, 2.8],
+            [2.6, 3.9],
+            [1.7, 3.6],
+            [1.4, 2.6],
+            [4.1, 7.9],
+            [2.3, 4.7],
+            [2.6, 5.3],
         ],
         &[
-            [1.5, 1.9],
-            [3.9, 4.6],
-            [2.0, 2.2],
-            [2.1, 3.1],
-            [12.4, 12.7],
-            [2.7, 2.8],
-            [4.5, 7.9],
+            [1.9, 2.2],
+            [2.8, 3.5],
+            [1.2, 1.6],
+            [1.1, 1.6],
+            [3.0, 4.5],
+            [1.5, 2.3],
+            [1.5, 2.3],
         ],
     ];
     for (row, expected) in expected.into_iter().enumerate() {
         let found = summary(row);
         assert_eq!(found.len(), expected.len());
         // Printed with one digit after the point.
-        let differences = found.as_flattened().iter().zip(expected.as_flattened());
-        let close = differences.into_iter().all(|(a, b)| (a - b).abs() < 0.051);
-        assert!(close, "{row}: {found:.2?}");
+        let mut differences = found.as_flattened().iter().zip(expected.as_flattened());
+        assert!(
+            differences.all(|(a, b)| (a - b).abs() < 0.051),
+            "{row}: {found:.2?}"
+        );
     }
 }
 
@@ -422,19 +471,30 @@ fn errors() {
     };
     assert!(draw(&|_| {}).is_ok());
     // A range without a width is fine.
-    assert!(draw(&|c| (c.room, c.power) = ([300.0; 2], [0.0; 2])).is_ok());
+    assert!(draw(&|c| (c.room, c.power) = ([300.0; 2], [1.0; 2])).is_ok());
     for (field, change) in [
         ("room", (|c| c.room = [300.0, 290.0]) as fn(&mut Conditions)),
         ("room", |c| c.room = [0.0, 290.0]),
         ("room", |c| c.room = [290.0, f64::INFINITY]),
-        ("power", |c| c.power = [-0.1, 1.0]),
+        ("power", |c| c.power = [0.0, 1.0]),
         ("power", |c| c.power = [f64::NAN, 1.0]),
         ("duration", |c| c.duration = 0.0),
         ("duration", |c| c.duration = f64::INFINITY),
-        ("states", |c| c.states = 0),
+        ("states", |c| c.states = 1),
     ] {
         let error = draw(&change).unwrap_err();
         assert_eq!(error, CompensationError::InvalidConditions { field });
+    }
+    let same_room = Conditions {
+        room: [300.0; 2],
+        ..valid.clone()
+    };
+    for event in [Event::RoomStep, Event::RoomRamp] {
+        let error = Run::draw(&device, &[event], &same_room, 1, 1).unwrap_err();
+        assert_eq!(
+            error,
+            CompensationError::InvalidConditions { field: "room" }
+        );
     }
     let unknown = Run::draw(&device, &[switched("fan")], &valid, 1, 1).unwrap_err();
     assert_eq!(unknown.to_string(), "there is no heat source `fan`");
@@ -452,7 +512,29 @@ fn errors() {
     };
     let points = corners();
     assert_eq!(judge(&[], &points, 0.1), Err(CompensationError::NoStates));
-    assert_eq!(judge(&states, &[], 0.1), Err(CompensationError::NoStates));
+    assert_eq!(judge(&states, &[], 0.1), Err(CompensationError::NoPoints));
+    // A large drift per kelvin of a noise that is small or zero.
+    let steep = ObservedState {
+        readings: vec![1e-5],
+        drifts: vec![states[0].drifts[0], {
+            let mut drift = CameraDrift::default();
+            drift.motion[1] = 2e-6;
+            drift
+        }],
+    };
+    let steep_fit = DriftEstimator::fit(std::slice::from_ref(&steep), 0.0).unwrap();
+    for noise in [0.0, 1e-6] {
+        assert!(
+            Judgement::new(
+                &pair,
+                &steep_fit,
+                std::slice::from_ref(&steep),
+                &points,
+                noise
+            )
+            .is_ok()
+        );
+    }
     assert!(matches!(
         judge(&states, &points, -0.1),
         Err(CompensationError::InvalidNoise { .. })
