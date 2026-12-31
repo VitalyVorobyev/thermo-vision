@@ -25,6 +25,22 @@ the model, but a match does not confirm it.
 | Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
 | Sum of loads | superposition |
 
+What the library computes so far, temperatures and motions, runs as tests against these cases:
+
+| Case | Largest deviation |
+|---|---|
+| Conduction in series and parallel | 1.4 · 10⁻⁶ relative, from the six digits of the reference |
+| Cooling fin in 1 to 32 elements | falls from 6.6 % to 0.007 %, by a factor of about four each time the elements are halved |
+| Body that only radiates | below 10⁻¹⁴ relative, for its temperature and for its response |
+| Warm-up of one and of two bodies | 0.2 mK of 25 K |
+| Cooling by radiation alone | 0.5 mK of 204 K |
+| Energy balance of the example device | 2 · 10⁻¹³ W of 30 W |
+| Sum of loads in a linear network | 1.3 · 10⁻¹² K of 418 K |
+| Free expansion, linear gradient | below 10⁻¹⁸ of motions from 10⁻⁵ to 10⁻³ (rad or m) |
+| Bimetal strip after Timoshenko | below 10⁻¹⁴ relative |
+
+A native build and one for browsers give the same bits for all results of the example. The cases with cameras come with the camera model.
+
 ## Published measurements (P)
 
 In order of usefulness:

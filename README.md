@@ -10,8 +10,10 @@ thermo-vision follows heat through a camera device to the measurement error: tem
 camera model, and the error of a triangulated point. This is known as structural-thermal-optical performance (STOP)
 analysis. Most published work on it is about telescopes; thermo-vision is about industrial cameras and stereo rigs.
 
-> **Early stage.** The library has no released functions yet. [The book](https://vitalyvorobyev.github.io/thermo-vision/)
-> explains the physics, compares the published methods and says which of them the library is built on.
+> **Early stage, no release yet.** The library reads the [description of a device](examples/stereo-rig.json) and computes its
+> temperatures, steady and over time, and the motions of its cameras, for each heat source and the ambient. The camera
+> model and the measurement error are not there yet. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains
+> the physics, compares the published methods and says which of them the library is built on.
 
 ## What it is for
 
