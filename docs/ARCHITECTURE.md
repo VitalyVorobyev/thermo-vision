@@ -19,8 +19,8 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers) | yes |
-| `cli` | the program `thermo-vision`; prints, calculates nothing | no |
+| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers) | yes |
+| `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
@@ -59,7 +59,7 @@ order; validation uses the same table. A sample is a new `Device` with its own r
 the two methods differ. Failed samples are counted. `BudgetUncertainty` does this at the worst point of the nominal budget.
 
 A **compensation** estimates the `CameraDrift` of each camera, not the error of points: `DriftEstimator` holds a drift per kelvin of each thermometer. It is fitted to `ObservedState`s, which come from the nominal
-model or from another device that plays the real one. The noise of the thermometers is its regularisation. `StereoPair::remaining_bias` gives what is left. A fit is judged by a `Judgement` over `Run`s with another seed, on a `random_device`; loads in a `Run` are absolute, so the same day happens to every device.
+model or from another device that plays the real one. The noise of the thermometers is its regularisation. `StereoPair::remaining_bias` gives what is left. A fit is judged by a `Judgement` over `Run`s with another seed, on a `random_device`; loads in a `Run` are absolute, so the same day happens to every device. `Placement` chooses among candidate thermometers, whose readings are all in the states.
 
 **Public types.** Results and errors are `#[non_exhaustive]`, so they can grow. Inputs are not: users write them out, and a new variant must break every `match`, because
 a wildcard would ignore it silently. `ThermalResponse` counts as an input, since each tier fills it.

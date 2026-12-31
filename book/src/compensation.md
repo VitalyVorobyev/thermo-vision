@@ -125,6 +125,39 @@ The second question is how many thermometers it takes. Here the fit has six diff
 - The drifts and readings in the fit count as exact, although a real calibration has errors of its own.
 - What does not repeat [comes on top](#the-floor).
 
+## Where should the thermometers sit?
+
+| Approach | For | Against |
+|---|---|---|
+| At the hottest places | no model needed | heat alone moves nothing; hot places can show the same |
+| Try all sets | finds the best one | 127 sets for 7 places, a million for 20 |
+| **One after the other, by the remaining error** | few trials; gives an order | can miss a pair that is only good together |
+
+The library starts with the place that is best alone, and adds the one that helps most, again and again. What counts is the *error of the measurement* that remains, not the size of the temperature changes. [Van der Sanden & Philips (2013)](references.md#vandersanden-2013) also look at the displacement, but choose
+the sensors by the amplification of noise. Here the noise of the thermometers is a part of the remaining error, and decides when another one is no longer worth it.
+
+**The example rig** (*computed here*). In the design phase no device exists yet, only the nominal model. So the places are chosen with the model. Then 40 other devices are drawn from the ranges, and the estimator is fitted to 12 runs of each. The runs are of all kinds, as above. The table
+has the remaining error in µm, here for x, y and z together, which is mostly depth. It is the median of the devices, and in brackets what one device in ten exceeds. For comparison, all 127 sets of the seven nodes were tried on each device:
+
+| Number | Added | Chosen with the nominal model | Best set for the device | Middle of all sets | Worst set |
+|---|---|---|---|---|---|
+| 1 | bar, right, front | **16.9** (25.7) | 16.9 | 29.2 | 49.6 |
+| 2 | left camera | **9.7** (19.1) | 8.7 | 16.3 | 32.4 |
+| 3 | right camera | **3.1** (4.9) | 3.0 | 12.4 | 26.1 |
+| 4 | board | **1.2** (1.5) | 1.2 | 6.4 | 18.0 |
+| 5 | bar, right, back | **1.1** (1.4) | 1.0 | 3.4 | 15.3 |
+| 6 | bar, left, front | **1.0** (1.2) | 1.0 | 1.1 | 8.1 |
+| 7 | bar, left, back | **0.9** (1.2) | 0.9 | 0.9 | 0.9 |
+
+- **The places from the model are good for the drawn devices, too**, although its own coefficients are not. In the median, the best set of the device is better by less than 1 %. But with two or three thermometers, the error of one device in ten is about 1.5 times that of its best set, or more. From four on, nine devices in ten are within 1.1 times.
+- **Both cameras need one.** The first three places have both, and leave 3.1 µm. Each set of *five* without one of the cameras leaves at least 5.2 µm in the median.
+- **The fourth belongs to the left of the bar**, where none of the first three sits. The board, which is screwed on there, is best with 1.2 µm. The bar itself is nearly as good with 1.4 µm.
+- After four there is little to gain. The noise of the thermometers then causes at least as much error as everything else.
+
+**The order depends a little on the drawn runs.** With 40 different sets of runs, the first four places were always the right of the bar, both cameras and the board. But in 5 of the 40, the right camera came before the left.
+
+A greedy choice on each device itself was as good as the best set (within 0.1 %) in 156 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
+
 ## Warm-up is the hard case
 
 A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different

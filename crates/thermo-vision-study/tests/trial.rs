@@ -55,11 +55,8 @@ fn switched(source: &str) -> Event {
 
 /// The states with only some of the thermometers, given by their positions in [`NODES`].
 fn with(states: &[ObservedState], thermometers: &[usize]) -> Vec<ObservedState> {
-    let only = |state: &ObservedState| ObservedState {
-        readings: thermometers.iter().map(|&i| state.readings[i]).collect(),
-        drifts: state.drifts.clone(),
-    };
-    states.iter().map(only).collect()
+    let only = states.iter().map(|state| state.only(thermometers));
+    only.collect::<Result<_, _>>().expect("all are known")
 }
 
 #[test]
