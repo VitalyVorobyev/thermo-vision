@@ -4,6 +4,7 @@
 //! quantities in pixels.
 
 use std::error::Error;
+use std::fmt::Display;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -11,7 +12,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use thermo_vision_device::Device;
-use thermo_vision_study::{Budget, Scenario, StudyError, WarmUp};
+use thermo_vision_study::{Budget, BudgetUncertainty, Sampling, Scenario, WarmUp};
 
 mod response;
 mod table;
@@ -49,7 +50,13 @@ enum Command {
         json: bool,
     },
     /// The error of a stereo measurement in a scenario, split into its causes
-    Budget(Question),
+    Budget {
+        #[command(flatten)]
+        question: Question,
+        /// Number of random devices for the interval that follows from the ranges of the inputs; 0 leaves it out
+        #[arg(long, default_value_t = Sampling::default().samples)]
+        samples: u32,
+    },
     /// The error over time, for a scenario with a history
     WarmUp(Question),
 }
@@ -121,13 +128,23 @@ fn run(command: &Command) -> Result<String> {
                 Ok(text::response(&response))
             }
         }
-        Command::Budget(question) => {
+        Command::Budget { question, samples } => {
             let (device, scenario) = question.read()?;
             let budget = question.named(Budget::new(&device, &scenario))?;
+            let uncertainty = question.uncertainty(&device, &scenario, *samples)?;
             if question.json {
-                to_json(&budget)
+                to_json(&BudgetReport {
+                    budget: &budget,
+                    uncertainty: uncertainty.as_ref(),
+                })
             } else {
-                Ok(text::budget(&scenario.name, &budget, question.axis))
+                let uncertainty = uncertainty.as_ref();
+                Ok(text::budget(
+                    &scenario.name,
+                    &budget,
+                    uncertainty,
+                    question.axis,
+                ))
             }
         }
         Command::WarmUp(question) => {
@@ -142,6 +159,14 @@ fn run(command: &Command) -> Result<String> {
     }
 }
 
+/// What `budget --json` prints.
+#[derive(Serialize)]
+struct BudgetReport<'a> {
+    budget: &'a Budget,
+    /// `null` if it was not asked for.
+    uncertainty: Option<&'a BudgetUncertainty>,
+}
+
 impl Question {
     fn read(&self) -> Result<(Device, Scenario)> {
         let device = read_device(&self.device)?;
@@ -149,8 +174,28 @@ impl Question {
         Ok((device, scenario))
     }
 
+    fn uncertainty(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        samples: u32,
+    ) -> Result<Option<BudgetUncertainty>> {
+        if samples == 0 {
+            return Ok(None);
+        }
+        let sampling = Sampling {
+            samples,
+            ..Sampling::default()
+        };
+        let uncertainty = BudgetUncertainty::new(device, scenario, sampling);
+        let uncertainty = uncertainty.map_err(|error| {
+            format!("no uncertainty: {error}; `--samples 0` gives the budget without it")
+        });
+        self.named(uncertainty).map(Some)
+    }
+
     /// The reason can be in either file.
-    fn named<T>(&self, result: std::result::Result<T, StudyError>) -> Result<T> {
+    fn named<T>(&self, result: std::result::Result<T, impl Display>) -> Result<T> {
         let [device, scenario] = [&self.device, &self.scenario].map(|path| path.display());
         result.map_err(|error| format!("{scenario} for {device}: {error}").into())
     }

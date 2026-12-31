@@ -1,13 +1,18 @@
 use std::fmt::Display;
 
 use thermo_vision_device::AMBIENT;
-use thermo_vision_study::{BiasField, Budget, NonRepeatable, WarmUp};
+use thermo_vision_study::{
+    BiasField, Budget, BudgetUncertainty, NonRepeatable, UncertainBias, WarmUp,
+};
 
 use crate::Axis;
 use crate::response::Response;
 use crate::table::{micrometres, signed, table, time};
 
-/// Below every table.
+/// Inputs with a smaller share of the variance are not worth a line.
+const SMALLEST_SHARE: f64 = 0.01;
+
+/// Below every table without an interval.
 const NOMINAL: &str = "\nFor the nominal values of the device. Their ranges, and so the uncertainty of these numbers, are not included.\n";
 
 pub(crate) fn response(response: &Response) -> String {
@@ -73,7 +78,12 @@ pub(crate) fn response(response: &Response) -> String {
     text
 }
 
-pub(crate) fn budget(name: &str, budget: &Budget, axis: Axis) -> String {
+pub(crate) fn budget(
+    name: &str,
+    budget: &Budget,
+    uncertainty: Option<&BudgetUncertainty>,
+    axis: Axis,
+) -> String {
     let point = budget.full.worst_point;
     let at = |field: &BiasField| micrometres(field.bias[point].position[axis as usize]);
     let mut rows = Vec::new();
@@ -102,6 +112,16 @@ pub(crate) fn budget(name: &str, budget: &Budget, axis: Axis) -> String {
         );
         rows.push(row);
     }
+    let interval = |bias: &UncertainBias| {
+        let [low, high] = bias.position[axis as usize].interval.map(micrometres);
+        format!("{low} to {high}")
+    };
+    if let Some(uncertainty) = uncertainty {
+        // Its loads have the order of the budget.
+        for (row, load) in rows.iter_mut().zip(&uncertainty.loads) {
+            row.push(interval(&load.bias));
+        }
+    }
     for (name, field) in [
         ("full model", &budget.full),
         ("linear − full", &budget.linearisation_error),
@@ -110,6 +130,10 @@ pub(crate) fn budget(name: &str, budget: &Budget, axis: Axis) -> String {
         name.clone_into(&mut row[0]);
         row.push(at(field));
         rows.push(row);
+    }
+    if let Some(uncertainty) = uncertainty {
+        let full = rows.len() - 2;
+        rows[full].push(interval(&uncertainty.full));
     }
     let header = [
         "load",
@@ -120,9 +144,12 @@ pub(crate) fn budget(name: &str, budget: &Budget, axis: Axis) -> String {
         "principal point",
         "tilt",
         "sum",
+        "95 % interval",
     ];
+    let header = &header[..header.len() - usize::from(uncertainty.is_none())];
     let mut text = format!("{name}\n\n{}\n", heading(axis, &budget.points[point]));
-    text += &table(&header, &rows);
+    text += &table(header, &rows);
+    text += &uncertainty.map_or(NOMINAL.to_owned(), |found| causes(found, axis));
     text += &volume(&budget.full, budget.points.len(), budget.unseen_points);
     text += &non_repeatable(budget.non_repeatable.as_ref());
     text += &assumptions(
@@ -177,6 +204,37 @@ pub(crate) fn warm_up(name: &str, warm_up: &WarmUp, axis: Axis) -> String {
     text
 }
 
+/// Which inputs cause the width of the interval, and how the interval was made.
+fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
+    let number = &uncertainty.full.position[axis as usize];
+    let mut text = String::from(
+        "\nInputs whose ranges cause the interval of the full model, by their share of the variance\n\n",
+    );
+    let inputs = number.inputs.iter();
+    let rows: Vec<_> = inputs
+        .filter(|input| input.share >= SMALLEST_SHARE)
+        .map(|input| {
+            vec![
+                input.place.clone(),
+                format!("{:.0} %", input.share * 100.0),
+                micrometres(input.effect),
+            ]
+        })
+        .collect();
+    text += &table(&["input", "share", "µm per standard deviation"], &rows);
+    if number.methods_differ {
+        text += "\nThe model is not linear within these ranges. The interval allows for that, the shares do not.\n";
+    }
+    let samples = uncertainty.sampling.samples;
+    text += &format!("\nThe interval comes from {samples} random devices within the ranges.");
+    if let Some(reason) = &uncertainty.first_failure {
+        let failed = uncertainty.failed;
+        text += &format!(" {failed} of them have no result, the first because:\n  {reason}");
+    }
+    text += "\nEffects that the model does not have are not in it.\n";
+    text
+}
+
 fn heading(axis: Axis, point: &nalgebra::Point3<f64>) -> String {
     let axis = ["x", "y", "z"][axis as usize];
     format!(
@@ -198,7 +256,7 @@ fn volume(field: &BiasField, points: usize, unseen: usize) -> String {
     worst.extend(axes(&field.worst));
     rms.extend(field.rms.iter().map(|value| format!("{:.1}", value * 1e6)));
     format!(
-        "\nFull model over the volume of {}\n\n{}\n  Largest epipolar error: {} px\n{NOMINAL}",
+        "\nFull model over the volume of {}\n\n{}\n  Largest epipolar error: {} px\n",
         counted(points, unseen),
         table(&["µm", "x", "y", "z"], &[worst, rms]),
         signed(field.largest_epipolar_error, 3),

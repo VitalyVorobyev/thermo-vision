@@ -7,7 +7,9 @@ use serde_json::Value;
 use thermo_vision_device::{Device, Frame, Gradient, Joint, LinkBody, Manifest};
 use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
-use thermo_vision_study::{BiasField, Budget, Scenario, WarmUp};
+use thermo_vision_study::{
+    BiasField, Budget, BudgetUncertainty, Sampling, Scenario, UncertainBias, WarmUp,
+};
 
 const README: &str = include_str!("../../../README.md");
 const DEVICE: &str = "examples/stereo-rig.json";
@@ -83,7 +85,9 @@ fn json_has_the_numbers_of_the_library() {
     let json = |arguments: &[&str]| -> Value {
         serde_json::from_str(&printed(arguments)).expect("the program prints JSON")
     };
-    let budget = json(&["budget", DEVICE, WARM_ROOM, "--json"]);
+    let report = json(&["budget", DEVICE, WARM_ROOM, "--samples", "0", "--json"]);
+    assert!(report["uncertainty"].is_null());
+    let budget = &report["budget"];
     let worst = budget["full"]["worst"][2].as_f64().unwrap();
     assert!((worst * 1e6 + 298.5).abs() < 0.06, "{worst}");
     assert!(budget["non_repeatable"].is_null());
@@ -107,8 +111,8 @@ fn json_has_the_numbers_of_the_library() {
 
 #[test]
 fn the_axis_and_the_datum() {
-    let depth = printed(&["budget", DEVICE, WARM_ROOM]);
-    let width = printed(&["budget", DEVICE, WARM_ROOM, "--axis", "x"]);
+    let depth = printed(&["budget", DEVICE, WARM_ROOM, "--samples", "0"]);
+    let width = printed(&["budget", DEVICE, WARM_ROOM, "--axis", "x", "--samples", "0"]);
     assert!(depth.contains("Error along z") && width.contains("Error along x"));
     let sum = |text: &str| {
         let line = text.lines().find(|line| line.starts_with("  full model"));
@@ -349,7 +353,15 @@ fn the_budget_is_that_of_the_library() {
     let point = budget.full.worst_point;
     assert_ne!(point, budget.linear_total.total.worst_point);
     for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
-        let text = printed(&["budget", &device, &scenario, "--axis", name]);
+        let text = printed(&[
+            "budget",
+            &device,
+            &scenario,
+            "--axis",
+            name,
+            "--samples",
+            "0",
+        ]);
         let at = |field: &BiasField| field.bias[point].position[axis] * 1e6;
         let place = budget.points[point];
         let place = format!("({:.3}, {:.3}, {:.3}) m", place.x, place.y, place.z);
@@ -397,6 +409,65 @@ fn the_budget_is_that_of_the_library() {
         assert_warnings(&text, &budget.thermal_warnings, &budget.optical_warnings);
         assert!(text.contains(KNOWN_PART), "{text}");
     }
+}
+
+#[test]
+fn the_interval_is_that_of_the_library() {
+    let [device, scenario] = mixed_files("interval");
+    let sampling = Sampling {
+        samples: 200,
+        ..Sampling::default()
+    };
+    let expected = BudgetUncertainty::new(&mixed_device(), &mixed_scenario(), sampling).unwrap();
+    let arguments = ["budget", &device, &scenario, "--samples", "200"];
+    for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
+        let text = printed(&[&arguments[..], &["--axis", name]].concat());
+        // A row ends with `low to high`.
+        let assert_interval = |row: &[String], bias: &UncertainBias| {
+            let [.., low, to, high] = row else {
+                panic!("too short: {row:?}")
+            };
+            assert_eq!(to, "to");
+            let interval = bias.position[axis].interval.map(|value| value * 1e6);
+            assert_cells(&[low.clone(), high.clone()], &interval);
+        };
+        let rows = cells(&text, "load ");
+        for (row, load) in rows.iter().zip(&expected.loads) {
+            assert_eq!(row[0], load.load);
+            assert_interval(row, &load.bias);
+        }
+        let full = &rows[expected.loads.len() + 1];
+        assert_eq!(full[0], "full");
+        assert_interval(full, &expected.full);
+
+        let number = &expected.full.position[axis];
+        let mut inputs = number.inputs.iter();
+        for row in cells(&text, "input ") {
+            let input = inputs.next().unwrap();
+            assert_eq!(row[0], input.place);
+            assert_cells(&row[1..2], &[input.share * 100.0]);
+            assert_cells(&row, &[input.effect * 1e6]);
+        }
+        assert!(inputs.all(|input| input.share < 0.01));
+        let differ = text.contains("The model is not linear within these ranges");
+        assert_eq!(differ, number.methods_differ);
+        assert!(text.contains("200 random devices"));
+        let failed = format!("{} of them have no result", expected.failed);
+        assert_eq!(text.contains(&failed), expected.failed > 0, "{text}");
+        // There is an interval now.
+        assert!(!text.contains("nominal values"));
+    }
+    let json = printed(&[&arguments[..], &["--json"]].concat());
+    let json: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        json["uncertainty"],
+        serde_json::to_value(&expected).unwrap()
+    );
+    let error = refused(&["budget", DEVICE, WARM_ROOM, "--samples", "20"]);
+    assert!(
+        error.contains("at least 146; `--samples 0` gives"),
+        "{error}"
+    );
 }
 
 const KNOWN_PART: &str = "5.0, 4.0, 20.0 µm standard deviation along x, y, z (ten cycles)";

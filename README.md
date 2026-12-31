@@ -35,16 +35,27 @@ Stereo rig in a room that is 10 K warmer than during the calibration
 
 Error along z in µm, measured minus true, at the point with the largest error, (0.200, -0.100, 1.000) m
 
-  load             change  rotation  translation  focal length  principal point  tilt     sum
-  ambient        +10.00 K       0.0       -213.4         -85.3              0.0   0.0  -298.6
-  board            0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
-  camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
-  camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
+  load             change  rotation  translation  focal length  principal point  tilt     sum     95 % interval
+  ambient        +10.00 K       0.0       -213.4         -85.3              0.0   0.0  -298.6  -388.0 to -216.1
+  board            0.00 W       0.0          0.0           0.0              0.0   0.0     0.0        0.0 to 0.0
+  camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0     0.0        0.0 to 0.0
+  camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0     0.0        0.0 to 0.0
   linear total                  0.0       -213.4         -85.3              0.0   0.0  -298.6
-  full model                                                                           -298.5
+  full model                                                                           -298.5  -387.8 to -216.0
   linear − full                                                                          -0.1
+
+Inputs whose ranges cause the interval of the full model, by their share of the variance
+
+  input                                     share  µm per standard deviation
+  cameras[left].lens.focal_length_slope      70 %                      -37.4
+  thermal.ambient.reference_temperature      12 %                      +15.2
+  cameras[left].lens.principal_point_slope   11 %                      -14.7
+  materials[aluminium_6061_t6].expansion      4 %                       -8.9
+  cameras[right].lens.focal_length_slope      3 %                       -7.7
 ...
 ```
+
+The error is about 0.3 mm in depth, and 0.2 to 0.4 mm within the ranges of the inputs. Most of this width comes from one of them: how the focal length of the left lens changes with temperature. It is the first thing to measure.
 
 And how long does it take after it is switched on?
 

@@ -6,18 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 3: error budget and CLI
 
-### TV-016 Uncertainty
-
-Shares per input quantity by linear propagation, the interval by Monte Carlo, both from the ranges in the manifest. Crate `study`.
-
-- `Quantity` gets its quantile function (two-sided median and range as in D-008, cut off at physical limits); the device crate lists all quantities of a manifest with
-  their place, in a fixed order. One quantity written once is one uncertain input.
-- A sample is a new `Device`: the calibrated state changes with it, and the scenario's loads stay absolute. A sample that is not a valid device or has no result is counted and reported.
-- The propagation works for any numbers computed from a device; the budget uses it for the bias at the worst point, per axis. 125 points take about 1 s in a debug build, so few points.
-- A generator with a seed, written out here (its stream must not change with a dependency), and the same bits in wasm.
-- **Done when** the example of the book's chapter "Uncertainty" (joint within a factor of 3 and of 10) and a linear Gaussian case come from the code, and a clear difference between
-  the two methods is reported.
-
 ### TV-020 Release 0.1
 
 Pass over the public API (which types need `#[non_exhaustive]`), README, book, changelog, tag and program downloads. `etendue-optics` is a git dependency, so nothing goes to crates.io; a new package name needs the
