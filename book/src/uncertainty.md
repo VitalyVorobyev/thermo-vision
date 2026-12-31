@@ -14,7 +14,7 @@ They must not be merged into one number. A total of 100 µm that is all repeatab
 at all. In the study of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024), the horizontal drift of the unmodified camera was 2.72 pixels at most, and the spread at one and the same
 temperature was 1.95 pixels.
 
-The library computes the first kind [for a scenario](scenario.md) and passes on the third. The second is not in it yet.
+The library computes the first kind and its uncertainty [for a scenario](scenario.md), and passes on the third.
 
 The third kind is an input that the user provides, ideally from a test: return to the same temperature several times and measure the spread. If it is missing, the
 report says so and does not assume zero.
@@ -50,7 +50,69 @@ then of a factor of 10:
 With a badly known joint, the linear method misses the hot end, the one that matters. A joint can get arbitrarily bad, but not better than perfect.
 
 **Our choice.** Linear shares for the ranking, since they are instant and easy to read. Monte Carlo for the interval, with a fixed seed so that results can be repeated. The
-two are compared, and a clear difference is reported.
+two are compared, and a clear difference is reported. In the example above it is, for both ranges of the joint.
+
+The shares of the variance, by linear propagation, tell what to measure. A joint within a factor of 3 is not the first thing to look at. Within a factor of 10, it is:
+
+| Input | Joint within a factor of 3 | Joint within a factor of 10 |
+|---|---|---|
+| Air path | 45 % | 29 % |
+| Power | 33 % | 22 % |
+| Joint | 16 % | 46 % |
+| Bracket | 6 % | 4 % |
+
+## What the library does
+
+Every value in the [manifest](manifest.md#a-value-is-more-than-a-number) whose range has a width is an uncertain input. One that is written once is one input: all parts of the same alloy have the same error. The
+library then finds, for any numbers that follow from a device:
+
+| Result | How it is computed |
+|---|---|
+| **share** of each input | linear: the input is moved a little up and down from its median, and everything is computed again. The share is the square of the effect, relative to the sum of all squares |
+| **linear interval** | nominal number ± 1.96 times the root of the sum of squares |
+| **interval** | Monte Carlo: all inputs are drawn from their distributions. 2.5 % of the samples lie below the interval, 2.5 % above |
+| **statistical error** of its two ends | from the ranks of the samples, valid for any distribution. It shrinks with the root of the number of samples |
+| **difference** of the two intervals | what the statistical error does not explain, relative to the width. More than 5 % is reported as clear |
+| **failed samples** | counted, with the reason of the first one |
+
+**A sample is another device.** It was calibrated in its own reference state, and its drift counts from there. The loads of the scenario stay as they are. If the room is at 306.15 K now and was at 296.15 ± 1 K during the calibration, the
+change is 9 to 11 K.
+
+**Two sides.** The two sides of a range may differ. The linear method then takes the mean of both. For a single normal input its interval has the right width in the wrong place. Monte Carlo has no such problem. For a uniform
+input, the linear method uses the standard deviation of a rectangle.
+
+**When is a difference clear?** Supplement 1 of the GUM compares the ends of the two intervals too ([JCGM 101](references.md#jcgm-101), section 8). It allows a difference of half a unit in the last digit of the standard deviation that matters. With one digit, this is
+between a twentieth and a half of the standard deviation, depending on the digit. Our 5 % of the width are a fifth of it, whatever the digit.
+
+**Failed samples.** The distributions can combine values that contradict each other. Such samples are left out, which changes the distribution. If they are more than 2.5 % of all, they could be everything that lies beyond one end of the interval, and
+the result is an error.
+
+**Number of samples.** The default is 1000. The ends then have a standard error of about 4 % of the half-width of the interval. This is enough for ranges that are judgement. Fewer than 146 are refused: not even the smallest of them would then be a safe bound for the lower end.
+
+## The example rig
+
+We ask about the depth error of the [example](scenario.md#the-example) at its worst point, with 1000 samples (*computed here*):
+
+| Depth error | Room 10 K warmer | All sources off |
+|---|---|---|
+| Nominal | −299 µm | +481 µm |
+| Linear interval | −386 to −211 µm | +314 to +648 µm |
+| **Monte Carlo interval** | **−388 to −216 µm** | **+317 to +654 µm** |
+
+Within the model, the sign of the error is certain, and its size is known to about a third. The difference of the two methods is not clear in either case. The causes of the width:
+
+| Share | Room 10 K warmer | All sources off |
+|---|---|---|
+| 1 | change of the focal length per kelvin, left lens: 70 % | the same: 70 % |
+| 2 | room temperature during the calibration: 12 % | shift of the rear principal point per kelvin, left lens: 11 % |
+| 3 | shift of the rear principal point per kelvin, left lens: 11 % | power of the board: 5 % |
+| 4 | expansion of the aluminium: 4 % | expansion of the aluminium: 3 % |
+
+**What to measure first:** how the image scale of the left camera changes with the temperature of its lens. No published value for such a lens was found, so the manifest has a wide guess. The joints under the cameras are known only to a factor of 3, but at this point they matter little.
+
+Why the left lens and not the right one? The worst point is at the side, in front of the right camera. A change of scale there moves the point in the image of the left camera, but hardly in that of the right one.
+
+In both cases 7 of the 1000 samples failed, for one reason: the drawing has no uncertainty, but the focal length has. In the tail of its distribution, the optics put the sensor more than 5 % away from where the drawing has it, and the library refuses such a camera.
 
 ## Reading a budget
 
@@ -60,4 +122,8 @@ value that contributes much but is well known needs no measurement, and an unkno
 ## Limits
 
 - The intervals describe the uncertainty of the **inputs**. An effect that the model does not contain is not in them.
+- All inputs count as **independent**. Two lenses of the same type probably have the same error, but the library draws them one by one. If the errors of both cancel in the result, the interval is too wide; if they add up, it is too narrow.
+- **Geometry is exact**: lengths, areas, poses and the pixel pitch have no range. A tolerance of a dimension is not in the interval.
+- The numbers belong to **one point**, the worst one of the nominal device. For another device of the same design, another point may be the worst.
+- The shares are linear, and joint effects of two inputs are not in them. If the two intervals differ clearly, they are a guide and no more.
 - Ranges are often judgement. The result is then a judgement too, only a consistent one.

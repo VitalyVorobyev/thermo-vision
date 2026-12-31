@@ -148,8 +148,8 @@ For the example, all three heat sources are switched on at time 0. The device wa
 
 ## Limits
 
-- **Uncertainty is not in it yet.** The budget uses the nominal values of the manifest, not their ranges. Many of these are wide, so the numbers show size and order, not micrometres. The [next chapter](uncertainty.md) explains
-  what is planned.
+- **A budget has the nominal values** of the manifest. Many of these have wide ranges, so the numbers show size and order, not micrometres. How uncertain they are is a separate result: the [next chapter](uncertainty.md#the-example-rig) has it for
+  this example.
 - **Only the chosen times** are in the result. A peak between two of them is missed, and an error can be larger on the way than at both ends. After switching on the example, the largest error in the volume first grows from 486 to 496 µm, twenty seconds later, and only then falls.
 - **Contributions of single loads** exist only for the settled state, not over time.
 - **What does not repeat** is only passed on. If it is unknown, it is not zero: in one study the spread was as large as [most of the drift](uncertainty.md#three-kinds-of-contribution).

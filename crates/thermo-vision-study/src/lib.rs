@@ -8,20 +8,29 @@
 //!
 //! A [`Scenario`] is a question about a device, written as JSON: which loads have changed since the calibration, which
 //! cameras measure, and where. A [`Budget`] is the answer: the bias over a volume, per load and altogether.
-//! A [`WarmUp`] is the bias over time until the device has settled.
+//! A [`WarmUp`] is the bias over time until the device has settled. A [`BudgetUncertainty`] tells how sure a budget is, given
+//! the ranges of the quantities in the manifest, and which of them cause the uncertainty. [`propagate`] does the same for any
+//! other numbers that follow from a device.
 
 #![warn(clippy::disallowed_methods)]
 
 mod budget;
+mod propagation;
 mod question;
+mod random;
 mod scenario;
 mod stereo;
+mod uncertainty;
 mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
+pub use propagation::{
+    Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
+};
 pub use scenario::{
     CameraPair, History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario,
     ScenarioFrame, SourcePower, Volume,
 };
 pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
+pub use uncertainty::{BudgetUncertainty, LoadUncertainty, UncertainBias};
 pub use warm_up::{WarmUp, WarmUpStep};

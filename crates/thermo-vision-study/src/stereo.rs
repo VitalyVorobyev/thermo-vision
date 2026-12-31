@@ -346,12 +346,19 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 size = size.max(value.abs());
             }
         }
-        // Without a drift, this still refuses points that cannot be measured.
-        let factor = if size > 0.0 { STEP / size } else { 0.0 };
         let measure = |factor: f64| {
             let motions = motions.map(|motion| motion * factor);
             self.measure(&motions, &drifts.map(|drift| drift * factor), points)
         };
+        if size == 0.0 {
+            // Without a drift, this still refuses points that cannot be measured.
+            let none = StereoBias {
+                position: Vector3::zeros(),
+                epipolar_error: 0.0,
+            };
+            return Ok(vec![none; measure(0.0)?.len()]);
+        }
+        let factor = STEP / size;
         let ways = measure(factor)?.into_iter().zip(measure(-factor)?);
         Ok(ways
             .map(|(forth, back)| (forth - back) * (size / (2.0 * STEP)))

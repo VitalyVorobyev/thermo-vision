@@ -24,14 +24,18 @@
 mod device;
 mod document;
 mod error;
+mod listing;
 mod manifest;
 mod materials;
+mod normal;
 mod quantity;
+mod rule;
 mod validate;
 
 pub use device::Device;
 pub use document::read_document;
 pub use error::{DocumentError, Problem, Violation};
+pub use listing::PlacedQuantity;
 pub use manifest::{
     AMBIENT, AMBIENT_RANGE, Ambient, Camera, Coupling, Film, Frame, Gradient, HeatSource, Joint,
     Layer, Lens, Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose, Sensor,
