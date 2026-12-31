@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thermo_vision_device::{
     AMBIENT_RANGE, Device, DocumentError, Problem, Source, SourceKind, Violation, read_document,
 };
-use thermo_vision_graph::Loads;
+use thermo_vision_graph::{LoadPoint, Loads};
 
 /// The newest version of a [`Scenario`] that this crate reads, and the one to write.
 pub const SCENARIO_VERSION: u32 = 1;
@@ -15,6 +15,12 @@ const MOST_POINTS: u64 = 10_000;
 
 /// Limit of the magnitude of a power or coordinate, as in the manifest.
 const LARGEST: f64 = 1e30;
+
+/// The most load points, and the most times to look at.
+const MOST_TIMES: usize = 1_000;
+
+/// The most points of a warm-up over all times. They take 64 bytes each.
+const MOST_RESULTS: u64 = 500_000;
 
 /// A question about a device: how wrong is a stereo measurement in a volume, when the loads differ from those during the
 /// calibration? All numbers are in SI units, temperatures in kelvin.
@@ -52,6 +58,9 @@ pub struct Scenario {
     pub volume: Volume,
     /// The new loads. The device has settled under them.
     pub loads: NewLoads,
+    /// What came before the new loads, and when to look. Only a warm-up needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<History>,
     /// How much a measured position varies when the device returns to the same state. Without it, results say that it is
     /// not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,6 +143,34 @@ pub struct SourcePower {
     pub power: f64,
 }
 
+/// How the device came to the new loads.
+///
+/// It has settled under the first loads of `before`. From one entry to the next, the loads change linearly; two entries at the
+/// same time are a sudden change. At the time of the last entry, the `loads` of the scenario replace its loads at once and stay.
+/// So a single entry is a device that is switched over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    /// The loads until then, in the order of time. From 1 to 1000 entries.
+    pub before: Vec<LoadsAtTime>,
+    /// The times in seconds for which the error is wanted, in order and not before the first loads. From 1 to 1000,
+    /// and at most 500000 multiplied by the number of points in the volume.
+    pub times: Vec<f64>,
+}
+
+/// Loads at one time.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LoadsAtTime {
+    /// Time in seconds. Where the clock starts does not matter.
+    pub time: f64,
+    /// The loads. Here too, what is not listed is as in the reference state, not as in the entry before or in the new
+    /// loads.
+    pub loads: NewLoads,
+}
+
 /// What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several
 /// thermal cycles that end in the same state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -180,7 +217,19 @@ impl Scenario {
         let mut violations = Violations(Vec::new());
         self.references(device, &mut violations);
         self.volume.check(&mut violations);
-        self.loads.check(device, &mut violations);
+        self.loads.check("loads", device, &mut violations);
+        if let Some(history) = &self.history {
+            history.check(device, &mut violations);
+            let points = self.volume.points.iter();
+            let points = points.fold(1_u64, |total, &points| total.saturating_mul(points.into()));
+            let results = points.saturating_mul(history.times.len() as u64);
+            violations.unless(results <= MOST_RESULTS, "history.times", || {
+                Problem::NonPhysical {
+                    value: results as f64,
+                    rule: "points of the volume times number of times is at most 500000",
+                }
+            });
+        }
         if let Some(non_repeatable) = &self.non_repeatable {
             non_repeatable.check(&mut violations);
         }
@@ -272,19 +321,18 @@ impl Volume {
 }
 
 impl NewLoads {
-    fn check(&self, device: &Device, violations: &mut Violations) {
+    fn check(&self, path: &str, device: &Device, violations: &mut Violations) {
         if let Some(value) = self.ambient_temperature {
             let possible = AMBIENT_RANGE.contains(&value);
-            violations.unless(possible, "loads.ambient_temperature", || {
-                Problem::NonPhysical {
-                    value,
-                    rule: "an ambient temperature is in kelvin, from 100 to 1000",
-                }
+            let place = format!("{path}.ambient_temperature");
+            violations.unless(possible, &place, || Problem::NonPhysical {
+                value,
+                rule: "an ambient temperature is in kelvin, from 100 to 1000",
             });
         }
         let mut places = BTreeMap::new();
         for (index, SourcePower { source, power }) in self.sources.iter().enumerate() {
-            let place = format!("loads.sources[{index}]");
+            let place = format!("{path}.sources[{index}]");
             let known = device.manifest().thermal.sources.iter();
             let exists = known.into_iter().any(|known| known.id == *source);
             violations.unless(exists, &format!("{place}.source"), || {
@@ -320,6 +368,62 @@ impl NewLoads {
             }
         }
         loads
+    }
+}
+
+impl History {
+    fn check(&self, device: &Device, violations: &mut Violations) {
+        for (name, count) in [("before", self.before.len()), ("times", self.times.len())] {
+            let path = format!("history.{name}");
+            violations.unless((1..=MOST_TIMES).contains(&count), &path, || {
+                Problem::NonPhysical {
+                    value: count as f64,
+                    rule: "it must have from 1 to 1000 entries",
+                }
+            });
+        }
+        let before = self.before.iter().enumerate();
+        let before =
+            before.map(|(index, entry)| (format!("history.before[{index}].time"), entry.time));
+        in_order(-LARGEST, before, violations);
+        // An impossible first time says nothing about the others.
+        let first = self.before.first().map(|entry| entry.time);
+        let first = first.filter(|time| time.abs() <= LARGEST);
+        let times = self.times.iter().enumerate();
+        let times = times.map(|(index, &time)| (format!("history.times[{index}]"), time));
+        in_order(first.unwrap_or(-LARGEST), times, violations);
+        for (index, entry) in self.before.iter().enumerate() {
+            let path = format!("history.before[{index}].loads");
+            entry.loads.check(&path, device, violations);
+        }
+    }
+
+    /// The loads over time, with the new ones at the end.
+    pub(crate) fn of(&self, device: &Device, new: Loads) -> Vec<LoadPoint> {
+        let before = self.before.iter().map(|entry| LoadPoint {
+            time: entry.time,
+            loads: entry.loads.of(device),
+        });
+        let end = self.before.last().map(|entry| LoadPoint {
+            time: entry.time,
+            loads: new,
+        });
+        before.chain(end).collect()
+    }
+}
+
+/// Times must be finite and not smaller than the one before.
+fn in_order(first: f64, times: impl Iterator<Item = (String, f64)>, violations: &mut Violations) {
+    let mut earlier = first;
+    for (path, time) in times {
+        let possible = time >= earlier && time <= LARGEST;
+        violations.unless(possible, &path, || Problem::NonPhysical {
+            value: time,
+            rule: "times are finite, in seconds and in order, and none is before the first loads",
+        });
+        if possible {
+            earlier = time;
+        }
     }
 }
 

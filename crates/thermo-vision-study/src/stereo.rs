@@ -98,6 +98,9 @@ pub enum StudyError {
         /// What went wrong.
         error: Box<StudyError>,
     },
+    /// A warm-up needs a scenario that says what came before.
+    #[error("the scenario has no `history`, so there is no warm-up")]
+    NoHistory,
     /// No point of the volume lies in the images of both cameras.
     #[error("none of the {points} points of the volume lies in the images of both cameras")]
     NothingInView {

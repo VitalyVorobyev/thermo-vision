@@ -26,6 +26,7 @@ The repository has one for the example device
 | `frame` | where the measured points are at rest: `first_camera`, or `device` with the id of a `frame` of the manifest, such as the flange that holds the device |
 | `volume` | a box in this frame, in metres, with a regular grid of points that includes its faces; at most 10 000 points |
 | `loads` | the new state: `ambient_temperature` in kelvin, or no such field if it does not change, and a list of `sources` such as `{ "source": "board", "power": 0 }` in watts |
+| `history` | optional, for a [warm-up](#the-warm-up): the loads before the new ones, and the times to look at |
 | `non_repeatable` | optional: standard deviation of a measured position per axis, in metres, after a thermal cycle back to the same state, with its source |
 
 **Loads are absolute values, not changes.** What is not listed stays as in the reference state. The library knows that state from the manifest and forms the difference itself. This way, a scenario keeps
@@ -87,6 +88,55 @@ And altogether:
 
 The library also warns that in the warmer room the housing of the left camera, at 323.5 K, leaves the range for which its expansion coefficient is meant, that some nodes are long, and that a heat source sits in the node of each lens.
 
+## The warm-up
+
+The budget is for a device that has settled. How long does that take, and how wrong is a measurement until then? The scenario can say what came before
+([`examples/stereo-rig-switched-on.json`](https://github.com/VitalyVorobyev/thermo-vision/blob/main/examples/stereo-rig-switched-on.json), shortened):
+
+```json
+"loads": { "sources": [] },
+"history": {
+  "before": [
+    {
+      "time": 0,
+      "loads": {
+        "sources": [
+          { "source": "board", "power": 0 },
+          { "source": "camera_left", "power": 0 },
+          { "source": "camera_right", "power": 0 }
+        ]
+      }
+    }
+  ],
+  "times": [0, 60, 300, 600]
+}
+```
+
+The device has settled under the first loads of `before`. From one entry to the next, the loads change linearly, for example the temperature of a room in the morning. At the time of the last entry, the `loads` of the scenario take over at once and stay.
+So a device that is switched on needs one entry, and every warm-up ends at the full model of the budget for the same scenario.
+
+In `before` too, **what is not listed is as in the reference state**, not as in the entry before or in the new `loads`. A room that is warmer all the time must therefore be in every entry and in `loads`.
+
+The library follows the temperatures with the nonlinear [heat network](heat.md), and computes motion, drift and measurement at each time. It states two numbers per point: the **error** now, and the change **still to come** until the device has settled.
+
+For the example, all three heat sources are switched on at time 0. The device was calibrated with its electronics on and settled. For the right column, the temperature of the warmer room is in `before` and in `loads`. Depth error in the same corner as above (*computed here*):
+
+| Time | Room as in the calibration | Room 10 K warmer |
+|---|---|---|
+| 0 | +480.6 µm | +164.1 µm |
+| 1 min | +467.0 µm | +150.5 µm |
+| 5 min | +361.5 µm | +46.0 µm |
+| 10 min | +273.0 µm | −40.9 µm |
+| 20 min | +155.0 µm | −154.9 µm |
+| 30 min | +87.1 µm | −219.3 µm |
+| 1 h | +15.0 µm | −285.6 µm |
+| 2 h | +0.4 µm | −298.2 µm |
+| 4 h | 0.0 µm | −298.5 µm |
+
+- **Half of the change takes about 12 minutes**, and 97 % an hour. Waiting removes only the part that comes from switching on.
+- **A small error is not a settled device.** In the warmer room, the error passes through zero after about seven and a half minutes, and then grows to 0.3 mm. A test against a reference object at that moment would pass. The change still to come tells the difference: it is 0.3 mm at that time.
+- The times depend on the heat capacities, which the manifest must have, and on the conductances. If all capacities are wrong by a factor, so is the waiting time.
+
 ## Alternatives
 
 | Approach | Why not |
@@ -100,7 +150,8 @@ The library also warns that in the warmer room the housing of the left camera, a
 
 - **Uncertainty is not in it yet.** The budget uses the nominal values of the manifest, not their ranges. Many of these are wide, so the numbers show size and order, not micrometres. The [next chapter](uncertainty.md) explains
   what is planned.
-- **Settled states only.** During a warm-up, a part of the error can be larger than at its end, as the [rotation between the cameras of the example](lens.md#the-drift-of-a-camera-in-the-library) is.
+- **Only the chosen times** are in the result. A peak between two of them is missed, and an error can be larger on the way than at both ends. After switching on the example, the largest error in the volume first grows from 486 to 496 µm, twenty seconds later, and only then falls.
+- **Contributions of single loads** exist only for the settled state, not over time.
 - **What does not repeat** is only passed on. If it is unknown, it is not zero: in one study the spread was as large as [most of the drift](uncertainty.md#three-kinds-of-contribution).
 - **Two cameras**, images without distortion, and the other [limits of the measurement error](measurement.md#limits).
 - The grid can miss an extreme between its points. The error changes smoothly and is usually largest at a corner, which the grid contains.

@@ -55,7 +55,8 @@ mod warning;
 
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
 pub use response::{
-    Influence, LinearModel, LinearisationError, Prediction, ResponseError, ThermalResponse,
+    Influence, LinearModel, LinearisationError, Prediction, PredictionOverTime, ResponseError,
+    ThermalResponse,
 };
 pub use transient::LoadPoint;
 pub use tree::{MechanicalError, MechanicalTree};

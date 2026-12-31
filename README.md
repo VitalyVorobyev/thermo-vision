@@ -14,7 +14,8 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 > its temperatures, steady and over time, and the motions of its cameras, for each heat source and the ambient. From these it
 > computes how the calibration of each camera and the pose between two cameras drift, and how wrong a point becomes that two
 > cameras measure. For a [question](examples/stereo-rig-warm-room.json), such as "the room is 10 K warmer", it gives this
-> error over a volume, split into its causes. The uncertainty of these numbers is not there yet, and neither is a program
+> error over a volume, split into its causes, and how it changes after the device is [switched on](examples/stereo-rig-switched-on.json).
+> The uncertainty of these numbers is not there yet, and neither is a program
 > to run. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains the physics, compares the published methods
 > and says which of them the library is built on.
 

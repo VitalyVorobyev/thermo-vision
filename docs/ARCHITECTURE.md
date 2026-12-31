@@ -19,7 +19,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`; later uncertainty, compensation | yes |
+| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`; later uncertainty, compensation | yes |
 | `cli` | the program `thermo-vision` | no |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
@@ -38,7 +38,7 @@ range and its source. Models take a `Device`, which exists only
 if the manifest is valid. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
 
 **Scenario.** One versioned JSON document per question: pair of cameras, frame, volume, new loads in absolute values, optional
-non-repeatable spread. It refers to a `Device` by ids and is checked against it. It shares reader, errors and `Source` with the manifest.
+non-repeatable spread, optional history before the new loads. It refers to a `Device` by ids and is checked against it. It shares reader, errors and `Source` with the manifest.
 
 **`ThermalResponse`.** The reference state, which is also the operating point of the linearisation, an ordered list of named loads
 (ambient temperature, each heat source), and per unit change of a load: the small motion of every named frame (6 numbers) and the
@@ -51,7 +51,7 @@ function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.
 
 **Budget.** Repeatable error per load and per part of the drift, linear; their total, the full model and the difference of the
 two; a non-repeatable term, `None` if unknown. Later the uncertainty. The terms are kept apart
-([D-007](decisions/007-budget-terms.md)).
+([D-007](decisions/007-budget-terms.md)). `WarmUp` is its full model over time.
 
 ## Two structures inside tier 1
 
