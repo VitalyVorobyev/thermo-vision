@@ -49,6 +49,40 @@ pub enum OpticsError {
         /// Origin of the sensor's frame in the lens's frame in metres.
         found: [f64; 3],
     },
+    /// The thermal response belongs to another device.
+    #[error("the thermal response has no {kind} `{id}`")]
+    MissingInResponse {
+        /// What was looked for: `node`, `frame` or `load`.
+        kind: &'static str,
+        /// The id.
+        id: String,
+    },
+    /// Two entries of a thermal response have the same id.
+    #[error("the thermal response has more than one {kind} `{id}`")]
+    DuplicateInResponse {
+        /// What occurs twice: `node`, `frame` or `load`.
+        kind: &'static str,
+        /// The id.
+        id: String,
+    },
+    /// A thermal response has an entry for a time that is not possible.
+    #[error("the thermal response has the time {time} s, a time is finite and not negative")]
+    InvalidTime {
+        /// The time in seconds.
+        time: f64,
+    },
+    /// The lists or matrices of a thermal response do not fit together.
+    #[error("the {what} do not fit the nodes, frames and loads of the thermal response")]
+    WrongSize {
+        /// Name of the numbers.
+        what: &'static str,
+    },
+    /// A number of a thermal response, a temperature or a motion is infinite or not a number.
+    #[error("the {what} contain a value that is not finite")]
+    NotFinite {
+        /// Name of the numbers.
+        what: &'static str,
+    },
     /// The axes of the sensor and the lens are not parallel in the reference state.
     #[error(
         "camera `{camera}`: the axes of sensor and lens differ by {angle:.2e} rad; cameras with a tilted or rotated \
@@ -80,6 +114,7 @@ pub enum OpticsWarning {
 /// A camera in the reference state, in which it was calibrated.
 #[derive(Debug, Clone)]
 pub struct CameraModel {
+    id: String,
     pub(crate) optics: CameraOptics,
     /// Principal distance over pixel pitch.
     pub(crate) focal_length: f64,
@@ -180,6 +215,7 @@ impl CameraModel {
             })
             .collect();
         Ok(Self {
+            id: camera(),
             focal_length: optics.pixel_homography()[(0, 0)],
             optics,
             sensor_in_lens,
@@ -193,6 +229,12 @@ impl CameraModel {
             },
             warnings,
         })
+    }
+
+    /// The id of the camera.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// The optics in the reference state.

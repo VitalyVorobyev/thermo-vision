@@ -174,6 +174,20 @@ For the left camera of the [example](manifest.md) with $f = 12.5$ mm, pixels of 
 The fourth row shows why single parameters say little. The principal point and the direction of the camera both change, and in the image they almost cancel. A lens that turns about its rear principal point leaves the middle of the image of a distant scene at rest. Towards the edge a small shift remains unless $m_p = 1$.
 In practice a lens turns about its flange, so that this point also moves sideways, and the third row counts.
 
+**The example rig.** With the [response](response.md#the-response-of-the-library) of the device, the library gives the drift of all cameras for each load, and the motion of one camera against the other. Settled, for the example:
+
+| Load | $f_x$ left | $f_x$ right | Sharp plane left | Baseline | Rotation about $y$ |
+|---|---|---|---|---|---|
+| Ambient, per K | +8.5 ppm | +8.5 ppm | −0.48 mm | +5.12 µm | 0.00 µrad |
+| Board, per W | +11.7 ppm | +8.5 ppm | −0.65 mm | +7.74 µm | −1.66 µrad |
+| Left camera, per W | +26.6 ppm | +6.7 ppm | −1.49 mm | +6.19 µm | +0.78 µrad |
+| Right camera, per W | +6.7 ppm | +26.9 ppm | −0.37 mm | +6.25 µm | +0.79 µrad |
+
+The baseline here is that of the entrance pupils, which is what a stereo calibration finds. It differs by about 0.01 µm from that of the lens frames in the response chapter. The principal points stay at rest only because this simple device has no
+gradient across a camera.
+
+The changes do not arrive together. One minute after 1 W more in the left camera, its own $f_x$ has changed by 7.8 ppm and that of the other camera not at all; after ten minutes by 21.0 and 1.5 ppm. The rotation peaks at 0.94 µrad after about six minutes and falls back to 0.78 µrad.
+
 When a heat source sits on a node that gives the lens its temperature, the library warns that a gradient in the glass is not in the result. A lens with a node of its own gets no warning, although heat from the housing can cause a gradient there too.
 
 ## Limits

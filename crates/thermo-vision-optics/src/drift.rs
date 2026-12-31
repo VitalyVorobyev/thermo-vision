@@ -1,3 +1,5 @@
+use std::ops::{Add, Mul};
+
 use nalgebra::{Point3, Vector2, Vector3, Vector6};
 
 use crate::CameraModel;
@@ -38,6 +40,37 @@ pub struct CameraDrift {
     /// How far the sensor has moved away from the lens, compared with the sharp image of the plane that was sharp in
     /// the reference state, in metres. That plane keeps its distance from the entrance pupil.
     pub defocus: f64,
+}
+
+impl Add for CameraDrift {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            focal_length: self.focal_length + other.focal_length,
+            principal_point: self.principal_point + other.principal_point,
+            tilt: self.tilt + other.tilt,
+            motion: self.motion + other.motion,
+            focus: self.focus + other.focus,
+            defocus: self.defocus + other.defocus,
+        }
+    }
+}
+
+/// The drift for a load of another size.
+impl Mul<f64> for CameraDrift {
+    type Output = Self;
+
+    fn mul(self, factor: f64) -> Self {
+        Self {
+            focal_length: self.focal_length * factor,
+            principal_point: self.principal_point * factor,
+            tilt: self.tilt * factor,
+            motion: self.motion * factor,
+            focus: self.focus * factor,
+            defocus: self.defocus * factor,
+        }
+    }
 }
 
 impl CameraModel {
@@ -124,7 +157,7 @@ impl CameraModel {
 }
 
 /// Rotation and translation of a small motion.
-fn parts(motion: &Vector6<f64>) -> [Vector3<f64>; 2] {
+pub(crate) fn parts(motion: &Vector6<f64>) -> [Vector3<f64>; 2] {
     [
         motion.fixed_rows::<3>(0).into(),
         motion.fixed_rows::<3>(3).into(),

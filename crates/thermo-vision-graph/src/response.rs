@@ -1,4 +1,4 @@
-use nalgebra::{DMatrix, DVector, Vector6};
+use nalgebra::{DMatrix, DVector, Isometry3, Vector6};
 use thermo_vision_device::{AMBIENT, Device};
 use thiserror::Error;
 
@@ -110,6 +110,8 @@ pub struct ThermalResponse {
     pub node_ids: Vec<String>,
     /// Ids of the frames.
     pub frame_ids: Vec<String>,
+    /// Pose `datum_se3_frame` of each frame in the reference state.
+    pub reference_poses: Vec<Isometry3<f64>>,
     /// Id of the frame against which motions are measured.
     pub datum: String,
     /// Ids of the joints that are assumed to carry nothing.
@@ -197,6 +199,7 @@ impl<'a> LinearModel<'a> {
                 .collect(),
             node_ids: thermal.nodes.iter().map(|node| node.id.clone()).collect(),
             frame_ids: frames.map(|frame| frame.id.clone()).collect(),
+            reference_poses: tree.poses(datum)?,
             datum: datum.to_owned(),
             released_joints: joints
                 .filter(|joint| joint.released)
