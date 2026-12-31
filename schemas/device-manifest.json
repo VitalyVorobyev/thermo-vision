@@ -373,6 +373,33 @@
       ],
       "type": "object"
     },
+    "Layer": {
+      "additionalProperties": false,
+      "description": "One layer of a bonded link.",
+      "properties": {
+        "material": {
+          "description": "Id of the material. It needs an expansion coefficient and an elastic modulus.",
+          "type": "string"
+        },
+        "mean": {
+          "description": "The nodes whose weighted mean is the temperature of the layer.",
+          "items": {
+            "$ref": "#/$defs/WeightedNode"
+          },
+          "type": "array"
+        },
+        "thickness": {
+          "description": "Thickness in metres.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "material",
+        "thickness",
+        "mean"
+      ],
+      "type": "object"
+    },
     "Link": {
       "additionalProperties": false,
       "description": "The material between two frames of one part.",
@@ -442,6 +469,45 @@
             "mean"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two layers that are bonded over their whole area and bend because they expand differently, for\nexample a sensor on its substrate. Both frames lie in the layers. The material of the part still gives\nits heat capacity, but does not enter the deformation.\n\nThe formulas are those of a strip and hold only if the way between the frames runs along it. For a plate\nthat bends equally in both directions, enter `E / (1 − Poisson's ratio)` as elastic modulus; the way may\nthen have any direction.",
+          "properties": {
+            "direction": {
+              "description": "Unit vector across the layers, from the low to the high one, in frame a of the link.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "high": {
+              "$ref": "#/$defs/Layer",
+              "description": "The layer at the higher coordinate."
+            },
+            "interface": {
+              "description": "Coordinate in metres along `direction`, from the origin of frame a, where the layers meet.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bonded",
+              "type": "string"
+            },
+            "low": {
+              "$ref": "#/$defs/Layer",
+              "description": "The layer at the lower coordinate along `direction`."
+            }
+          },
+          "required": [
+            "kind",
+            "low",
+            "high",
+            "direction",
+            "interface"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -470,6 +536,17 @@
             }
           ],
           "description": "Density in kg/m³."
+        },
+        "elastic_modulus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Elastic modulus in Pa. Only the layers of a bonded link need it."
         },
         "expansion": {
           "anyOf": [

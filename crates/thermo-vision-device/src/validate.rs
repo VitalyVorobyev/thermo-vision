@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     AMBIENT, AMBIENT_RANGE, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
-    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation,
+    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
@@ -39,6 +39,11 @@ const EXPANSION: Rule = (
     "an expansion coefficient is in 1/K and at most 0.01",
 );
 
+const MODULUS: Rule = (
+    |x| (1e3..=1e13).contains(&x),
+    "an elastic modulus is in pascal, from 1e3 to 1e13",
+);
+
 /// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
 pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     let mut checker = Checker {
@@ -47,6 +52,9 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     checker.elements(manifest);
     if checker.violations.is_empty() {
         checker.regions(manifest);
+        if let Some(mechanics) = &manifest.mechanics {
+            checker.stacks(manifest, mechanics);
+        }
         checker.thermal_graph(&manifest.thermal);
         if let Some(mechanics) = &manifest.mechanics {
             checker.mechanical_graph(mechanics);
@@ -205,6 +213,7 @@ impl Checker {
                 ("specific_heat", &material.specific_heat, POSITIVE),
                 ("conductivity", &material.conductivity, POSITIVE),
                 ("expansion", &material.expansion, EXPANSION),
+                ("elastic_modulus", &material.elastic_modulus, MODULUS),
             ] {
                 if let Some(quantity) = property {
                     self.quantity(at, field, quantity, rule);
@@ -238,7 +247,11 @@ impl Checker {
                 kind: "frame",
                 positions: BTreeMap::new(),
             },
-            |mechanics| self.mechanics(mechanics, &parts, &nodes, material_of),
+            |mechanics| {
+                let frames = self.mechanics(mechanics, &parts, &nodes, material_of);
+                self.layers(mechanics, &materials, &manifest.materials, &nodes);
+                frames
+            },
         );
         self.index("cameras", "camera", ids(&manifest.cameras, |c| &c.id));
         for (i, camera) in manifest.cameras.iter().enumerate() {
@@ -488,7 +501,8 @@ impl Checker {
                 if a != b {
                     let (a, b) = (a.to_owned(), b.to_owned());
                     self.report_at(at, "", Problem::LinkBetweenParts { a, b });
-                } else if let Some(material) = material_of(a)
+                } else if matches!(link.body, LinkBody::Solid { .. })
+                    && let Some(material) = material_of(a)
                     && material.expansion.is_none()
                 {
                     self.missing(at, "", material, "expansion");
@@ -499,13 +513,10 @@ impl Checker {
                 let field = format!("a_se3_b.translation[{axis}]");
                 self.number(at, &field, value, FINITE);
             }
-            let LinkBody::Solid { mean, gradient } = &link.body;
-            self.not_empty(&join(&path, "body.mean"), Some(&link.id), mean);
-            for (k, entry) in mean.iter().enumerate() {
-                let field = format!("body.mean[{k}]");
-                self.resolve(at, &join(&field, "node"), nodes, &entry.node);
-                self.number(at, &join(&field, "weight"), entry.weight, POSITIVE);
-            }
+            let LinkBody::Solid { mean, gradient } = &link.body else {
+                continue;
+            };
+            self.mean(at, "body.mean", nodes, mean);
             if let Some(gradient) = gradient {
                 self.resolve(at, "body.gradient.low", nodes, &gradient.low);
                 self.resolve(at, "body.gradient.high", nodes, &gradient.high);
@@ -538,6 +549,107 @@ impl Checker {
             }
         }
         frames
+    }
+
+    fn mean(&mut self, at: At<'_>, field: &str, nodes: &Index<'_>, mean: &[WeightedNode]) {
+        self.not_empty(&join(at.path, field), Some(at.id), mean);
+        for (k, entry) in mean.iter().enumerate() {
+            let field = format!("{field}[{k}]");
+            self.resolve(at, &join(&field, "node"), nodes, &entry.node);
+            self.number(at, &join(&field, "weight"), entry.weight, POSITIVE);
+        }
+    }
+
+    /// Checks the bodies of the bonded links.
+    fn layers(
+        &mut self,
+        mechanics: &Mechanics,
+        materials: &Index<'_>,
+        material_list: &[Material],
+        nodes: &Index<'_>,
+    ) {
+        for (i, link) in mechanics.links.iter().enumerate() {
+            let LinkBody::Bonded {
+                low,
+                high,
+                direction,
+                interface,
+            } = &link.body
+            else {
+                continue;
+            };
+            let path = format!("mechanics.links[{i}]");
+            let at = At {
+                path: &path,
+                id: &link.id,
+            };
+            for (name, layer) in [("low", low), ("high", high)] {
+                let field = |name_of_field: &str| format!("body.{name}.{name_of_field}");
+                let material = field("material");
+                if let Some(position) = self.resolve(at, &material, materials, &layer.material) {
+                    let entry = &material_list[position];
+                    if entry.expansion.is_none() {
+                        self.missing(at, &material, entry, "expansion");
+                    }
+                    if entry.elastic_modulus.is_none() {
+                        self.missing(at, &material, entry, "elastic modulus");
+                    }
+                }
+                self.number(at, &field("thickness"), layer.thickness, POSITIVE);
+                self.mean(at, &field("mean"), nodes, &layer.mean);
+            }
+            self.unit(at, "body.direction", direction);
+            self.number(at, "body.interface", *interface, FINITE);
+        }
+    }
+
+    /// Bonded layers must fit into their part, and both frames of the link must lie in the layers. This finds
+    /// numbers in millimetres and an interface with the wrong sign.
+    fn stacks(&mut self, manifest: &Manifest, mechanics: &Mechanics) {
+        let lengths: BTreeMap<&str, f64> = manifest
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part.shape.length()))
+            .collect();
+        let part_lengths: BTreeMap<&str, f64> = mechanics
+            .frames
+            .iter()
+            .map(|frame| (frame.id.as_str(), lengths[frame.part.as_str()]))
+            .collect();
+        for (i, link) in mechanics.links.iter().enumerate() {
+            let LinkBody::Bonded {
+                low,
+                high,
+                direction,
+                interface,
+            } = &link.body
+            else {
+                continue;
+            };
+            let path = format!("mechanics.links[{i}]");
+            let at = At {
+                path: &path,
+                id: &link.id,
+            };
+            let thickness = low.thickness + high.thickness;
+            // Room for rounded numbers.
+            let margin = 0.01 * thickness;
+            if thickness > part_lengths[link.a.as_str()] + margin {
+                let rule =
+                    "the layers together cannot be thicker than the longest dimension of the part";
+                let value = thickness;
+                self.report_at(at, "body", Problem::NonPhysical { value, rule });
+                continue;
+            }
+            let way = link.a_se3_b.translation.iter().zip(direction);
+            let height: f64 = way.map(|(t, n)| t * n).sum();
+            let inside = |z: f64| (-low.thickness - margin..=high.thickness + margin).contains(&z);
+            if !(inside(-interface) && inside(height - interface)) {
+                let rule = "both frames of the link must lie in the layers";
+                let value = *interface;
+                self.report_at(at, "body.interface", Problem::NonPhysical { value, rule });
+            }
+        }
     }
 
     /// The parts that carry frames `a` and `b`, if these are two existing frames.

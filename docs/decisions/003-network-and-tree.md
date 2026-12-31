@@ -10,7 +10,8 @@ number.
 tier. The user may release a joint explicitly (for example a slot) to say that a loop carries no load.
 
 **Form.** A frame belongs to a part. Links connect frames of one part and carry its material; joints connect frames of two parts that coincide. All frames of a
-part must be linked with each other: otherwise a plate on two posts has no visible loop.
+part must be linked with each other: otherwise a plate on two posts has no visible loop. A bonded pair of layers is one link: its balance of forces is internal and closes
+no loop.
 
 **Rejected.** URDF as the format (robots, no thermal data, a tree for everything). Beam elements for loops in tier 1:
 reconsider if most real devices turn out to need them, and then ask whether thermo-fem should provide them.

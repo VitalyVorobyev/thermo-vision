@@ -1,6 +1,6 @@
 [package]
 name = "thermo-vision-graph"
-description = "Temperatures of a camera device from a network of thermal nodes"
+description = "Temperatures of a camera device and the motions of its frames"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

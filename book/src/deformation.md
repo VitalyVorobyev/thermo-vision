@@ -52,13 +52,13 @@ its package is such a pair, and so is a circuit board glued to a metal block.
 
 | Approach | Exact for | Fails for |
 |---|---|---|
-| **Tree of links**: each part expands and bends, poses are chained | parts held without redundancy, with a uniform or linear temperature | closed loops, bonded layers, over-constrained mounts |
+| **Tree of links**: each part expands and bends, poses are chained | parts held without redundancy, with a uniform or linear temperature | closed loops, over-constrained mounts |
 | **Beam or plate models** with stiffness | frames and thin plates, also in loops | compact parts, local heat sources |
 | **Finite elements** | any geometry | joints whose state is unknown |
 
 A **tree** has one path from the base to each camera. No part pushes against another, so stiffness does not matter and neither does the modulus of
-elasticity. Only expansion coefficients and temperatures enter. Within its assumptions, the tree is not an approximation: both
-cases above are exact.
+elasticity, except between two layers that are bonded to each other. Only expansion coefficients and temperatures enter. Within its assumptions, the tree is not an approximation: growth and
+bending by a gradient are exact.
 
 As soon as there is a second path, the result can depend on forces. Take two posts of different temperature that carry one stiff plate. If the plate is
 free to tilt, it tilts by the difference of their lengths divided by their distance, almost without force. If a guide prevents the tilt, the posts work against each other, and the
@@ -66,6 +66,44 @@ plate settles at an average weighted by their stiffness. A tree produces neither
 
 **Our choice.** The fast model is a tree and refuses anything else. A device with a closed loop is reported as such and belongs in a finite
 element model. A precise number from the wrong model is worse than none.
+
+## The motion of a link
+
+A link connects two frames of one part. Let $t$ be the way from frame a to frame b, $\Delta T$ the change of the mean temperature and $G$ the change of the gradient along the unit vector $n$, all since the
+reference state. The material at frame b then moves against frame a by
+
+$$\delta = \alpha\,(\Delta T - G\, s_0)\, t + \alpha G \left( (n \cdot t)\, t - \tfrac12 |t|^2\, n \right), \qquad \omega = \alpha G\, (n \times t),$$
+
+where $s_0$ is the height at which the mean temperature holds. This is the exact solution from above, written for any direction. The warm side becomes longer, so the link bends away from it.
+
+**Two bonded layers** are a kind of link of their own. In a cross-section, the strain is $e + g z$ with $z$ measured from the bond. No force and no moment act from outside, and these two conditions give $e$ and $g$:
+
+$$\sum_i \int E_i\,(e + g z - \alpha_i \Delta T_i)\, \mathrm{d}z = 0, \qquad \sum_i \int E_i\,(e + g z - \alpha_i \Delta T_i)\, z\, \mathrm{d}z = 0 .$$
+
+For equal temperatures, $g$ is the curvature of Timoshenko's formula. Here each layer may have its own temperature, and $e$ gives the growth along the layers, which the formula does not contain.
+
+These simplifications remain:
+
+- The formula is that of a **strip**. It holds if the way between the frames runs along the strip. A plate bends in both directions; with $E/(1-\nu)$ instead of $E$ the result then holds for every direction in the plate.
+- The bond is thin and rigid. A thin soft adhesive reduces the bending. A thick one can increase it, because it moves the layers apart: 1 mm of soft adhesive between 5 mm of aluminium and a 1.6 mm board adds 5 to 10 %,
+  depending on the modulus of the board, if it still transfers all shear (*computed here*).
+- Across its thickness, each layer expands freely. The deflection is small against the thickness, and both frames are several thicknesses away from the edges, where the stress differs.
+
+**A chain** adds the motions of its links, each carried to the last frame. This neglects products of two small quantities: of two rotations, and of a rotation and the growth of the next link. For two aluminium
+links of 0.1 m, 100 µrad and 10 K, the error is 2.4 nm (*computed here*).
+
+**Example.** Our example device has two cameras on an aluminium bar, 240 mm apart. It was calibrated warm. After a cold start, the right camera is displaced against the left one (*computed here*):
+
+| Minutes | Baseline, µm | Rotation about the y axis (down), µrad |
+|---|---|---|
+| 0 | −81.5 | 4.3 |
+| 1 | −79.3 | 0.4 |
+| 5 | −65.2 | 2.0 |
+| 20 | −28.3 | 1.0 |
+| 60 | −2.7 | 0.1 |
+| 600 | 0.0 | 0.0 |
+
+The baseline approaches its value steadily, but the rotation does not. It follows the temperature difference across the bar, which has its own clock.
 
 ## How the parts are held
 
