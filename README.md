@@ -55,7 +55,7 @@ Inputs whose ranges cause the interval of the full model, by their share of the 
 ...
 ```
 
-The error is about 0.3 mm in depth, and 0.2 to 0.4 mm within the ranges of the inputs. Most of this width comes from one of them: how the focal length of the left lens changes with temperature. It is the first thing to measure.
+The error is about 0.3 mm in depth. If the ranges of the inputs are right, it is between 0.2 and 0.4 mm with a probability of 95 %. Most of this width comes from one of them: how the focal length of the left lens changes with temperature. It is the first thing to measure.
 
 And how long does it take after it is switched on?
 

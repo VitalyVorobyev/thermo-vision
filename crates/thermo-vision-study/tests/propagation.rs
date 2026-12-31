@@ -260,6 +260,59 @@ fn one_input_with_two_sides() {
     }
 }
 
+/// The distance of the two methods for a single input, relative to the width of the wider interval. Evidence of kind A.
+#[test]
+fn the_difference_in_closed_form() {
+    let exact = |value: f64| quantity(value, [value; 2], "normal");
+    let own = |device: &Device| -> Result<_, Infallible> {
+        let value = values(device)[1];
+        Ok(vec![value, -value])
+    };
+    let root = 3.0_f64.sqrt();
+    // The last number bounds the span of the statistical error at one end, relative to the width. It is 2 · 1.96 √(p (1 − p) / n) over the
+    // density at the end: 0.004, 0.019 and 0.088, plus a quarter for its own scatter.
+    for (joint, expected, clear, span) in [
+        // A rectangle with the half-width a: 1.96 a / √3 against 0.95 a.
+        (
+            quantity(5.0, [4.0, 6.0], "uniform"),
+            (WITHIN / root - 0.95) / (2.0 * WITHIN / root),
+            true,
+            0.005,
+        ),
+        // Sides a and b: each end is off by (b − a) / 2, the width is a + b.
+        (quantity(5.0, [4.0, 6.2], "normal"), 0.1 / 2.2, false, 0.024),
+        // The linear interval is 1 ± ln 10, the other one from 0.1 to 10.
+        (
+            within_a_factor(1.0, 10.0),
+            (9.0 - 10.0_f64.ln()) / 9.9,
+            true,
+            0.11,
+        ),
+    ] {
+        let device = camera(exact(1.0), joint, exact(1.0), exact(1.0));
+        let uncertainty = propagate(&device, many(20_000), own).unwrap();
+        let [number, mirrored] = uncertainty.numbers.as_slice() else {
+            panic!("two numbers")
+        };
+        // The statistical error of the ends counts in favour of an agreement.
+        let ends = number.interval_ends.map(|[low, high]| high - low);
+        let width = number.linear[1] - number.linear[0];
+        let error = ends[0].max(ends[1]) / width.max(number.interval[1] - number.interval[0]);
+        let difference = number.difference;
+        assert!(
+            expected - error < difference && difference < expected,
+            "{difference} {expected} {error}"
+        );
+        assert!(error < span, "{error} {span}");
+        assert_eq!(number.methods_differ, clear, "{difference}");
+        // The ends of the negative number are the same samples.
+        let [low, high] = number.interval_ends;
+        let negative = |[a, b]: [f64; 2]| [-b, -a];
+        assert_eq!(mirrored.interval_ends, [negative(high), negative(low)]);
+        assert!((mirrored.difference - difference).abs() < 1e-12);
+    }
+}
+
 /// The stated error of the ends of an interval holds the true end in 95 % of all cases.
 #[test]
 fn the_error_of_the_ends_is_right() {
@@ -352,6 +405,35 @@ fn failed_samples_are_counted() {
     );
 }
 
+/// Up to 2.5 % of the samples may fail, and 146 must be left.
+#[test]
+fn the_largest_number_of_failures() {
+    let device = example(3.0);
+    let run = |samples: u32, failures: u32| {
+        // The device itself and two shifts of each of its four inputs come first.
+        let calls = Cell::new(0);
+        propagate(&device, many(samples), |_: &Device| {
+            calls.set(calls.get() + 1);
+            if (10..10 + failures).contains(&calls.get()) {
+                Err("broken")
+            } else {
+                Ok(vec![1.0])
+            }
+        })
+    };
+    assert_eq!(run(200, 5).unwrap().failed, 5);
+    let error = run(200, 6).unwrap_err();
+    assert!(
+        matches!(error, PropagationError::TooManyFailed { failed: 6, .. }),
+        "{error}"
+    );
+    assert_eq!(run(147, 1).unwrap().failed, 1);
+    assert_eq!(
+        run(146, 1).unwrap_err().to_string(),
+        "145 of 146 samples have a result, but an interval needs at least 146"
+    );
+}
+
 /// The distributions of two quantities can reach combinations that validation refuses.
 #[test]
 fn a_sample_that_is_no_device() {
@@ -386,7 +468,7 @@ fn errors() {
     let error = propagate(&device, many(145), fine).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "145 samples have a result, but an interval needs at least 146"
+        "145 samples are too few, an interval needs at least 146"
     );
     assert!(propagate(&device, many(146), fine).is_ok());
 

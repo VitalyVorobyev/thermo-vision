@@ -327,3 +327,19 @@ fn a_scenario_that_does_not_fit() {
         "cameras.first: there is no camera `middle`"
     );
 }
+
+/// Without a change since the calibration there is no error, whatever the inputs are. Rounding must not appear as a cause.
+#[test]
+fn nothing_has_changed() {
+    let mut scenario = warm_room();
+    scenario.loads.ambient_temperature = None;
+    scenario.loads.sources.clear();
+    let uncertainty = uncertainty(&device(), &scenario);
+    let loads = uncertainty.loads.iter().map(|load| &load.bias);
+    for number in loads.chain([&uncertainty.full]).flat_map(numbers) {
+        assert_eq!((number.nominal, number.median), (0.0, 0.0));
+        assert_eq!((number.linear, number.interval), ([0.0; 2], [0.0; 2]));
+        assert_eq!((number.difference, number.methods_differ), (0.0, false));
+        assert!(number.inputs.iter().all(|input| input.share == 0.0));
+    }
+}

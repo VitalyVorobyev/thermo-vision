@@ -207,9 +207,6 @@ pub(crate) fn warm_up(name: &str, warm_up: &WarmUp, axis: Axis) -> String {
 /// Which inputs cause the width of the interval, and how the interval was made.
 fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
     let number = &uncertainty.full.position[axis as usize];
-    let mut text = String::from(
-        "\nInputs whose ranges cause the interval of the full model, by their share of the variance\n\n",
-    );
     let inputs = number.inputs.iter();
     let rows: Vec<_> = inputs
         .filter(|input| input.share >= SMALLEST_SHARE)
@@ -221,17 +218,35 @@ fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
             ]
         })
         .collect();
-    text += &table(&["input", "share", "µm per standard deviation"], &rows);
+    let mut text = if rows.is_empty() {
+        String::from("\nNo uncertain input has an effect on the full model here.\n")
+    } else {
+        let title = "Inputs whose ranges cause the interval of the full model, by their share of the variance";
+        let header = ["input", "share", "µm per standard deviation"];
+        format!("\n{title}\n\n{}", table(&header, &rows))
+    };
     if number.methods_differ {
-        text += "\nThe model is not linear within these ranges. The interval allows for that, the shares do not.\n";
+        text += "\nThe shares are only a guide: the error is not linear within these ranges, or an important input is uniform or\n\
+                 has two different sides. The interval allows for that.\n";
     }
+    let [[a, b], [c, d]] = number.interval_ends.map(|end| end.map(micrometres));
+    let epipolar = &uncertainty.full.epipolar_error;
+    let [low, high] = epipolar.interval.map(|value| signed(value, 3));
+    text += &format!(
+        "\nEpipolar error at this point: {} px, 95 % interval {low} to {high} px\n",
+        signed(epipolar.nominal, 3)
+    );
     let samples = uncertainty.sampling.samples;
-    text += &format!("\nThe interval comes from {samples} random devices within the ranges.");
+    text += &format!(
+        "\nThe interval comes from {samples} random devices, drawn from the ranges of the inputs. More of them\n\
+         could move its ends within {a} to {b} and {c} to {d} µm."
+    );
     if let Some(reason) = &uncertainty.first_failure {
         let failed = uncertainty.failed;
-        text += &format!(" {failed} of them have no result, the first because:\n  {reason}");
+        text += &format!("\n{failed} of them have no result, the first because:\n  {reason}");
     }
-    text += "\nEffects that the model does not have are not in it.\n";
+    text += "\nThe interval is only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that the\n\
+             model does not have are not in it. All other numbers are for the nominal values of the device.\n";
     text
 }
 
@@ -256,7 +271,7 @@ fn volume(field: &BiasField, points: usize, unseen: usize) -> String {
     worst.extend(axes(&field.worst));
     rms.extend(field.rms.iter().map(|value| format!("{:.1}", value * 1e6)));
     format!(
-        "\nFull model over the volume of {}\n\n{}\n  Largest epipolar error: {} px\n",
+        "\nFull model over the volume of {}, for the nominal values\n\n{}\n  Largest epipolar error: {} px\n",
         counted(points, unseen),
         table(&["µm", "x", "y", "z"], &[worst, rms]),
         signed(field.largest_epipolar_error, 3),

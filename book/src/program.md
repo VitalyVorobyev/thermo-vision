@@ -12,9 +12,9 @@ It does no calculation of its own: the JSON has the numbers of the library.
 
 | Option | For | Meaning |
 |---|---|---|
-| `--json` | all but `check` | SI units, with focal length, principal point and epipolar error in pixels. For a scenario, all points, axes and causes; for `response`, all nodes, frames and the change of focus |
+| `--json` | all but `check` | SI units, with focal length, principal point and epipolar error in pixels. For a scenario, all points, axes and causes. That of `budget` has two parts, `budget` and `uncertainty`; for `response`, all nodes, frames and the change of focus |
 | `--axis x`, `y` or `z` | `budget`, `warm-up` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
-| `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md); `0` leaves it out |
+| `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out |
 | `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device |
 | `--times 60,600` | `response` | also these times in seconds after a sudden change |
 

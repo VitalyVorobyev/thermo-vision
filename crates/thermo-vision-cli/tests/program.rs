@@ -449,13 +449,35 @@ fn the_interval_is_that_of_the_library() {
             assert_cells(&row, &[input.effect * 1e6]);
         }
         assert!(inputs.all(|input| input.share < 0.01));
-        let differ = text.contains("The model is not linear within these ranges");
+        let differ = text.contains("The shares are only a guide");
         assert_eq!(differ, number.methods_differ);
         assert!(text.contains("200 random devices"));
         let failed = format!("{} of them have no result", expected.failed);
         assert_eq!(text.contains(&failed), expected.failed > 0, "{text}");
-        // There is an interval now.
-        assert!(!text.contains("nominal values"));
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("Epipolar error at"));
+        let words: Vec<_> = line.unwrap().split_whitespace().collect();
+        let epipolar = &expected.full.epipolar_error;
+        for (word, value) in [
+            (words[5], epipolar.nominal),
+            (words[10], epipolar.interval[0]),
+            (words[12], epipolar.interval[1]),
+        ] {
+            assert!(
+                (word.parse::<f64>().unwrap() - value).abs() < 5.1e-4,
+                "{words:?}"
+            );
+        }
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("could move its ends"));
+        let words: Vec<_> = line.unwrap().split_whitespace().collect();
+        let ends = number.interval_ends.map(|end| end.map(|value| value * 1e6));
+        assert_cells(
+            &[5, 7, 9, 11].map(|word| words[word].to_owned()),
+            ends.as_flattened(),
+        );
     }
     let json = printed(&[&arguments[..], &["--json"]].concat());
     let json: Value = serde_json::from_str(&json).unwrap();
@@ -463,6 +485,9 @@ fn the_interval_is_that_of_the_library() {
         json["uncertainty"],
         serde_json::to_value(&expected).unwrap()
     );
+    // The loads of the settled state are those of the calibration.
+    let text = printed(&["budget", DEVICE, SWITCHED_ON, "--samples", "200"]);
+    assert!(!text.contains("The shares are only a guide"), "{text}");
     let error = refused(&["budget", DEVICE, WARM_ROOM, "--samples", "20"]);
     assert!(
         error.contains("at least 146; `--samples 0` gives"),

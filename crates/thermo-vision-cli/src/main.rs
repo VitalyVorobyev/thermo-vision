@@ -53,8 +53,8 @@ enum Command {
     Budget {
         #[command(flatten)]
         question: Question,
-        /// Number of random devices for the interval that follows from the ranges of the inputs; 0 leaves it out
-        #[arg(long, default_value_t = Sampling::default().samples)]
+        /// Number of random devices for the interval that follows from the ranges of the inputs, at least 146; 0 leaves it out
+        #[arg(long, default_value_t = Sampling::default().samples, value_parser = clap::value_parser!(u32).range(..=1_000_000))]
         samples: u32,
     },
     /// The error over time, for a scenario with a history

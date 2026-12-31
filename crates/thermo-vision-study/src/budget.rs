@@ -152,6 +152,7 @@ impl Budget {
         let per_unit = rig.drift_per_load();
         let changes = changes(&response.reference_loads, &loads);
         let mut per_load = Vec::with_capacity(changes.len());
+        let unchanged = changes.iter().all(|change| *change == 0.0);
         for ((load, drifts), change) in per_unit.load_ids.iter().zip(&per_unit.steady).zip(changes)
         {
             let drifts: Vec<_> = drifts.iter().map(|drift| *drift * change).collect();
@@ -167,7 +168,13 @@ impl Budget {
 
         let linear_total = linear(&drift(&model.predict(&loads)?)?)?;
         let state = model.full(&loads)?;
-        let full = pair.bias(&drift(&state)?, &points)?;
+        let full = if unchanged {
+            // The device is as it was calibrated, so the error is zero by definition. Computed, it would be rounding, in which a
+            // derivative by an input finds causes.
+            linear_total.total.bias.clone()
+        } else {
+            pair.bias(&drift(&state)?, &points)?
+        };
         let differences = linear_total.total.bias.iter().zip(&full);
         let linearisation_error = differences.map(|(linear, full)| *linear - *full).collect();
 

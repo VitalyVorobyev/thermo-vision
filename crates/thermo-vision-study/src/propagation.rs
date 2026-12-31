@@ -12,8 +12,8 @@ const WITHIN_INTERVAL: f64 = 1.959_963_984_540_054;
 const OUTSIDE: f64 = 0.025;
 
 /// Shift of an input in standard deviations for the derivative. The error of the difference falls with the square of the step, or
-/// with the step itself if the two sides of the range differ: relative to the effect, it stays below 1e-4. A smaller step
-/// would magnify rounding.
+/// with the step itself if the two sides of the range differ. Relative to the effect, it is then up to half the step times the
+/// standard deviation of the logarithm: 6e-4 for a range of a factor of 10 on one side. A smaller step would magnify rounding.
 const STEP: f64 = 1e-3;
 
 /// With fewer samples, even the smallest one does not bound the lower end of the interval with a confidence of 97.5 %: the
@@ -77,8 +77,11 @@ pub struct UncertainNumber {
     /// The largest distance of an end of [`Self::linear`] from the same end in [`Self::interval_ends`], divided by the width of the
     /// wider interval. Zero if the statistical error explains the difference.
     pub difference: f64,
-    /// True if [`Self::difference`] exceeds 0.05. The model is then not linear within the ranges of the inputs: only
-    /// [`Self::interval`] is right, and the shares are a guide.
+    /// True if [`Self::difference`] exceeds 0.05. Either the numbers are not linear within the ranges of the inputs, or an
+    /// important input is uniform or has two different sides. Use [`Self::interval`] then, and take the shares as a guide.
+    ///
+    /// False does not mean that the methods agree: with few samples, the statistical error can hide a difference. The spans in
+    /// [`Self::interval_ends`] tell how large it can be.
     ///
     /// A twentieth of the width is a fifth of the standard deviation. For comparison, the test in section 8 of JCGM 101:2008
     /// allows, for one significant digit, between a twentieth and a half of it, depending on the digit.
@@ -144,10 +147,20 @@ pub enum PropagationError<E> {
         failure: Failure<E>,
     },
     /// So few samples say nothing about the ends of an interval.
-    #[error("{usable} samples have a result, but an interval needs at least {fewest}")]
+    #[error("{samples} samples are too few, an interval needs at least {fewest}")]
     TooFewSamples {
+        /// Number of samples that were asked for.
+        samples: u32,
+        /// The smallest number that is enough.
+        fewest: u32,
+    },
+    /// Enough samples were asked for, but too few have a result.
+    #[error("{usable} of {samples} samples have a result, but an interval needs at least {fewest}")]
+    TooFewUsable {
         /// Number of samples with a result.
         usable: u32,
+        /// Number of all samples.
+        samples: u32,
         /// The smallest number that is enough.
         fewest: u32,
     },
@@ -216,7 +229,10 @@ pub fn propagate<E: fmt::Display>(
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
 ) -> Result<Uncertainty, PropagationError<E>> {
     let Sampling { samples, seed } = sampling;
-    enough(samples)?;
+    let fewest = FEWEST_SAMPLES;
+    if samples < fewest {
+        return Err(PropagationError::TooFewSamples { samples, fewest });
+    }
     let nominal = computed(&numbers, device, None).map_err(PropagationError::Nominal)?;
     let expected = Some(nominal.len());
     let manifest = device.manifest();
@@ -283,7 +299,13 @@ pub fn propagate<E: fmt::Display>(
         });
     }
     let usable = samples - failed;
-    enough(usable)?;
+    if usable < fewest {
+        return Err(PropagationError::TooFewUsable {
+            usable,
+            samples,
+            fewest,
+        });
+    }
 
     let ranks = ranks_around(OUTSIDE, usable);
     let results = nominal.into_iter().zip(columns).enumerate();
@@ -297,14 +319,6 @@ pub fn propagate<E: fmt::Display>(
         failed,
         first_failure,
     })
-}
-
-fn enough<E>(usable: u32) -> Result<(), PropagationError<E>> {
-    if usable < FEWEST_SAMPLES {
-        let fewest = FEWEST_SAMPLES;
-        return Err(PropagationError::TooFewSamples { usable, fewest });
-    }
-    Ok(())
 }
 
 /// The numbers for a device, all of them finite and as many as expected.

@@ -50,7 +50,7 @@ then of a factor of 10:
 With a badly known joint, the linear method misses the hot end, the one that matters. A joint can get arbitrarily bad, but not better than perfect.
 
 **Our choice.** Linear shares for the ranking, since they are instant and easy to read. Monte Carlo for the interval, with a fixed seed so that results can be repeated. The
-two are compared, and a clear difference is reported. In the example above it is, for both ranges of the joint.
+two are compared, and a clear difference is reported. In the example above, computed with 20 000 samples, it is, for both ranges of the joint. With 1000 samples, the statistical error hides the difference for the factor of 3 in about a quarter of all runs.
 
 The shares of the variance, by linear propagation, tell what to measure. A joint within a factor of 3 is not the first thing to look at. Within a factor of 10, it is:
 
@@ -84,8 +84,11 @@ input, the linear method uses the standard deviation of a rectangle.
 **When is a difference clear?** Supplement 1 of the GUM compares the ends of the two intervals too ([JCGM 101](references.md#jcgm-101), section 8). It allows a difference of half a unit in the last digit of the standard deviation that matters. With one digit, this is
 between a twentieth and a half of the standard deviation, depending on the digit. Our 5 % of the width are a fifth of it, whatever the digit.
 
+A clear difference has one of two causes: the result is not linear within the ranges, or an important input is uniform or has two different sides. In both cases the Monte Carlo interval counts, and the shares are a guide. **No report does not
+mean agreement**: with few samples, the statistical error can hide a difference.
+
 **Failed samples.** The distributions can combine values that contradict each other. Such samples are left out, which changes the distribution. If they are more than 2.5 % of all, they could be everything that lies beyond one end of the interval, and
-the result is an error.
+the result is an error. Just below this limit, an interval of 95 % could hold as little as 93 %.
 
 **Number of samples.** The default is 1000. The ends then have a standard error of about 4 % of the half-width of the interval. This is enough for ranges that are judgement. Fewer than 146 are refused: not even the smallest of them would then be a safe bound for the lower end.
 
