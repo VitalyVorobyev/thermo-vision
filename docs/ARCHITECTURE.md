@@ -81,4 +81,5 @@ subtract.
 4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
    moves for a scene scaled alike.
 5. Native and wasm give the same bits. The gate `wasm` compares all results for the example; clippy refuses the functions of the system,
-   such as `f64::exp`, in library crates.
+   such as `f64::exp`, in library crates. One exception: the tilted sensor of `vision-calibration-core` calls the system's `sin` and `cos`,
+   which for tilts as small as ours give practically always the bits of `libm`.

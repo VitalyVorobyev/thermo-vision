@@ -30,7 +30,7 @@ that of the right one.
   changes its shape.
 - **Convergence and principal point** cause an error proportional to $Z^2$. At a short distance the first group matters, at a long distance the second.
 
-Away from the axis of the camera that turns, the term with $\varphi$ grows by the factor $1 + (x/Z)^2$, where $x$ is the distance from that axis.
+In the plane of the two axes, the term with $\varphi$ grows by the factor $1 + (x/Z)^2$, where $x$ is the distance of the point from the axis of the camera that turns.
 
 The change of sign between the groups can make a device look good at one distance by accident. A budget must therefore be computed over the
 whole measuring volume.
@@ -85,9 +85,9 @@ Camera models and triangulation come from calibration-rs.
 
 **The epipolar error** is the distance of the point in the second image from the line on which the calibration expects it. It has a sign, so that the errors of several loads add up.
 
-**The way of triangulating** matters when the two rays no longer meet. The library takes the point with the smallest distances from the two rays, a linear method that needs no iteration. Other software
-minimises the distances in the images. Without an epipolar error both give the same point. We compared the two with $c$ = 3500 pixels and $B$ = 240 mm, at 0.6 to 0.7 m (*computed here*). For each pixel of epipolar error, the
-measured point moves by about 100 µm, and the two methods differ by up to 3 µm for parallel cameras. For cameras that converge by 26° at unequal distances from the point, they differ by up to 29 µm.
+**The way of triangulating** matters when the two rays no longer meet. The library takes a linear method that needs no iteration; for a small gap, it gives the point with the smallest distances from the two rays. Other software
+minimises the distances in the images. Without an epipolar error both give the same point. We compared the two with $c$ = 3500 pixels and $B$ = 240 mm, for two points at 0.6 and 0.7 m (*computed here*). For each pixel of
+epipolar error, the measured point moves by 50 to 100 µm. Between the two methods it differs by up to 3 µm for parallel cameras, and by up to 29 µm for cameras that converge by 26° at unequal distances from the points.
 
 **The example rig.** Bias in the frame of the left camera when everything has settled, for a point midway between the cameras. The epipolar error is that of a point 50 mm further to the right and 50 mm lower, at 0.6 m, since it is zero in the middle:
 
@@ -119,6 +119,7 @@ did. The reference has to be stated with the result.
 
 - **Distortion.** The library computes the error for images without distortion, as if it had been removed perfectly. That the distortion itself changes with temperature is not modelled.
 - **Field of view.** The library does not check whether a point lies within both images.
+- **Small drifts only.** A rotation above 0.1 rad or a change of the focal length above a tenth is refused, and so is a point whose rays no longer meet in front of the cameras.
 - **Air.** A temperature gradient in the air bends light. [Robson et al. (2016)](references.md#robson-2016) give 50 µm at 10 m for 0.5 K/m. This does not matter
   for a compact rig, but it does for long distances. It is not modelled.
 - **The object** expands as well. Its temperature is the user's concern.

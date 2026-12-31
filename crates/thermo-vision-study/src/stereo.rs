@@ -6,6 +6,9 @@ use vision_calibration_core::{
 };
 use vision_geometry::triangulation::triangulate_point_linear;
 
+/// The largest angle in radians and the largest relative change that count as small.
+const SMALL: f64 = 0.1;
+
 /// The frame in which the points are at rest while the cameras drift, and in which the user states their
 /// coordinates. The bias depends on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,9 +44,10 @@ pub enum StudyError {
         /// Number of drifts.
         found: usize,
     },
-    /// A drift contains an infinite value or one that is not a number.
-    #[error("the drift of camera `{camera}` is not finite")]
-    DriftNotFinite {
+    /// A drift is far outside of what a linear model can describe, or not finite: a rotation or tilt above 0.1 rad, or a
+    /// change of the focal length or the principal point above a tenth of the focal length.
+    #[error("the drift of camera `{camera}` is not finite or not small")]
+    DriftNotSmall {
         /// Id of the camera.
         camera: String,
     },
@@ -55,7 +59,8 @@ pub enum StudyError {
         /// Id of the camera.
         camera: String,
     },
-    /// The two rays to a point have practically the same direction or place.
+    /// The two rays to a point do not meet in front of the cameras: they have practically the same direction or place, or
+    /// the drift has turned them apart.
     #[error("point {point} cannot be triangulated: {message}")]
     NoIntersection {
         /// Position of the point in the list.
@@ -73,7 +78,7 @@ pub struct StereoBias {
     pub position: Vector3<f64>,
     /// What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
     /// calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
-    /// the right, it is the row in the second image minus the row in the first.
+    /// the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
     pub epipolar_error: f64,
 }
 
@@ -144,7 +149,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
     ///
     /// # Errors
     ///
-    /// [`StudyError::WrongNumberOfDrifts`], [`StudyError::DriftNotFinite`], [`StudyError::NotInFront`] and
+    /// [`StudyError::WrongNumberOfDrifts`], [`StudyError::DriftNotSmall`], [`StudyError::NotInFront`] and
     /// [`StudyError::NoIntersection`].
     pub fn bias(
         &self,
@@ -164,23 +169,40 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         let second_se3_first = camera_se3_frame[1] * self.poses[0];
 
         let bias = |(index, point): (usize, &Point3<f64>)| {
-            let ray = |camera: usize| {
-                drifted[camera]
-                    .project_point(&(drifted_se3_frame[camera] * point))
-                    .filter(|pixel| pixel.coords.iter().all(|value| value.is_finite()))
-                    .map(|pixel| calibrated[camera].backproject_pixel(&pixel).direction)
-                    .ok_or_else(|| StudyError::NotInFront {
-                        point: index,
-                        camera: self.models[camera].id().to_owned(),
-                    })
+            let ray =
+                |projections: &[Projection; 2], poses: &[Isometry3<f64>; 2], camera: usize| {
+                    projections[camera]
+                        .project_point(&(poses[camera] * point))
+                        .filter(|pixel| pixel.coords.iter().all(|value| value.is_finite()))
+                        .map(|pixel| calibrated[camera].backproject_pixel(&pixel).direction)
+                        .ok_or_else(|| StudyError::NotInFront {
+                            point: index,
+                            camera: self.models[camera].id().to_owned(),
+                        })
+                };
+            let failed = |message: String| StudyError::NoIntersection {
+                point: index,
+                message,
             };
-            let rays = [ray(0)?, ray(1)?];
-            let measured = triangulate_point_linear(&camera_se3_frame, &rays).map_err(|error| {
-                StudyError::NoIntersection {
-                    point: index,
-                    message: error.to_string(),
-                }
-            })?;
+            let triangulate = |rays: &[Vector3<f64>; 2]| {
+                triangulate_point_linear(&camera_se3_frame, rays)
+                    .map_err(|error| failed(error.to_string()))
+            };
+            // Without a baseline, a drift would still give two rays that differ, and a point without a meaning.
+            triangulate(&[
+                ray(&calibrated, &camera_se3_frame, 0)?,
+                ray(&calibrated, &camera_se3_frame, 1)?,
+            ])?;
+            let rays = [
+                ray(&drifted, &drifted_se3_frame, 0)?,
+                ray(&drifted, &drifted_se3_frame, 1)?,
+            ];
+            let measured = triangulate(&rays)?;
+            let in_front = |pose: &Isometry3<f64>| (pose * measured).z > 0.0;
+            if !camera_se3_frame.iter().all(in_front) {
+                let message = "the rays do not meet in front of the cameras";
+                return Err(failed(message.to_owned()));
+            }
             // The line in the second image is where the plane through both cameras and the point cuts it.
             let normal = second_se3_first
                 .translation
@@ -215,17 +237,19 @@ impl<'m, 'r> StereoPair<'m, 'r> {
     /// The projection of a camera of the pair after a drift of its intrinsics.
     fn projection(&self, camera: usize, drift: &CameraDrift) -> Result<Projection, StudyError> {
         let model = self.models[camera];
-        let not_finite = || StudyError::DriftNotFinite {
+        let not_small = || StudyError::DriftNotSmall {
             camera: model.id().to_owned(),
         };
-        let mut numbers = drift
-            .motion
-            .iter()
-            .chain([&drift.focal_length])
-            .chain(drift.principal_point.iter())
-            .chain(drift.tilt.iter());
-        if !numbers.all(|value| value.is_finite()) {
-            return Err(not_finite());
+        let angles = drift.motion.iter().take(3).chain(drift.tilt.iter());
+        let pixels = std::iter::once(&drift.focal_length).chain(drift.principal_point.iter());
+        // Written so that NaN fails.
+        let small = angles.copied().all(|angle| angle.abs() <= SMALL)
+            && pixels
+                .copied()
+                .all(|change| change.abs() <= SMALL * model.focal_length())
+            && drift.motion.iter().all(|value| value.is_finite());
+        if !small {
+            return Err(not_small());
         }
         let homography = model.optics().pixel_homography();
         CameraParams::new(
@@ -245,7 +269,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
             },
         )
         .build()
-        .map_err(|_| not_finite())
+        .map_err(|_| not_small())
     }
 }
 

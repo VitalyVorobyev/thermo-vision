@@ -70,7 +70,18 @@ fn converging() -> Manifest {
     ] {
         pose(&mut manifest, link, turn, [side, 0.0, 0.01]);
     }
-    set(&mut manifest.cameras[1].lens.entrance_pupil, 0.011);
+    // Image distance 8.107 mm, from the lens equation for an object 0.6 m in front of the entrance pupil.
+    pose(
+        &mut manifest,
+        "sensor_right",
+        [0.0; 3],
+        [0.0, 0.0, 0.041_893],
+    );
+    let right = &mut manifest.cameras[1];
+    set(&mut right.lens.focal_length, 0.008);
+    set(&mut right.lens.entrance_pupil, 0.011);
+    right.sensor.pixel_pitch = 2.4e-6;
+    right.sensor.principal_point = [900.0, 700.0];
     manifest
 }
 
@@ -378,8 +389,9 @@ fn a_uniform_rig_in_a_warmer_room() {
     // The example rounds the place of the sensor to 0.01 mm. Here, the difference would count.
     let rough = response(manifest.clone(), "rig");
     let model = rig(&rough);
-    let image_distance = model.cameras().next().unwrap().optics().image_distance_m();
-    for link in ["sensor_left", "sensor_right"] {
+    let links = ["sensor_left", "sensor_right"].into_iter();
+    for (link, camera) in links.zip(model.cameras()) {
+        let image_distance = camera.optics().image_distance_m();
         pose(
             &mut manifest,
             link,
@@ -450,16 +462,20 @@ fn what_is_refused() {
             found: 3
         }
     );
-    let not_finite: [fn(&mut CameraDrift); 4] = [
+    let not_small: [fn(&mut CameraDrift); 8] = [
         |d| d.focal_length = f64::NAN,
         |d| d.principal_point.y = f64::INFINITY,
         |d| d.tilt.x = f64::NAN,
         |d| d.motion[5] = f64::NAN,
+        |d| d.focal_length = -1000.0,
+        |d| d.principal_point.x = 1000.0,
+        |d| d.tilt.y = 0.2,
+        |d| d.motion[2] = -0.2,
     ];
-    for change in not_finite {
+    for change in not_small {
         assert_eq!(
             refused(&[none, drift(change)], good),
-            StudyError::DriftNotFinite {
+            StudyError::DriftNotSmall {
                 camera: camera("right")
             }
         );
@@ -482,4 +498,45 @@ fn what_is_refused() {
         matches!(far, StudyError::NoIntersection { point: 1, .. }),
         "{far}"
     );
+}
+
+/// Cameras that turn towards each other by 0.3 mrad see a point at 1 km along rays that part in front of them.
+#[test]
+fn rays_that_part() {
+    let device = response(example(), "rig");
+    let rig = rig(&device);
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    let bias = |angle: f64, depth| {
+        let turned = drift(|d| d.motion[1] = angle);
+        pair.bias(
+            &[CameraDrift::default(), turned],
+            &[Point3::new(0.12, 0.0, depth)],
+        )
+    };
+    // The limit is at 0.24 m / 0.3 mrad = 800 m.
+    assert!(bias(-3e-4, 600.0).unwrap()[0].position.z > 1000.0);
+    assert!(matches!(
+        bias(-3e-4, 1000.0),
+        Err(StudyError::NoIntersection { point: 0, .. })
+    ));
+    assert!(bias(3e-4, 1000.0).unwrap()[0].position.z < 0.0);
+}
+
+/// Two cameras at the same place see no depth, whatever the drift makes of their rays.
+#[test]
+fn cameras_without_a_baseline() {
+    for baseline in [0.0, 1e-12, 1e-8] {
+        let device = response(parallel(baseline, 0.008), "rig");
+        let rig = rig(&device);
+        let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::Datum).unwrap();
+        for shift in [0.0, 0.1, -0.1] {
+            let shifted = drift(|d| d.principal_point.x = shift);
+            let point = Point3::new(0.0, 0.0, 0.6);
+            let bias = pair.bias(&[CameraDrift::default(), shifted], &[point]);
+            assert!(
+                matches!(bias, Err(StudyError::NoIntersection { point: 0, .. })),
+                "{bias:?}"
+            );
+        }
+    }
 }
