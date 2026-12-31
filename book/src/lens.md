@@ -117,10 +117,22 @@ We use the thick lens with pupils. It is the simplest model that keeps scale and
 | $f$, aperture, pixel pitch, focus distance | datasheet | good |
 | $c$ at the reference temperature | calibration | good |
 | $m_p$ | exit pupil distance from the maker, or the pupil diameters measured from both ends | about 10 % |
-| $dv_0/dT$ | materials and lengths of barrel and mount | fair |
+| $dv_0/dT$ | materials and lengths of barrel and mount, and the shift of the principal point inside the lens | fair |
 | $df/dT$ | almost never published; otherwise a prior | poor |
 
-For a glass lens of unknown design we assume $df/f = 5 \pm 10$ ppm/K. This is our judgement from the table above, not a published figure. A user who measures
+**The spaces between the elements** matter as much as the glass. They expand with the barrel, which changes the focal length and shifts the principal points inside the lens. For two thin lenses with powers that do not
+change, in a barrel of aluminium (*computed here*; focused at infinity, the shift counted towards the scene and beyond a plain expansion of the barrel by the length $f$):
+
+| Focal lengths and distance | $f$ | $df/f$ | Shift over $f$ |
+|---|---|---|---|
+| −30 and 15 mm, 20 mm apart (wide angle) | 12.9 mm | −13 ppm/K | +9 ppm/K |
+| 30 and 30 mm, 20 mm apart | 22.5 mm | +12 ppm/K | +8 ppm/K |
+| 20 and −60 mm, 8 mm apart | 25 mm | −4 ppm/K | −2 ppm/K |
+| 100 and −50 mm, 60 mm apart (telephoto) | 500 mm | −142 ppm/K | −85 ppm/K |
+
+The shift acts like a longer mount: it is a part of $dv_0$. The telephoto design is so sensitive that makers must compensate it, and only their data help.
+
+For a short glass lens of unknown design we assume $df/f = 5 \pm 15$ ppm/K, and $0 \pm 10$ ppm/K of $f$ for the shift. This is our judgement from the two tables above, not a published figure. A user who measures
 both $f_x$ and the best focus at two temperatures can determine $df/dT$ and $dv_0/dT$ separately, if $m_p$ is known. The scale alone cannot separate them.
 
 ## Tilt, decentring and the principal point

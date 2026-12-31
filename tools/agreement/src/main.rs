@@ -8,7 +8,7 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
-const DATUM: &str = "camera_left";
+const DATUM: &str = "lens_left";
 const TIMES: [f64; 4] = [1.0, 60.0, 1200.0, 36_000.0];
 
 struct Lines(String);

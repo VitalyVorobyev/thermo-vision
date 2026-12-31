@@ -112,6 +112,12 @@ pub enum Problem {
         /// The common end.
         end: String,
     },
+    /// The sensor and the lens of a camera have the same frame, so that nothing could move between them.
+    #[error("sensor and lens need two frames, both have `{frame}`")]
+    SameFrame {
+        /// The common frame.
+        frame: String,
+    },
     /// A property that is needed here is missing in the material.
     #[error("needs the {property} of material `{material}`, which is not given")]
     MissingProperty {

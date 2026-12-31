@@ -13,22 +13,14 @@ The two etendue gaps of [`upstream.md`](upstream.md): `CameraOptics` from `v0`, 
 - `PhysicalCamera` in `etendue-core` then calls the new function, so that the formula exists once.
 - **Done when** a released etendue tag has them and the pin here can use it.
 
-### TV-011 Optics in the manifest
-
-`Camera` has only `id` and `frame`. Add what D-004 needs, each as a `Quantity`: `f`, f-number, `m_p`, pixel pitch, image size, focus distance or `v0`,
-principal point, `df/dT`, `d(m_p)/dT`, expansion of the pixel pitch.
-
-- Two frames instead of one, lens and sensor: `v0`, principal point and tilt of the sensor follow from the motion of the sensor against the lens.
-  Decide where the origin of the lens frame lies (flange, principal plane or pupil) and who carries the expansion between them.
-- The temperature of the lens is a node or a mean of nodes, as in a link.
-- An unknown `df/dT` is a prior that the user writes down. `m_p` is required.
-- **Done when** each violation has a test, and the example rig, schema and book chapter have the new fields.
-
 ### TV-012 Drift of one camera
 
 Crate `optics`. Input: small motion of the sensor against the lens, change of the lens temperature. Output: change of `fx`, `fy`, `cx`, `cy`, tilt,
 focus, and motion of the entrance pupil, which goes into the pose.
 
+- Before that, the geometry (D-004): `CameraOptics` from the manifest, and an error if the sensor lies elsewhere in the lens frame than `(0, 0, −v0)`, by more than about 5 % of `v0`, or if
+  the axes differ by more than the tilt that etendue accepts. Say the expected distance. Then delete the last limit in the book's manifest chapter.
+- A tilt in the reference state (Scheimpflug) is the rotation between the two frames. Support it or refuse it with an error of its own.
 - All formulas come from `etendue-optics`. Derivatives in closed form, checked against its finite differences.
 - A tilt about both axes with `m_p ≠ 1` needs a skew: use first order and report what is neglected (trap in `upstream.md`).
 - Distortion stays constant. Warn when a heat source sits next to the lens (gradient in the glass).

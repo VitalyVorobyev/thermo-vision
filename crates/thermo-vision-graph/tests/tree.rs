@@ -507,7 +507,7 @@ fn the_warm_up_as_printed_in_the_book() {
     let loads = Loads::reference(&device);
     let reference = network.steady(&loads).unwrap().temperatures;
     let frames = &device.manifest().mechanics.as_ref().unwrap().frames;
-    let right = frames.iter().position(|f| f.id == "camera_right").unwrap();
+    let right = frames.iter().position(|f| f.id == "lens_right").unwrap();
     let printed = [
         (0.0, -81.5, 4.3),
         (1.0, -79.3, 0.4),
@@ -527,7 +527,7 @@ fn the_warm_up_as_printed_in_the_book() {
             .zip(&reference)
             .map(|(now, then)| now - then)
             .collect();
-        let motion = 1e6 * tree.motions(&changes, "camera_left").unwrap()[right];
+        let motion = 1e6 * tree.motions(&changes, "lens_left").unwrap()[right];
         assert!((motion[3] - baseline).abs() <= 0.051, "{motion}");
         assert!((motion[1] - turn).abs() <= 0.051, "{motion}");
     }

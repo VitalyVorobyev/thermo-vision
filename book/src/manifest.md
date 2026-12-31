@@ -91,7 +91,41 @@ Links and joints must form a tree, for the [reasons given earlier](deformation.m
 There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs a finite element model. All frames of one part must be
 linked with each other, because otherwise a plate on two posts would look like the ends of two separate branches.
 
-The frame of a **camera** has its origin at the centre of projection, x to the right in the image, y down and z along the viewing direction.
+## Cameras
+
+A **camera** is a sensor behind a lens, and each has a frame of its own, because heat moves one against the other:
+
+| Frame | Origin | Axes |
+|---|---|---|
+| sensor | where the optical axis meets the pixels | z towards the lens, x to the right and y down for someone who stands behind the camera and looks at the scene |
+| lens | the rear principal point | z along the optical axis towards the scene, x and y as those of the sensor |
+
+The image on the sensor is upside down. So the column and row of a pixel grow *against* x and y. A drawing of the sensor often shows its axes the other way round.
+
+The rear principal point is rarely marked on a lens, but its place follows from the focal length $f$, the pupil magnification $m_p$ and the distance $D$ from the entrance pupil to the sharp plane. It lies
+$v_0 = f(1 + m)$ in front of the sensor, with the magnification $m = c/D$ and the principal distance $c$ of the [lens chapter](lens.md#principal-distance). For $f = 12.5$ mm, $m_p = 2.7$ and $D = 0.6$ m
+this is 12.76 mm. A lens is held elsewhere, usually at its flange. A link of the barrel's material then leads from the flange to this point, whether it lies in front of the flange or behind it.
+
+What the optics need:
+
+| Field | Meaning | If it is unknown |
+|---|---|---|
+| `focal_length` | $f$ of the glass, from the datasheet | from the calibration: $f = c/(1 + m/m_p)$ with $c = f_x\,p$ and $m = c/D$ |
+| `f_number` | focal length over the diameter of the entrance pupil | read it off the ring |
+| `focus_distance` | from the entrance pupil to the sharp plane | a range |
+| `pupil_magnification` | diameter of the exit pupil over that of the entrance pupil | a [wide range](lens.md#principal-distance); do not assume 1 |
+| `entrance_pupil` | place of the centre of projection on the z axis of the lens frame | $f(1 - 1/m_p)$, plus or minus the distance between the two principal planes: about 10 mm for a short C-mount lens, much more for a telephoto lens |
+| `focal_length_slope` | $\frac{1}{f}\frac{df}{dT}$ | [5 ± 15 ppm/K](lens.md#where-dfdt-comes-from) for a short glass lens |
+| `principal_point_slope` | motion of the rear principal point inside the lens towards the scene, per kelvin and divided by $f$ | [0 ± 10 ppm/K](lens.md#where-dfdt-comes-from) for a short glass lens |
+| `pupil_magnification_slope` | $\frac{1}{m_p}\frac{dm_p}{dT}$ | 0 ± 10 ppm/K, our assumption; at small magnification it hardly matters |
+
+None of them has a default. An assumed value is written into the file as assumed, so that a result can show its share. So far, the library checks these numbers and computes nothing with them.
+
+**Why the focus distance and not the image distance?** The image distance decides the focus through the small difference $v_0 - f$. In the example, 0.1 mm more or less in a drawing would put the sharp plane at 0.44 m or 0.97 m.
+The focus distance is known much better than that. The place of the lens frame only says between which points the material expands, and there 0.1 mm of 12.8 mm do no harm.
+
+The entrance pupil belongs to the lens frame. Its distance from the origin has the expansion coefficient of the part that carries the frame and the temperature of the lens. The pixel pitch follows the expansion of the sensor's `material`. For a sensor whose package
+dominates, enter a material with the expansion of the package.
 
 ## The reference state
 
@@ -116,3 +150,5 @@ Dimensions and poses hold in this state.
 - A small part may do without a node and take the temperature of its neighbour. The library cannot tell this from a mistake, so it does not complain about a link or a conducting part
   that uses nodes of other parts.
 - A part that is held twice is found only if both joints are in the file.
+- Lenses that are telecentric on the side of the object have their entrance pupil at infinity and cannot be described.
+- The places of sensor and lens are not yet compared with the image distance that follows from the optics.

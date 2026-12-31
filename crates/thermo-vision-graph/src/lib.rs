@@ -29,11 +29,11 @@
 //!     .zip(&state.temperatures)
 //!     .map(|(now, reference)| now - reference)
 //!     .collect();
-//! let motions = MechanicalTree::new(&device)?.motions(&changes, "camera_left")?;
+//! let motions = MechanicalTree::new(&device)?.motions(&changes, "lens_left")?;
 //! assert_eq!(motions.len(), device.manifest().mechanics.as_ref().map_or(0, |m| m.frames.len()));
 //!
 //! // What each load contributes, per kelvin of the room and per watt of each source.
-//! let model = LinearModel::new(&device, "camera_left", &[])?;
+//! let model = LinearModel::new(&device, "lens_left", &[])?;
 //! let response = model.response();
 //! for (load, column) in response.load_ids.iter().zip(response.steady.motions.column_iter()) {
 //!     println!("{load}: {column}");
