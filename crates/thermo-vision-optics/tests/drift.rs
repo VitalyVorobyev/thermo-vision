@@ -16,9 +16,11 @@ fn set(quantity: &mut Quantity, value: f64) {
 
 /// The example, whose left camera is changed by `change`.
 fn device(change: impl FnOnce(&mut Manifest)) -> Device {
-    let mut manifest = Device::from_json(EXAMPLE).unwrap().into_manifest();
+    let mut manifest = Device::from_json(EXAMPLE)
+        .expect("the example is valid")
+        .into_manifest();
     change(&mut manifest);
-    Device::new(manifest).unwrap()
+    Device::new(manifest).expect("the change keeps it valid")
 }
 
 fn lens(manifest: &mut Manifest) -> &mut Lens {
@@ -39,7 +41,7 @@ fn behind(distance: f64) -> Isometry3<f64> {
 }
 
 fn model(device: &Device) -> CameraModel {
-    CameraModel::new(device, "left", &behind(image_distance(device))).unwrap()
+    CameraModel::new(device, "left", &behind(image_distance(device))).expect("it is in place")
 }
 
 /// Cameras that differ in the ratio of their pupils and in magnification.
@@ -103,7 +105,8 @@ impl Exact {
         let (lens, sensor) = (&camera.lens, &camera.sensor);
         let expansion = |id: &str| {
             let material = device.manifest().materials.iter().find(|m| m.id == id);
-            material.unwrap().expansion.as_ref().unwrap().value
+            let expansion = material.and_then(|m| m.expansion.as_ref());
+            expansion.expect("the example has it").value
         };
         let heated = |value: f64, slope: f64, kelvin: f64| value * (1.0 + slope * kelvin * step);
         let warm = change.lens_temperature;
@@ -513,7 +516,7 @@ fn the_optics_are_those_of_the_manifest() {
 // What is refused
 
 fn error(device: &Device, camera: &str, lens_se3_sensor: &Isometry3<f64>) -> OpticsError {
-    CameraModel::new(device, camera, lens_se3_sensor).unwrap_err()
+    CameraModel::new(device, camera, lens_se3_sensor).expect_err("it is refused")
 }
 
 #[test]
