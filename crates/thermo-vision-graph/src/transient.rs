@@ -262,11 +262,26 @@ impl ThermalNetwork<'_> {
         })
     }
 
-    /// Warnings for nodes outside of their ranges of temperature.
-    fn outside(&self, valid: &[[f64; 2]], temperatures: impl Iterator<Item = f64>) -> Vec<Warning> {
+    /// Warnings for nodes outside of the given ranges of temperature.
+    pub(crate) fn outside(
+        &self,
+        valid: &[[f64; 2]],
+        temperatures: impl Iterator<Item = f64>,
+    ) -> Vec<Warning> {
         let nodes = &self.device().manifest().thermal.nodes;
-        let ids = nodes.iter().map(|node| node.id.as_str());
-        outside(ids.zip(valid.iter().copied()).zip(temperatures))
+        nodes
+            .iter()
+            .zip(valid)
+            .zip(temperatures)
+            .filter(|((_, [low, high]), temperature)| temperature < low || temperature > high)
+            .map(
+                |((node, &valid), temperature)| Warning::NodeOutsideValidity {
+                    node: node.id.clone(),
+                    temperature,
+                    valid,
+                },
+            )
+            .collect()
     }
 
     fn check_times<'h>(
@@ -388,18 +403,6 @@ fn ordered(start: f64, times: impl Iterator<Item = f64>) -> Result<(), ThermalEr
 fn volumetric_capacity(material: &Material) -> Option<f64> {
     let value = |quantity: &Option<Quantity>| quantity.as_ref().map(|quantity| quantity.value);
     Some(value(&material.density)? * value(&material.specific_heat)?)
-}
-
-/// A warning for every node whose temperature is outside of its range.
-pub(crate) fn outside<'a>(nodes: impl Iterator<Item = ((&'a str, [f64; 2]), f64)>) -> Vec<Warning> {
-    nodes
-        .filter(|((_, [low, high]), temperature)| temperature < low || temperature > high)
-        .map(|((id, valid), temperature)| Warning::NodeOutsideValidity {
-            node: id.to_owned(),
-            temperature,
-            valid,
-        })
-        .collect()
 }
 
 /// Of all warnings with the same subject the worst.

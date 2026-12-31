@@ -612,17 +612,6 @@ impl<'d> ThermalNetwork<'d> {
         }
     }
 
-    /// Narrows the temperatures for which the values of the couplings of each node are meant.
-    pub(crate) fn limit(&self, valid: &mut [[f64; 2]]) {
-        for (coupling, &(a, b)) in self.couplings().iter().zip(&self.ends) {
-            for (_, value) in self.values(coupling) {
-                for node in [a, b].into_iter().flatten() {
-                    narrow(&mut valid[node], value);
-                }
-            }
-        }
-    }
-
     /// The physical values that a coupling uses, with their names.
     fn values<'a>(&'a self, coupling: &'a Coupling) -> Vec<(&'static str, &'a Quantity)> {
         match coupling {

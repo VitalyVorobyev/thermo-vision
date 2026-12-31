@@ -78,8 +78,9 @@ calibrated, because drift is counted from there. It contains
 - the loads and temperatures of the reference state;
 - the settled response: temperatures of all nodes and motions of all frames, per kelvin of the ambient temperature and per watt of each source;
 - the same at chosen times after a load has changed suddenly;
-- for each node the temperatures for which all of its values are meant. A prediction outside of them carries a warning;
 - the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
+
+A prediction checks the same limits as the full model: temperatures for which a value is not meant, and air outside the range of its data. It carries a warning for each.
 
 **Over time**, the network that is linearised in the reference state has an exact solution, so no time steps are needed. With the heat capacities $C$ and conductances $K$, the eigenvectors of $C^{1/2} K^{-1} C^{1/2}$ are
 the modes of the device and the eigenvalues are their time constants. The more common form $C^{-1/2} K\, C^{-1/2}$ gives the rates instead, and rounding then falls on the slow modes, which matter most.
@@ -93,7 +94,8 @@ the modes of the device and the eigenvalues are their time constants. The more c
 | Left camera, per W | 2.94 | 0.74 | 6.19 | 0.78 |
 | Right camera, per W | 0.74 | 2.97 | 6.25 | 0.79 |
 
-The table ranks the causes at a glance. The rotation comes from the powers and not from the room. One kelvin of the room warms the device by less than one kelvin, because a warmer device loses heat more easily.
+The table ranks the causes at a glance. The rotation comes from the powers and not from the room. One kelvin of the room warms the device by less than one kelvin, because the coefficient of radiation grows with the third power of the absolute temperature, so that the same power needs a smaller difference. With natural
+convection alone it would be slightly more than one kelvin, since warmer air is thinner.
 
 The linear approximation is good for the room and poor for switching off:
 

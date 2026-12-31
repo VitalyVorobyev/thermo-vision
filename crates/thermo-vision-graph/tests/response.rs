@@ -1,8 +1,8 @@
 //! The linear response against closed forms (evidence A) and against the full model.
 
 use thermo_vision_device::{
-    Coupling, Device, Film, Frame, Joint, Link, LinkBody, Manifest, Material, Mechanics, NodeBody,
-    Part, Pose, Shape, WeightedNode,
+    Coupling, Device, Film, Frame, Gradient, Joint, Layer, Link, LinkBody, Manifest, Material,
+    Mechanics, NodeBody, Part, Pose, Shape, WeightedNode,
 };
 use thermo_vision_graph::{
     LoadPoint, Loads, MechanicalTree, ResponseError, ThermalError, ThermalNetwork, ThermalResponse,
@@ -89,10 +89,10 @@ fn a_radiating_body() {
     let response = ThermalResponse::new(&device, "a", &times).unwrap();
     let temperature = |ambient: f64, power: f64| (ambient.powi(4) + power / factor).powf(0.25);
     let hot = temperature(AMBIENT, power);
-    assert_close(response.temperatures[0], hot, 1e-12);
+    assert_close(response.reference_temperatures[0], hot, 1e-12);
     let per_watt = 1.0 / (4.0 * factor * hot.powi(3));
     let columns = [(AMBIENT / hot).powi(3), per_watt];
-    assert_eq!(response.loads, ["ambient", "heat"]);
+    assert_eq!(response.load_ids, ["ambient", "heat"]);
     assert_eq!(response.steady.motions.shape(), (12, 2));
     for (load, expected) in columns.into_iter().enumerate() {
         assert_close(response.steady.temperatures[(0, load)], expected, 1e-10);
@@ -117,7 +117,7 @@ fn a_radiating_body() {
     let prediction = response.predict(&now).unwrap();
     assert_close(prediction.temperatures[0], linear, 1e-12);
     assert_close(prediction.motions[1][3], 20e-6 * (linear - hot), 1e-9);
-    let error = response.linearisation_error(&device, &now).unwrap();
+    let error = response.linearisation_error(&now).unwrap();
     assert!((linear - full).abs() > 0.1, "the case is too easy");
     assert!((error.temperatures[0] - (linear - full)).abs() < 1e-9);
     assert!((error.motions[1][3] - 20e-6 * (linear - full)).abs() < 1e-14);
@@ -195,7 +195,7 @@ fn the_response_after_a_step_is_the_derivative_of_a_warm_up() {
                 }
                 let history = [LoadPoint { time: 0.0, loads }];
                 network
-                    .transient(&response.temperatures, &history, &times)
+                    .transient(&response.reference_temperatures, &history, &times)
                     .unwrap()
                     .temperatures
             };
@@ -242,7 +242,7 @@ fn superposition_holds_in_a_linear_network() {
         assert_close(*found, 1.0, 1e-12);
     }
     let now = loads(AMBIENT - 40.0, &[70.0, -3.0]);
-    let error = response.linearisation_error(&device, &now).unwrap();
+    let error = response.linearisation_error(&now).unwrap();
     for (found, prediction) in error
         .temperatures
         .iter()
@@ -260,37 +260,40 @@ fn superposition_holds_in_a_linear_network() {
 /// may only be multiplied with changes. The derivative is compared with the full model.
 #[test]
 fn derivative_and_state_are_different() {
-    let film = Film::Natural {
-        height: 0.029,
-        factor: exact(1.0),
+    let painted = |factor: f64| {
+        let film = Film::Natural {
+            height: 0.029,
+            factor: exact(factor),
+        };
+        let couplings = vec![surface("box", 8.6768e-3, film, 0.9)];
+        valid(with_bar(&device(vec![lump("box")], couplings, 2.5, None)))
     };
-    let couplings = vec![surface("box", 8.6768e-3, film, 0.9)];
-    let device = valid(with_bar(&device(vec![lump("box")], couplings, 2.5, None)));
+    let derivative_in = |device: &Device| {
+        let response = ThermalResponse::new(device, "a", &[]).unwrap();
+        let network = ThermalNetwork::new(device);
+        let steady = |ambient: f64, power: f64| {
+            let state = network.steady(&loads(ambient, &[power])).unwrap();
+            state.temperatures[0]
+        };
+        let step = 1e-2;
+        let of_ambient = steady(AMBIENT + step, 2.5) - steady(AMBIENT - step, 2.5);
+        let of_power = steady(AMBIENT, 2.5 + step) - steady(AMBIENT, 2.5 - step);
+        let found = response.steady.temperatures;
+        assert_close(found[(0, 0)], of_ambient / (2.0 * step), 1e-6);
+        assert_close(found[(0, 1)], of_power / (2.0 * step), 1e-6);
+        found[(0, 1)]
+    };
+    derivative_in(&painted(1.7));
+    let device = painted(1.0);
+    let per_watt = derivative_in(&device);
     let response = ThermalResponse::new(&device, "a", &[]).unwrap();
-    let network = ThermalNetwork::new(&device);
-    let steady = |ambient: f64, power: f64| {
-        network
-            .steady(&loads(ambient, &[power]))
-            .unwrap()
-            .temperatures[0]
-    };
-    let found = [0, 1].map(|load| response.steady.temperatures[(0, load)]);
-    let step = 1e-2;
-    let of_ambient = steady(AMBIENT + step, 2.5) - steady(AMBIENT - step, 2.5);
-    let of_power = steady(AMBIENT, 2.5 + step) - steady(AMBIENT, 2.5 - step);
-    assert_close(found[0], of_ambient / (2.0 * step), 1e-6);
-    assert_close(found[1], of_power / (2.0 * step), 1e-6);
-
-    let state = (response.temperatures[0] - AMBIENT) / 2.5;
-    let ratio = found[1] / state;
+    let state = (response.reference_temperatures[0] - AMBIENT) / 2.5;
+    let ratio = per_watt / state;
     assert!((ratio - 0.85).abs() < 0.01, "{ratio}");
     // For small changes the error is of second order: twice the change, four times the error.
     let error = |change: f64| {
         let now = loads(AMBIENT, &[2.5 + change]);
-        response
-            .linearisation_error(&device, &now)
-            .unwrap()
-            .temperatures[0]
+        response.linearisation_error(&now).unwrap().temperatures[0]
     };
     let ratio = error(0.1) / error(0.05);
     assert!((ratio - 4.0).abs() < 0.1, "{ratio}");
@@ -325,12 +328,12 @@ fn the_example_as_printed_in_the_book() {
     let device = example();
     let response = ThermalResponse::new(&device, "camera_left", &[]).unwrap();
     let right = response
-        .frames
+        .frame_ids
         .iter()
         .position(|id| id == "camera_right")
         .unwrap();
     assert_eq!(
-        response.loads,
+        response.load_ids,
         ["ambient", "board", "camera_left", "camera_right"]
     );
     let columns = [
@@ -354,7 +357,7 @@ fn the_example_as_printed_in_the_book() {
         }
     }
 
-    let reference = response.reference.clone();
+    let reference = response.reference_loads.clone();
     let warmer = loads(
         reference.ambient_temperature + 10.0,
         &reference.source_powers,
@@ -363,86 +366,208 @@ fn the_example_as_printed_in_the_book() {
     for (loads, linear, full) in [(warmer, 51.2, 51.2), (off, -69.8, -81.5)] {
         let found = 1e6 * response.predict(&loads).unwrap().motions[right][3];
         assert!((found - linear).abs() <= 0.051, "{found}");
-        let error = response.linearisation_error(&device, &loads).unwrap();
+        let error = response.linearisation_error(&loads).unwrap();
         let found = found - 1e6 * error.motions[right][3];
         assert!((found - full).abs() <= 0.051, "{found}");
     }
 }
 
-/// Each node reports a temperature outside the overlap of the ranges of all its values.
-#[test]
-fn the_range_of_validity() {
+/// Two bodies without power, so that both have the ambient temperature, and a bar that follows the first.
+fn at_ambient(change: impl FnOnce(&mut Manifest)) -> Device {
     let nodes = vec![heavy("first", 20.0), heavy("second", 80.0)];
     let couplings = vec![
         conductance("first", "second", 0.25),
         surface("second", 0.01, given(10.0), 0.5),
     ];
     let mut manifest = with_bar(&device(nodes, couplings, 0.0, None));
-    let everywhere = [0.0, f64::INFINITY];
-    let response = |manifest: &Manifest, times: &[f64]| {
-        ThermalResponse::new(&valid(manifest.clone()), "a", times).unwrap()
-    };
-    assert_eq!(response(&manifest, &[]).valid, [everywhere; 2]);
+    change(&mut manifest);
+    valid(manifest)
+}
 
-    let Coupling::Conductance { conductance, .. } = &mut manifest.thermal.couplings[0] else {
-        panic!()
-    };
-    conductance.valid = Some([280.0, 330.0]);
-    let Coupling::Surface { emissivity, .. } = &mut manifest.thermal.couplings[1] else {
-        panic!()
-    };
-    emissivity.valid = Some([290.0, 400.0]);
-    manifest.materials[0].expansion.as_mut().unwrap().valid = Some([270.0, 320.0]);
-    let NodeBody::Lump {
-        capacity: Some(capacity),
-    } = &mut manifest.thermal.nodes[1].body
-    else {
-        panic!()
-    };
-    capacity.valid = Some([250.0, 310.0]);
-    let steady = response(&manifest, &[]);
-    assert_eq!(steady.valid, [[280.0, 320.0], [290.0, 330.0]]);
-    // The heat capacity matters only over time.
-    let over_time = response(&manifest, &[1.0]);
-    assert_eq!(over_time.valid, [[280.0, 320.0], [290.0, 310.0]]);
+/// Id, temperature and limits of the nodes with a warning.
+fn limited(warnings: &[Warning]) -> Vec<(&str, f64, [f64; 2])> {
+    warnings
+        .iter()
+        .filter_map(|warning| match warning {
+            Warning::NodeOutsideValidity {
+                node,
+                temperature,
+                valid,
+            } => Some((node.as_str(), temperature.round(), *valid)),
+            _ => None,
+        })
+        .collect()
+}
 
-    // Without power, both nodes have the ambient temperature.
-    let warnings = |ambient: f64| steady.predict(&loads(ambient, &[0.0])).unwrap().warnings;
-    assert_eq!(warnings(300.0), []);
-    let found = warnings(325.0);
-    let [
-        Warning::NodeOutsideValidity {
-            node,
-            temperature,
-            valid: [280.0, 320.0],
-        },
-    ] = &found[..]
-    else {
-        panic!("{found:?}")
-    };
-    assert_eq!(node, "first");
-    assert_close(*temperature, 325.0, 1e-12);
-    assert_eq!(warnings(285.0).len(), 1);
+/// Every value of a link reports the nodes on which it depends, in the reference state, in a prediction and in the
+/// full model.
+#[test]
+fn values_of_links_outside_their_range() {
+    fn solid(m: &mut Manifest) {
+        m.materials[0].expansion.as_mut().unwrap().valid = Some([280.0, 310.0]);
+    }
+    fn bent(m: &mut Manifest) {
+        solid(m);
+        let LinkBody::Solid { gradient, .. } = &mut m.mechanics.as_mut().unwrap().links[0].body
+        else {
+            panic!()
+        };
+        *gradient = Some(Gradient {
+            low: "first".into(),
+            high: "second".into(),
+            distance: 0.01,
+            direction: [0.0, 0.0, 1.0],
+            middle: 0.0,
+        });
+    }
+    /// The limit is that of the second layer, on the second node.
+    fn bonded(m: &mut Manifest, modulus: bool) {
+        m.materials[0].elastic_modulus = Some(exact(70e9));
+        let mut other = m.materials[0].clone();
+        other.id = "other".into();
+        let value = if modulus {
+            &mut other.elastic_modulus
+        } else {
+            &mut other.expansion
+        };
+        value.as_mut().unwrap().valid = Some([280.0, 310.0]);
+        m.materials.push(other);
+        let layer = |material: &str, node: &str| Layer {
+            material: material.into(),
+            thickness: 0.005,
+            mean: vec![WeightedNode {
+                node: node.into(),
+                weight: 1.0,
+            }],
+        };
+        m.mechanics.as_mut().unwrap().links[0].body = LinkBody::Bonded {
+            low: layer("bar_metal", "first"),
+            high: layer("other", "second"),
+            direction: [0.0, 0.0, 1.0],
+            interface: 0.0,
+        };
+    }
+    type Case = (fn(&mut Manifest), &'static [&'static str]);
+    let cases: [Case; 4] = [
+        (solid, &["first"]),
+        (bent, &["first", "second"]),
+        (|m| bonded(m, false), &["second"]),
+        (|m| bonded(m, true), &["second"]),
+    ];
+    for (case, (change, nodes)) in cases.into_iter().enumerate() {
+        let device = at_ambient(change);
+        let response = ThermalResponse::new(&device, "a", &[]).unwrap();
+        assert_eq!(limited(&response.warnings), [], "{case}");
+        let expected = |temperature: f64| -> Vec<(&str, f64, [f64; 2])> {
+            let warning = |node: &&'static str| (*node, temperature, [280.0, 310.0]);
+            nodes.iter().map(warning).collect()
+        };
+        for ambient in [270.0, 320.0] {
+            let now = loads(ambient, &[0.0]);
+            let found = response.predict(&now).unwrap().warnings;
+            assert_eq!(limited(&found), expected(ambient), "{case}");
+            let found = response.linearisation_error(&now).unwrap().warnings;
+            assert_eq!(limited(&found), expected(ambient), "{case}");
+        }
+        let mut manifest = device.manifest().clone();
+        manifest.thermal.ambient.reference_temperature = exact(320.0);
+        let response = ThermalResponse::new(&valid(manifest), "a", &[]).unwrap();
+        assert_eq!(limited(&response.warnings), expected(320.0), "{case}");
+    }
+}
 
-    // A warm-up reports the heat capacity, with the temperature that is furthest outside.
-    let device = valid(manifest);
-    let history = [LoadPoint {
-        time: 0.0,
-        loads: loads(315.0, &[0.0]),
-    }];
-    let found = ThermalNetwork::new(&device)
-        .transient(&[300.0; 2], &history, &[1e6])
-        .unwrap()
-        .warnings;
-    let capacity = found.iter().find_map(|warning| match warning {
-        Warning::NodeOutsideValidity {
-            node, temperature, ..
-        } => Some((node.as_str(), *temperature)),
-        _ => None,
-    });
-    let (node, temperature) = capacity.expect("the second body becomes too warm");
-    assert_eq!(node, "second");
-    assert!((temperature - 315.0).abs() < 1e-3, "{temperature}");
+/// The values behind a heat capacity matter only over time.
+#[test]
+fn heat_capacities_outside_their_range() {
+    fn lump(m: &mut Manifest) {
+        let NodeBody::Lump {
+            capacity: Some(capacity),
+        } = &mut m.thermal.nodes[1].body
+        else {
+            panic!()
+        };
+        capacity.valid = Some([280.0, 310.0]);
+    }
+    fn part(m: &mut Manifest, density: bool) {
+        let material = &mut m.materials[0];
+        material.density = Some(exact(2700.0));
+        material.specific_heat = Some(exact(900.0));
+        let value = if density {
+            &mut material.density
+        } else {
+            &mut material.specific_heat
+        };
+        value.as_mut().unwrap().valid = Some([280.0, 310.0]);
+        m.thermal.nodes[1].body = NodeBody::Part {
+            part: "long_bar".into(),
+            weight: 1.0,
+            length: 1.0,
+        };
+    }
+    let cases: [fn(&mut Manifest); 3] = [lump, |m| part(m, true), |m| part(m, false)];
+    for change in cases {
+        let device = at_ambient(change);
+        let now = loads(320.0, &[0.0]);
+        let warnings = |times: &[f64]| {
+            let response = ThermalResponse::new(&device, "a", times).unwrap();
+            response.predict(&now).unwrap().warnings
+        };
+        assert_eq!(limited(&warnings(&[])), []);
+        let expected = [("second", 320.0, [280.0, 310.0])];
+        assert_eq!(limited(&warnings(&[1.0])), expected);
+
+        let network = ThermalNetwork::new(&device);
+        let run = |initial: f64, ambient: f64| {
+            let history = [LoadPoint {
+                time: 0.0,
+                loads: loads(ambient, &[0.0]),
+            }];
+            let found = network.transient(&[initial; 2], &history, &[1e7]).unwrap();
+            found.warnings
+        };
+        // At the start, and at the end.
+        assert_eq!(limited(&run(320.0, 300.0)), expected);
+        assert_eq!(limited(&run(300.0, 320.0)), expected);
+    }
+}
+
+/// A prediction reports the limits of the air data and of the values of couplings, like the full model.
+#[test]
+fn predictions_check_the_air_and_the_couplings() {
+    let film = |height| Film::Natural {
+        height,
+        factor: exact(1.0),
+    };
+    let device = |height| {
+        let mut wall = surface("wall", 0.5, film(height), 0.9);
+        let Coupling::Surface { emissivity, .. } = &mut wall else {
+            panic!()
+        };
+        emissivity.valid = Some([250.0, 380.0]);
+        valid(with_bar(&device(vec![lump("wall")], vec![wall], 0.0, None)))
+    };
+    let kinds = |height: f64, ambient: f64, power: f64| {
+        let response = ThermalResponse::new(&device(height), "a", &[]).unwrap();
+        let now = loads(ambient, &[power]);
+        let predicted = response.predict(&now).unwrap().warnings;
+        let full = response.linearisation_error(&now).unwrap().warnings;
+        let kinds = |warnings: &[Warning]| {
+            let kinds = warnings.iter().map(|warning| match warning {
+                Warning::UnusualAir { .. } => "air",
+                Warning::TurbulentAir { .. } => "turbulent",
+                Warning::OutsideValidity { quantity, .. } => *quantity,
+                other => panic!("{other}"),
+            });
+            kinds.collect::<Vec<_>>()
+        };
+        assert_eq!(kinds(&predicted), kinds(&full));
+        kinds(&predicted)
+    };
+    assert_eq!(kinds(0.1, 300.0, 1.0), [""; 0]);
+    assert_eq!(kinds(0.1, 390.0, 1.0), ["emissivity"]);
+    assert_eq!(kinds(0.1, 430.0, 0.0), ["emissivity", "air"]);
+    assert_eq!(kinds(0.1, 160.0, 0.0), ["emissivity", "air"]);
+    assert_eq!(kinds(1.5, 296.15, 40.0), ["turbulent"]);
 }
 
 #[test]
@@ -450,13 +575,24 @@ fn the_response_names_its_parts_and_assumptions() {
     let device = example();
     let response = ThermalResponse::new(&device, "camera_left", &[]).unwrap();
     let thermal = &device.manifest().thermal;
-    assert_eq!(response.loads.len(), 1 + thermal.sources.len());
-    assert_eq!(response.nodes.len(), thermal.nodes.len());
-    assert_eq!(response.frames[3], "camera_left");
+    assert_eq!(response.load_ids.len(), 1 + thermal.sources.len());
+    assert_eq!(response.node_ids.len(), thermal.nodes.len());
+    assert_eq!(response.frame_ids[3], "camera_left");
     assert_eq!(response.released_joints, [""; 0]);
     assert!(
         !response.warnings.is_empty(),
         "the bar is too long for one node"
+    );
+    // Over time, a part without a node is reported.
+    let mut lonely = radiator(1.0).0.manifest().clone();
+    lonely.materials[0].density = Some(exact(2700.0));
+    lonely.materials[0].specific_heat = Some(exact(900.0));
+    let over_time = ThermalResponse::new(&valid(lonely), "a", &[1.0]).unwrap();
+    let is_part = |warning: &Warning| matches!(warning, Warning::PartWithoutNode { .. });
+    assert!(
+        over_time.warnings.iter().any(is_part),
+        "{:?}",
+        over_time.warnings
     );
     let motions = &response.steady.motions;
     assert_eq!(motions.rows(18, 6).amax(), 0.0, "the datum does not move");
@@ -516,9 +652,13 @@ fn impossible_inputs_are_refused() {
         error,
         ResponseError::Thermal(ThermalError::InvalidAmbient { value: 23.0 })
     );
-    let (other, _) = radiator(1.1);
-    let error = response.linearisation_error(&other, &loads(AMBIENT, &[1.0]));
-    assert_eq!(error.unwrap_err(), ResponseError::OtherDevice);
+    for (power, expected) in [(-1e6, "a cooler"), (1e308, "too much")] {
+        let error = response.predict(&loads(AMBIENT, &[power])).unwrap_err();
+        assert!(
+            matches!(error, ResponseError::Impossible { .. }),
+            "{expected}: {error}"
+        );
+    }
 
     // Only the response over time needs heat capacities.
     let couplings = vec![conductance("body", "ambient", 0.1)];

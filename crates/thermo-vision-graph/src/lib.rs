@@ -34,7 +34,7 @@
 //!
 //! // What each load contributes, per kelvin of the room and per watt of each source.
 //! let response = ThermalResponse::new(&device, "camera_left", &[])?;
-//! for (load, column) in response.loads.iter().zip(response.steady.motions.column_iter()) {
+//! for (load, column) in response.load_ids.iter().zip(response.steady.motions.column_iter()) {
 //!     println!("{load}: {column}");
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -51,7 +51,7 @@ mod tree;
 mod warning;
 
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
-pub use response::{Influence, Prediction, ResponseError, ThermalResponse};
+pub use response::{Influence, LinearisationError, Prediction, ResponseError, ThermalResponse};
 pub use transient::LoadPoint;
 pub use tree::{MechanicalError, MechanicalTree};
 pub use warning::{NodeCheck, SMALL_RATIO, Warning};

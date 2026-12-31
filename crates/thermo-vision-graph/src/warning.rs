@@ -61,14 +61,15 @@ pub enum Warning {
         /// The temperatures for which the value is meant.
         valid: [f64; 2],
     },
-    /// A node has a temperature for which a value that belongs to it is not meant: its heat capacity in a warm-up,
-    /// and all of its values in a linear response.
+    /// A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the
+    /// expansion coefficient or elastic modulus of a link that follows it.
     NodeOutsideValidity {
         /// Id of the node.
         node: String,
         /// Its temperature in kelvin.
         temperature: f64,
-        /// The temperatures for which all of its values are meant.
+        /// The temperatures for which all of these values are meant. If they have none in common, the first
+        /// number is the larger one.
         valid: [f64; 2],
     },
     /// The air at a wall is colder or warmer than the data on air are meant for.
@@ -174,8 +175,8 @@ impl fmt::Display for Warning {
                 valid: [low, high],
             } => write!(
                 f,
-                "node `{node}`: some of its values are meant for {low} to {high} K only, and it has \
-                 {temperature:.1} K"
+                "node `{node}`: not every heat capacity, expansion coefficient or elastic modulus that depends \
+                 on it is meant for its temperature of {temperature:.1} K; the limits are {low} and {high} K"
             ),
             Self::PartWithoutNode { part, capacity } => {
                 write!(

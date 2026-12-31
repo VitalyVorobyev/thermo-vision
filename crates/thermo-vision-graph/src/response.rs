@@ -2,7 +2,6 @@ use nalgebra::{DMatrix, DVector, Vector6};
 use thermo_vision_device::{AMBIENT, Device};
 use thiserror::Error;
 
-use crate::transient::outside;
 use crate::{Loads, MechanicalError, MechanicalTree, ThermalError, ThermalNetwork, Warning};
 
 /// Why a response could not be computed or used.
@@ -21,9 +20,16 @@ pub enum ResponseError {
         /// The time in seconds.
         time: f64,
     },
-    /// The response belongs to another device.
-    #[error("the response was computed for another device")]
-    OtherDevice,
+    /// The linear approximation leaves the range of possible temperatures.
+    #[error(
+        "the linear response gives node `{node}` a temperature of {temperature} K; use the full model"
+    )]
+    Impossible {
+        /// Id of the node.
+        node: String,
+        /// The temperature in kelvin.
+        temperature: f64,
+    },
 }
 
 /// Changes per unit change of each load. The first column belongs to the ambient temperature, per kelvin; the
@@ -50,6 +56,18 @@ pub struct Prediction {
     pub warnings: Vec<Warning>,
 }
 
+/// What the linear approximation gets wrong: its result minus that of the full model.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct LinearisationError {
+    /// Error of the temperature of each node in kelvin.
+    pub temperatures: Vec<f64>,
+    /// Error of the small motion of each frame, `[rx, ry, rz, tx, ty, tz]`.
+    pub motions: Vec<Vector6<f64>>,
+    /// Reasons to trust the full model less.
+    pub warnings: Vec<Warning>,
+}
+
 /// The linear response of a device to its loads: the ambient temperature and the power of each heat source.
 ///
 /// It is the derivative in the reference state, in which the device was calibrated. So it may be multiplied
@@ -61,19 +79,17 @@ pub struct Prediction {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ThermalResponse {
+    device: Device,
     /// The loads in the reference state.
-    pub reference: Loads,
-    /// Ids of the loads, one per column: `ambient`, then the heat sources.
-    pub loads: Vec<String>,
-    /// Ids of the nodes.
-    pub nodes: Vec<String>,
+    pub reference_loads: Loads,
     /// Temperature of each node in the reference state, in kelvin.
-    pub temperatures: Vec<f64>,
-    /// Temperatures in kelvin for which all values that belong to a node are meant, one range per node.
-    /// Without any limit from zero to infinity.
-    pub valid: Vec<[f64; 2]>,
+    pub reference_temperatures: Vec<f64>,
+    /// Ids of the loads, one per column: `ambient`, then the heat sources.
+    pub load_ids: Vec<String>,
+    /// Ids of the nodes.
+    pub node_ids: Vec<String>,
     /// Ids of the frames.
-    pub frames: Vec<String>,
+    pub frame_ids: Vec<String>,
     /// Id of the frame against which motions are measured.
     pub datum: String,
     /// Ids of the joints that are assumed to carry nothing.
@@ -90,7 +106,8 @@ impl ThermalResponse {
     /// The response of a device, with motions relative to the frame `datum`.
     ///
     /// `times` are seconds after a sudden change of a load. Without any, only the settled response is computed,
-    /// and heat capacities are not needed.
+    /// and heat capacities are not needed. With them, the heat capacities of the nodes should differ by less than a
+    /// factor of 10²⁰, or rounding decides the result.
     ///
     /// # Errors
     ///
@@ -111,10 +128,9 @@ impl ThermalResponse {
 
         let reference = Loads::reference(device);
         let state = network.steady(&reference)?;
+        let with_capacity = !times.is_empty();
         let mut warnings = state.warnings;
-        let mut valid = vec![[0.0, f64::INFINITY]; state.temperatures.len()];
-        network.limit(&mut valid);
-        tree.limit(&mut valid);
+        warnings.extend(limits(&network, &tree, with_capacity, &state.temperatures));
 
         let ambient = reference.ambient_temperature;
         let rise = DVector::from_vec(state.temperatures.clone()).add_scalar(-ambient);
@@ -129,28 +145,27 @@ impl ThermalResponse {
         let settled = factor.solve(&heat);
 
         let mut after = Vec::with_capacity(times.len());
-        if !times.is_empty() {
+        if with_capacity {
             let modes = Modes::new(&network.capacities()?, &factor.inverse(), &settled);
             for &time in times {
                 after.push((time, influence(modes.after(time, &settled))));
             }
-            network.limit_by_capacity(&mut valid);
             warnings.extend(network.parts_without_nodes());
         }
 
         let mechanics = manifest.mechanics.iter();
         let frames = mechanics.clone().flat_map(|mechanics| &mechanics.frames);
         let joints = mechanics.flat_map(|mechanics| &mechanics.joints);
-        let sources = manifest.thermal.sources.iter();
+        let thermal = &manifest.thermal;
         Ok(Self {
-            reference,
-            loads: std::iter::once(AMBIENT.to_owned())
-                .chain(sources.map(|source| source.id.clone()))
+            device: device.clone(),
+            reference_loads: reference,
+            reference_temperatures: state.temperatures,
+            load_ids: std::iter::once(AMBIENT.to_owned())
+                .chain(thermal.sources.iter().map(|source| source.id.clone()))
                 .collect(),
-            nodes: ids(device),
-            temperatures: state.temperatures,
-            valid,
-            frames: frames.map(|frame| frame.id.clone()).collect(),
+            node_ids: thermal.nodes.iter().map(|node| node.id.clone()).collect(),
+            frame_ids: frames.map(|frame| frame.id.clone()).collect(),
             datum: datum.to_owned(),
             released_joints: joints
                 .filter(|joint| joint.released)
@@ -166,65 +181,73 @@ impl ThermalResponse {
     ///
     /// # Errors
     ///
-    /// Loads that do not fit the device or are not possible.
+    /// Loads that do not fit the device or are not possible, and [`ResponseError::Impossible`].
     pub fn predict(&self, loads: &Loads) -> Result<Prediction, ResponseError> {
-        loads.check(self.loads[1..].iter().map(String::as_str))?;
+        loads.check(self.load_ids[1..].iter().map(String::as_str))?;
+        let ambient = loads.ambient_temperature;
+        let powers = loads.source_powers.iter();
         let changes = DVector::from_iterator(
-            self.loads.len(),
-            std::iter::once(loads.ambient_temperature - self.reference.ambient_temperature).chain(
-                loads
-                    .source_powers
-                    .iter()
-                    .zip(&self.reference.source_powers)
+            self.load_ids.len(),
+            std::iter::once(ambient - self.reference_loads.ambient_temperature).chain(
+                powers
+                    .zip(&self.reference_loads.source_powers)
                     .map(|(now, then)| now - then),
             ),
         );
         let temperatures: Vec<f64> = self
-            .temperatures
+            .reference_temperatures
             .iter()
             .zip(&(&self.steady.temperatures * &changes))
             .map(|(reference, change)| reference + change)
             .collect();
+        for (node, &temperature) in self.node_ids.iter().zip(&temperatures) {
+            if temperature <= 0.0 || !temperature.is_finite() {
+                return Err(ResponseError::Impossible {
+                    node: node.clone(),
+                    temperature,
+                });
+            }
+        }
         let motions = &self.steady.motions * &changes;
-        let nodes = self.nodes.iter().map(String::as_str);
-        let states = nodes.zip(self.valid.iter().copied());
+        let network = ThermalNetwork::new(&self.device);
+        let tree = MechanicalTree::new(&self.device)?;
+        let rise = DVector::from_vec(temperatures.clone()).add_scalar(-ambient);
+        let (_, mut warnings) = network.validity(&rise, ambient);
+        warnings.extend(limits(
+            &network,
+            &tree,
+            !self.after.is_empty(),
+            &temperatures,
+        ));
         Ok(Prediction {
-            motions: (0..self.frames.len())
+            motions: (0..self.frame_ids.len())
                 .map(|frame| motions.fixed_rows::<6>(6 * frame).into_owned())
                 .collect(),
-            warnings: outside(states.zip(temperatures.iter().copied())),
             temperatures,
+            warnings,
         })
     }
 
-    /// What the linear approximation gets wrong for some loads: [`Self::predict`] minus the solution of the
-    /// full model, for temperatures and motions. The warnings are those of the full solution.
-    ///
-    /// `device` is the one for which the response was computed.
+    /// The error of [`Self::predict`] for some loads, from a solution of the full model.
     ///
     /// # Errors
     ///
-    /// Loads for which the full model has no solution, and [`ResponseError::OtherDevice`].
-    pub fn linearisation_error(
-        &self,
-        device: &Device,
-        loads: &Loads,
-    ) -> Result<Prediction, ResponseError> {
-        let network = ThermalNetwork::new(device);
-        let is_same = ids(device) == self.nodes
-            && Loads::reference(device) == self.reference
-            && network.steady(&self.reference)?.temperatures == self.temperatures;
-        if !is_same {
-            return Err(ResponseError::OtherDevice);
-        }
+    /// Those of [`Self::predict`], and loads for which the full model has no solution.
+    pub fn linearisation_error(&self, loads: &Loads) -> Result<LinearisationError, ResponseError> {
         let linear = self.predict(loads)?;
+        let network = ThermalNetwork::new(&self.device);
+        let tree = MechanicalTree::new(&self.device)?;
         let full = network.steady(loads)?;
-        let changes: Vec<f64> = difference(&full.temperatures, &self.temperatures);
-        let motions = MechanicalTree::new(device)?.motions(&changes, &self.datum)?;
-        if motions.len() != self.frames.len() {
-            return Err(ResponseError::OtherDevice);
-        }
-        Ok(Prediction {
+        let changes = difference(&full.temperatures, &self.reference_temperatures);
+        let motions = tree.motions(&changes, &self.datum)?;
+        let mut warnings = full.warnings;
+        warnings.extend(limits(
+            &network,
+            &tree,
+            !self.after.is_empty(),
+            &full.temperatures,
+        ));
+        Ok(LinearisationError {
             temperatures: difference(&linear.temperatures, &full.temperatures),
             motions: linear
                 .motions
@@ -232,14 +255,24 @@ impl ThermalResponse {
                 .zip(&motions)
                 .map(|(linear, full)| linear - full)
                 .collect(),
-            warnings: full.warnings,
+            warnings,
         })
     }
 }
 
-fn ids(device: &Device) -> Vec<String> {
-    let nodes = &device.manifest().thermal.nodes;
-    nodes.iter().map(|node| node.id.clone()).collect()
+/// Warnings for nodes at whose temperature a value of a link, or their heat capacity, is not meant to be used.
+fn limits(
+    network: &ThermalNetwork<'_>,
+    tree: &MechanicalTree<'_>,
+    with_capacity: bool,
+    temperatures: &[f64],
+) -> Vec<Warning> {
+    let mut valid = vec![[0.0, f64::INFINITY]; temperatures.len()];
+    tree.limit(&mut valid);
+    if with_capacity {
+        network.limit_by_capacity(&mut valid);
+    }
+    network.outside(&valid, temperatures.iter().copied())
 }
 
 fn difference(a: &[f64], b: &[f64]) -> Vec<f64> {
