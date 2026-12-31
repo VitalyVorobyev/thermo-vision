@@ -81,7 +81,7 @@ $a + b/2$, and it is wrong by $b/2$ in each. More states do not help, only a sec
 
 **What remains** is computed with the full geometry: the cameras have drifted, and the calibration is updated by the estimate. If the estimate is right, nothing remains, except for the part that does not repeat.
 
-Limits: the estimate has no memory. It is only as good as the variety of its states: a heat source that never changed in them is unknown to it.
+Limits: the estimate has [no memory](#when-does-a-memory-pay). It is only as good as the variety of its states: a heat source that never changed in them is unknown to it.
 
 ## How good is it under new conditions?
 
@@ -158,11 +158,42 @@ has the remaining error in µm, here for x, y and z together, which is mostly de
 
 A greedy choice on each device itself was as good as the best set (within 0.1 %) in 156 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
 
-## Warm-up is the hard case
+## When does a memory pay?
 
-A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different
-state. The polynomial of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024) is valid only in thermal equilibrium, as the authors state. A model with memory, such as the thermal network itself, is
-the natural solution.
+A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different state. The polynomial of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024) is valid only in thermal equilibrium, as the authors state.
+
+If each part that moves something has a thermometer, no memory is needed to know the elastic drift: it follows from the temperatures of the *moment*. So a memory can replace missing thermometers, or average their noise.
+
+| Approach | For | Against |
+|---|---|---|
+| More thermometers | the state is measured | cables, cost; the fit needs variety, as always |
+| Slow copies of the readings | only needs the past readings | the same reading can still have several causes |
+| **Slow copies of the loads** | the causes themselves; a linear thermal network, learned from runs | the powers and the room temperature must be known all the time |
+
+A slow copy follows a value as if it had a large thermal mass. Here there are three of each value, with time constants of 5, 20 and 80 minutes. They are more columns in the same fit. The loads are the room temperature and the power of each heat source, also with their value of the moment, and a constant.
+
+**The example rig** (*computed here*). The table has the remaining error in µm for x, y and z together, as the median of 40 drawn devices, and in brackets what one device in ten exceeds. Each fit has 12 runs of the device. "Nearly always the same" means rooms from 20 to 30 °C and powers from 95 to 105 %. The
+runs of all kinds have the [wider ranges from above](#how-good-is-it-under-new-conditions). Every column has a noise of 0.05 K or 0.05 W, the slow copies too, although they would average a part of it.
+
+| Fitted to | Judged by | Thermometers | No memory | Slow copies of the readings | Loads and their slow copies |
+|---|---|---|---|---|---|
+| runs of all kinds | runs of all kinds | left camera | 39.6 (72.0) | 37.4 (67.9) | **3.5 (4.9)** |
+| runs of all kinds | runs of all kinds | both cameras | 14.3 (20.8) | 13.2 (21.0) | **2.1 (2.5)** |
+| runs of all kinds | runs of all kinds | both cameras, right of the bar, board | 2.3 (2.9) | 1.8 (2.4) | **0.8 (0.9)** |
+| warm-ups, nearly always the same | such warm-ups | left camera | 19.4 (34.3) | 11.6 (21.4) | **2.9 (3.6)** |
+| warm-ups, nearly always the same | such warm-ups | both cameras | 10.9 (19.2) | 4.7 (7.7) | **2.4 (2.9)** |
+| warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.5 (3.0) | 1.6 (2.0) | **0.8 (0.9)** |
+| warm-ups, nearly always the same | runs of all kinds | left camera | 38.9 (64.9) | 34.2 (60.6) | **8.8 (13.7)** |
+| warm-ups, nearly always the same | runs of all kinds | both cameras | 17.5 (42.4) | 26.3 (41.8) | **6.5 (9.7)** |
+| warm-ups, nearly always the same | runs of all kinds | both cameras, right of the bar, board | 5.6 (10.9) | 6.8 (10.6) | **1.4 (1.9)** |
+
+- **Known loads with a memory help most, in every row.** One thermometer on a camera and the known loads leave 3.5 µm instead of 39.6 µm. A device often knows the power of its own electronics, and a thermometer in the air gives the room.
+- **Slow copies of the readings gain little for changing conditions.** With one or two thermometers it is a few per cent, no more than the scatter between draws. With four it is a fifth, or 0.5 µm.
+- **For a device that always warms up in the same way, they pay.** In the median, the error falls to 60 % with one thermometer and to 43 % with two. The second thermometer gains about as much as the slow copies of the first. How much a single device gains differs widely.
+- **But then they rely on this habit.** If something else happens, they can make things worse: with both cameras, the median grows from 17.5 to 26.3 µm. The loads suffer too, but less.
+
+The library has no type for a memory, because the [fit](#how-the-library-estimates-a-drift) is the same: add the columns to the readings of each state. All this is computed with exact places and sources that heat exactly where the model says, so the [reservations above](#how-good-is-it-under-new-conditions) count twice for the
+known loads.
 
 ## Images and thermometers complement each other
 
