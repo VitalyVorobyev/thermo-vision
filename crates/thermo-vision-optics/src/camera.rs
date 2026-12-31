@@ -1,5 +1,6 @@
 use etendue_optics::{CameraOptics, Lens};
 use nalgebra::{Isometry3, Translation3, Vector3};
+use serde::Serialize;
 use thermo_vision_device::{Camera, Device, Manifest, Material};
 use thiserror::Error;
 
@@ -97,7 +98,8 @@ pub enum OpticsError {
 }
 
 /// A reason to trust the drift of a camera less.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum OpticsWarning {
     /// A heat source belongs to a node that gives the lens its temperature. The glass next to it is then warmer on

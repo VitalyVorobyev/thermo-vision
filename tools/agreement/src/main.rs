@@ -8,9 +8,10 @@ use nalgebra::{Isometry3, Point3};
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
-use thermo_vision_study::{MeasurementFrame, StereoPair};
+use thermo_vision_study::{BiasField, Budget, LinearBias, MeasurementFrame, Scenario, StereoPair};
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
+const SCENARIO: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
 const DATUM: &str = "lens_left";
 const TIMES: [f64; 4] = [1.0, 60.0, 1200.0, 36_000.0];
 
@@ -21,6 +22,33 @@ impl Lines {
         for (index, value) in values.into_iter().enumerate() {
             // Writing into a string cannot fail.
             let _ = writeln!(self.0, "{name}[{index}] {:016x} {value:e}", value.to_bits());
+        }
+    }
+}
+
+impl Lines {
+    fn add_field(&mut self, name: &str, field: &BiasField) {
+        for bias in &field.bias {
+            self.add(name, bias.position.iter());
+            self.add(&format!("{name}.epipolar"), &[bias.epipolar_error]);
+        }
+        self.add(&format!("{name}.worst"), field.worst.iter());
+        self.add(&format!("{name}.worst_point"), &[field.worst_point as f64]);
+        self.add(&format!("{name}.rms"), field.rms.iter());
+        let largest = field.largest_epipolar_error;
+        self.add(&format!("{name}.largest_epipolar_error"), &[largest]);
+    }
+
+    fn add_parts(&mut self, name: &str, bias: &LinearBias<BiasField>) {
+        for (part, field) in [
+            ("total", &bias.total),
+            ("rotation", &bias.rotation),
+            ("translation", &bias.translation),
+            ("focal_length", &bias.focal_length),
+            ("principal_point", &bias.principal_point),
+            ("tilt", &bias.tilt),
+        ] {
+            self.add_field(&format!("{name}.{part}"), field);
         }
     }
 }
@@ -130,6 +158,19 @@ fn results() -> Result<String, Box<dyn Error>> {
         "linearisation_error.motions",
         error.motions.iter().flat_map(|motion| motion.iter()),
     );
+
+    let budget = Budget::new(&device, &Scenario::from_json(SCENARIO)?)?;
+    for point in &budget.points {
+        lines.add("budget.points", point.iter());
+    }
+    for load in &budget.loads {
+        let name = format!("budget.{}", load.load);
+        lines.add(&format!("{name}.change"), &[load.change]);
+        lines.add_parts(&name, &load.bias);
+    }
+    lines.add_parts("budget.linear_total", &budget.linear_total);
+    lines.add_field("budget.full", &budget.full);
+    lines.add_field("budget.linearisation_error", &budget.linearisation_error);
     Ok(lines.0)
 }
 

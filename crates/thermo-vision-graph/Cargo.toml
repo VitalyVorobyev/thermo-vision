@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 libm = { workspace = true }
 nalgebra = { workspace = true }
+serde = { workspace = true }
 thermo-vision-device = { workspace = true }
 thiserror = { workspace = true }
 

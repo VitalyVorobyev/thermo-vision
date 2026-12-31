@@ -14,6 +14,8 @@ They must not be merged into one number. A total of 100 µm that is all repeatab
 at all. In the study of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024), the horizontal drift of the unmodified camera was 2.72 pixels at most, and the spread at one and the same
 temperature was 1.95 pixels.
 
+The library computes the first kind [for a scenario](scenario.md) and passes on the third. The second is not in it yet.
+
 The third kind is an input that the user provides, ideally from a test: return to the same temperature several times and measure the spread. If it is missing, the
 report says so and does not assume zero.
 
@@ -23,7 +25,7 @@ Drifts with a common cause add **with their signs**. If the room gets warmer, th
 are not independent, and taking the root of the sum of squares would be wrong. They can also cancel, which a list of magnitudes hides. Only *independent* uncertainties are combined by the root of the
 sum of squares, the rule of the [GUM](references.md#jcgm-100).
 
-For design budgets, [Hale (1999)](references.md#hale-1999) calls the plain sum too conservative and the root of squares "somewhat optimistic", and proposes a value in between. We show both.
+For design budgets, [Hale (1999)](references.md#hale-1999) calls the plain sum too conservative and the root of squares "somewhat optimistic", and proposes a value in between. We plan to show both.
 
 ## Propagating uncertain inputs
 

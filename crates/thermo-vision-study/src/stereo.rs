@@ -1,5 +1,10 @@
+use std::ops::{Add, Mul, Sub};
+
 use nalgebra::{Isometry3, Point3, Quaternion, Translation3, UnitQuaternion, Vector3, Vector6};
-use thermo_vision_optics::{CameraDrift, CameraModel, RigModel};
+use serde::Serialize;
+use thermo_vision_device::DocumentError;
+use thermo_vision_graph::ResponseError;
+use thermo_vision_optics::{CameraDrift, CameraModel, OpticsError, RigModel};
 use vision_calibration_core::{
     CameraModel as Projection, CameraParams, DistortionParams, FxFyCxCy, ProjectionParams,
     ScheimpflugParams, SensorParams,
@@ -8,6 +13,10 @@ use vision_geometry::triangulation::triangulate_point_linear;
 
 /// The largest angle in radians and the largest relative change that count as small.
 const SMALL: f64 = 0.1;
+
+/// The size of the drift from which the linear bias is computed: an angle in radians or a relative change. Larger ones
+/// add errors of higher order, smaller ones rounding: at four times the baseline, 1e-4 and 1e-6 are both worse.
+const STEP: f64 = 1e-5;
 
 /// The frame in which the points are at rest while the cameras drift, and in which the user states their
 /// coordinates. The bias depends on it.
@@ -52,26 +61,53 @@ pub enum StudyError {
         camera: String,
     },
     /// A point is not in front of a camera, or one of its coordinates is not finite.
-    #[error("point {point} is not in front of camera `{camera}`")]
+    #[error("point {point} at {at:?} m is not in front of camera `{camera}`")]
     NotInFront {
         /// Position of the point in the list.
         point: usize,
+        /// Its coordinates in metres.
+        at: [f64; 3],
         /// Id of the camera.
         camera: String,
     },
     /// The two rays to a point do not meet in front of the cameras: they have practically the same direction or place, or
     /// the drift has turned them apart.
-    #[error("point {point} cannot be triangulated: {message}")]
+    #[error("point {point} at {at:?} m cannot be triangulated: {message}")]
     NoIntersection {
         /// Position of the point in the list.
         point: usize,
+        /// Its coordinates in metres.
+        at: [f64; 3],
         /// What the triangulation says.
         message: String,
+    },
+    /// The scenario has the wrong form or does not fit the device.
+    #[error(transparent)]
+    Scenario(#[from] DocumentError),
+    /// The thermal response of the device cannot be computed or used.
+    #[error(transparent)]
+    Response(#[from] ResponseError),
+    /// A camera of the device cannot be modelled.
+    #[error(transparent)]
+    Optics(#[from] OpticsError),
+    /// The change of a single load has no result.
+    #[error("load `{load}`: {error}")]
+    Load {
+        /// `ambient` or the id of the heat source.
+        load: String,
+        /// What went wrong.
+        error: Box<StudyError>,
+    },
+    /// No point of the volume lies in the images of both cameras.
+    #[error("none of the {points} points of the volume lies in the images of both cameras")]
+    NothingInView {
+        /// Number of points of the volume.
+        points: usize,
     },
 }
 
 /// The error of one measured point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct StereoBias {
     /// Measured minus true position in metres, in the axes of the measurement frame.
@@ -80,6 +116,70 @@ pub struct StereoBias {
     /// calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
     /// the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
     pub epipolar_error: f64,
+}
+
+impl Add for StereoBias {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            position: self.position + other.position,
+            epipolar_error: self.epipolar_error + other.epipolar_error,
+        }
+    }
+}
+
+impl Sub for StereoBias {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        self + other * -1.0
+    }
+}
+
+impl Mul<f64> for StereoBias {
+    type Output = Self;
+
+    fn mul(self, factor: f64) -> Self {
+        Self {
+            position: self.position * factor,
+            epipolar_error: self.epipolar_error * factor,
+        }
+    }
+}
+
+/// A bias that is linear in the drift, and what each kind of drift contributes to it. The five parts add up to the total.
+///
+/// The motions are those against the measurement frame. In the frame of the first camera, they are the motion of the
+/// second camera relative to the first. A camera rotates about its centre of projection, the entrance pupil.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct LinearBias<T> {
+    /// All parts together.
+    pub total: T,
+    /// From the rotations of the cameras.
+    pub rotation: T,
+    /// From the translations of the cameras, for example a longer baseline.
+    pub translation: T,
+    /// From the changes of the focal lengths in pixels.
+    pub focal_length: T,
+    /// From the shifts of the principal points.
+    pub principal_point: T,
+    /// From the tilts of the image planes.
+    pub tilt: T,
+}
+
+impl<T> LinearBias<T> {
+    pub(crate) fn map<U>(self, change: impl Fn(T) -> U) -> LinearBias<U> {
+        LinearBias {
+            total: change(self.total),
+            rotation: change(self.rotation),
+            translation: change(self.translation),
+            focal_length: change(self.focal_length),
+            principal_point: change(self.principal_point),
+            tilt: change(self.tilt),
+        }
+    }
 }
 
 /// Two cameras of a rig that measure points together.
@@ -106,7 +206,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         second: &str,
         frame: MeasurementFrame,
     ) -> Result<Self, StudyError> {
-        let find = |id: &str| {
+        let find = |id: &str| -> Result<_, StudyError> {
             let unknown = || StudyError::UnknownCamera {
                 camera: id.to_owned(),
             };
@@ -156,13 +256,141 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         drifts: &[CameraDrift],
         points: &[Point3<f64>],
     ) -> Result<Vec<StereoBias>, StudyError> {
-        let motions = self.motions(drifts)?;
+        let (motions, drifts) = self.of_the_pair(drifts)?;
+        self.measure(&motions, &drifts, points)
+    }
+
+    /// The bias to first order: the derivative of [`Self::bias`] at zero drift, applied to `drifts`. It has a list with one
+    /// entry per point for the total and for each part. Contributions of different loads add up.
+    ///
+    /// The difference from [`Self::bias`] grows with the square of the drift. The derivative is a central difference of the full
+    /// computation; its relative error is a few times `(1e-5 Z / B)²`, for a point at the distance `Z` and a baseline `B`,
+    /// plus rounding: together about 1e-8 for `Z / B` = 4.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::bias`].
+    pub fn linear_bias(
+        &self,
+        drifts: &[CameraDrift],
+        points: &[Point3<f64>],
+    ) -> Result<LinearBias<Vec<StereoBias>>, StudyError> {
+        let (motions, drifts) = self.of_the_pair(drifts)?;
+        let at_rest = [Vector6::zeros(); 2];
+        // Rows 0 to 2 are the rotation, 3 to 5 the translation.
+        let of_motions_without = |rows: usize| {
+            let part = motions.map(|mut motion| {
+                motion.fixed_rows_mut::<3>(rows).fill(0.0);
+                motion
+            });
+            self.derivative(&part, &[CameraDrift::default(); 2], points)
+        };
+        let of_intrinsics = |copy: fn(&mut CameraDrift, &CameraDrift)| {
+            let part = drifts.map(|drift| {
+                let mut part = CameraDrift::default();
+                copy(&mut part, &drift);
+                part
+            });
+            self.derivative(&at_rest, &part, points)
+        };
+        let rotation = of_motions_without(3)?;
+        let translation = of_motions_without(0)?;
+        let focal_length = of_intrinsics(|part, drift| part.focal_length = drift.focal_length)?;
+        let principal_point =
+            of_intrinsics(|part, drift| part.principal_point = drift.principal_point)?;
+        let tilt = of_intrinsics(|part, drift| part.tilt = drift.tilt)?;
+        let total = (0..points.len()).map(|point| {
+            rotation[point]
+                + translation[point]
+                + focal_length[point]
+                + principal_point[point]
+                + tilt[point]
+        });
+        Ok(LinearBias {
+            total: total.collect(),
+            rotation,
+            translation,
+            focal_length,
+            principal_point,
+            tilt,
+        })
+    }
+
+    /// The derivative of [`Self::measure`] at zero drift, times the given drift.
+    fn derivative(
+        &self,
+        motions: &[Vector6<f64>; 2],
+        drifts: &[CameraDrift; 2],
+        points: &[Point3<f64>],
+    ) -> Result<Vec<StereoBias>, StudyError> {
+        let baseline = self.poses[0]
+            .inv_mul(&self.poses[1])
+            .translation
+            .vector
+            .norm();
+        let mut size = 0.0_f64;
+        for camera in 0..2 {
+            let (motion, drift) = (&motions[camera], &drifts[camera]);
+            let pixels = [
+                drift.focal_length,
+                drift.principal_point.x,
+                drift.principal_point.y,
+            ];
+            let angles = motion.iter().take(3).chain(drift.tilt.iter()).copied();
+            let changes = pixels.map(|change| change / self.models[camera].focal_length());
+            let shifts = motion.iter().skip(3).map(|shift| shift / baseline);
+            for value in angles.chain(changes).chain(shifts) {
+                size = size.max(value.abs());
+            }
+        }
+        // Without a drift, this still refuses points that cannot be measured.
+        let factor = if size > 0.0 { STEP / size } else { 0.0 };
+        let measure = |factor: f64| {
+            let motions = motions.map(|motion| motion * factor);
+            self.measure(&motions, &drifts.map(|drift| drift * factor), points)
+        };
+        let ways = measure(factor)?.into_iter().zip(measure(-factor)?);
+        Ok(ways
+            .map(|(forth, back)| (forth - back) * (size / (2.0 * STEP)))
+            .collect())
+    }
+
+    /// Those of the points that lie in the images of both calibrated cameras. `image_sizes` has the width and height of each
+    /// camera's image in pixels.
+    pub(crate) fn in_view(
+        &self,
+        points: &[Point3<f64>],
+        image_sizes: [[u32; 2]; 2],
+    ) -> Result<Vec<Point3<f64>>, StudyError> {
+        let none = CameraDrift::default();
+        let calibrated = [self.projection(0, &none)?, self.projection(1, &none)?];
+        let camera_se3_frame = self.poses.map(|pose| pose.inverse());
+        let seen = |camera: usize, point: &Point3<f64>| {
+            let pixel = calibrated[camera].project_point(&(camera_se3_frame[camera] * point));
+            // The centre of the first pixel is 0, so the image begins half a pixel before.
+            pixel.is_some_and(|pixel| {
+                let mut axes = pixel.coords.iter().zip(image_sizes[camera]);
+                axes.all(|(&at, size)| (-0.5..=f64::from(size) - 0.5).contains(&at))
+            })
+        };
+        let both = |point: &&Point3<f64>| seen(0, point) && seen(1, point);
+        Ok(points.iter().filter(both).copied().collect())
+    }
+
+    /// The bias for drifts of the two cameras and their motions against the measurement frame. The motions in `drifts` do
+    /// not count.
+    fn measure(
+        &self,
+        motions: &[Vector6<f64>; 2],
+        drifts: &[CameraDrift; 2],
+        points: &[Point3<f64>],
+    ) -> Result<Vec<StereoBias>, StudyError> {
         let camera_se3_frame = self.poses.map(|pose| pose.inverse());
         let none = CameraDrift::default();
         let calibrated = [self.projection(0, &none)?, self.projection(1, &none)?];
         let drifted = [
-            self.projection(0, &drifts[self.cameras[0]])?,
-            self.projection(1, &drifts[self.cameras[1]])?,
+            self.projection(0, &drifts[0])?,
+            self.projection(1, &drifts[1])?,
         ];
         let drifted_se3_frame =
             [0, 1].map(|camera| (self.poses[camera] * moved(&motions[camera])).inverse());
@@ -177,11 +405,13 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                         .map(|pixel| calibrated[camera].backproject_pixel(&pixel).direction)
                         .ok_or_else(|| StudyError::NotInFront {
                             point: index,
+                            at: point.coords.into(),
                             camera: self.models[camera].id().to_owned(),
                         })
                 };
             let failed = |message: String| StudyError::NoIntersection {
                 point: index,
+                at: point.coords.into(),
                 message,
             };
             let triangulate = |rays: &[Vector3<f64>; 2]| {
@@ -217,8 +447,11 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         points.iter().enumerate().map(bias).collect()
     }
 
-    /// The motion of each camera against the measurement frame.
-    fn motions(&self, drifts: &[CameraDrift]) -> Result<[Vector6<f64>; 2], StudyError> {
+    /// The motion of each camera against the measurement frame, and its drift. The drifts are small.
+    fn of_the_pair(
+        &self,
+        drifts: &[CameraDrift],
+    ) -> Result<([Vector6<f64>; 2], [CameraDrift; 2]), StudyError> {
         let [a, b] = self.cameras;
         let wrong_number = || StudyError::WrongNumberOfDrifts {
             expected: self.rig.cameras().len(),
@@ -228,30 +461,42 @@ impl<'m, 'r> StereoPair<'m, 'r> {
             .rig
             .relative_motion(drifts, a, b)
             .ok_or_else(wrong_number)?;
-        Ok(match self.frame {
-            MeasurementFrame::Datum => [drifts[a].motion, drifts[b].motion],
+        let drifts = [drifts[a], drifts[b]];
+        self.check_small(0, &drifts[0])?;
+        self.check_small(1, &drifts[1])?;
+        let motions = match self.frame {
+            MeasurementFrame::Datum => drifts.map(|drift| drift.motion),
             MeasurementFrame::FirstCamera => [Vector6::zeros(), relative],
-        })
+        };
+        Ok((motions, drifts))
     }
 
-    /// The projection of a camera of the pair after a drift of its intrinsics.
-    fn projection(&self, camera: usize, drift: &CameraDrift) -> Result<Projection, StudyError> {
-        let model = self.models[camera];
-        let not_small = || StudyError::DriftNotSmall {
-            camera: model.id().to_owned(),
-        };
+    fn not_small(&self, camera: usize) -> StudyError {
+        StudyError::DriftNotSmall {
+            camera: self.models[camera].id().to_owned(),
+        }
+    }
+
+    fn check_small(&self, camera: usize, drift: &CameraDrift) -> Result<(), StudyError> {
         let angles = drift.motion.iter().take(3).chain(drift.tilt.iter());
         let pixels = std::iter::once(&drift.focal_length).chain(drift.principal_point.iter());
+        let focal_length = self.models[camera].focal_length();
         // Written so that NaN fails.
         let small = angles.copied().all(|angle| angle.abs() <= SMALL)
             && pixels
                 .copied()
-                .all(|change| change.abs() <= SMALL * model.focal_length())
+                .all(|change| change.abs() <= SMALL * focal_length)
             && drift.motion.iter().all(|value| value.is_finite());
-        if !small {
-            return Err(not_small());
+        if small {
+            Ok(())
+        } else {
+            Err(self.not_small(camera))
         }
-        let homography = model.optics().pixel_homography();
+    }
+
+    /// The projection of a camera of the pair after a drift of its intrinsics.
+    fn projection(&self, camera: usize, drift: &CameraDrift) -> Result<Projection, StudyError> {
+        let homography = self.models[camera].optics().pixel_homography();
         CameraParams::new(
             ProjectionParams::Pinhole,
             DistortionParams::None,
@@ -269,7 +514,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
             },
         )
         .build()
-        .map_err(|_| not_small())
+        .map_err(|_| self.not_small(camera))
     }
 }
 

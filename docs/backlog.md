@@ -6,22 +6,15 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 3: error budget and CLI
 
-### TV-015 Scenario and budget
-
-What the user asks: changes of loads since the calibration, the measuring volume, the pair of cameras, the non-repeatable spread. A document of its own next to the manifest, with a schema.
-Result: signed bias per load over the volume (worst point and RMS), the sum, the full model, and the error of the linearisation between them.
-
-- One load has several paths into the image (baseline, rotation, scale, principal point). Show them as parts whose sum is the load's bias.
-- A missing non-repeatable part is reported as missing, never as zero.
-- `StereoPair` computes the bias of given points and does not check that they lie in both images; the volume has to.
-- **Done when** the parts add up to the linear total, and the total differs from the full model by the stated error, for the example with 10 K and with all sources off.
-
 ### TV-016 Uncertainty
 
-Shares per input quantity by linear propagation, the interval by Monte Carlo, both from the ranges in the manifest.
+Shares per input quantity by linear propagation, the interval by Monte Carlo, both from the ranges in the manifest. Crate `study`.
 
-- `median` and two-sided range as in D-008. The generator is seeded and gives the same bits in wasm.
-- A sample changes the calibrated state too: the drift counts from the new reference state.
+- `Quantity` gets its quantile function (two-sided median and range as in D-008, cut off at physical limits); the device crate lists all quantities of a manifest with
+  their place, in a fixed order. One quantity written once is one uncertain input.
+- A sample is a new `Device`: the calibrated state changes with it, and the scenario's loads stay absolute. A sample that is not a valid device or has no result is counted and reported.
+- The propagation works for any numbers computed from a device; the budget uses it for the bias at the worst point, per axis. 125 points take about 1 s in a debug build, so few points.
+- A generator with a seed, written out here (its stream must not change with a dependency), and the same bits in wasm.
 - **Done when** the example of the book's chapter "Uncertainty" (joint within a factor of 3 and of 10) and a linear Gaussian case come from the code, and a clear difference between
   the two methods is reported.
 
@@ -32,7 +25,7 @@ equal the linear response over time.
 
 ### TV-018 Program `thermo-vision`
 
-`check`, `response`, `budget`, `warm-up`; results as JSON and as a readable table. Thin: no physics in the crate. **Done when** the README's quick start runs as a test.
+`check`, `response`, `budget`, `warm-up`; results as JSON and as a readable table. A missing non-repeatable part is printed as unknown, with the published order of magnitude next to the total. Thin: no physics in the crate. **Done when** the README's quick start runs as a test.
 
 ### TV-019 Published cases as tests
 

@@ -104,6 +104,10 @@ images shows it.
 **Small drifts.** The full computation is not linear, but for a drift of this size it nearly is. Ten times the drifts of the table give ten times the bias, to 0.2 µm of 0.4 mm. The larger error of adding loads lies in the
 [temperatures](response.md).
 
+**The linear form.** To say what each cause contributes, the library also gives the derivative of the full computation at zero drift, as a central difference. It is split into five parts that add up: rotation, translation, focal length, principal point
+and tilt of the image plane. For converging cameras with different lenses and drifts of up to 60 µrad and 0.4 pixels, it differs from the full computation by 1 µm of 1 mm, and by a quarter of this for half the drift. In the frame of the left camera, one kelvin of the room gives
+−17.9 µm of depth at 0.6 m: −12.8 µm from the translation and −5.1 µm from the focal length. A whole volume and several loads are the subject of the chapter [Asking a question](scenario.md).
+
 ## Which error to report
 
 The answer depends on what the user measures:
@@ -118,7 +122,7 @@ did. The reference has to be stated with the result.
 ## Limits
 
 - **Distortion.** The library computes the error for images without distortion, as if it had been removed perfectly. That the distortion itself changes with temperature is not modelled.
-- **Field of view.** The library does not check whether a point lies within both images.
+- **Field of view.** For single points, the library does not check whether they lie within both images. For the volume of a [scenario](scenario.md) it does.
 - **Small drifts only.** A rotation above 0.1 rad or a change of the focal length above a tenth is refused, and so is a point whose rays no longer meet in front of the cameras.
 - **Air.** A temperature gradient in the air bends light. [Robson et al. (2016)](references.md#robson-2016) give 50 µm at 10 m for 0.5 K/m. This does not matter
   for a compact rig, but it does for long distances. It is not modelled.

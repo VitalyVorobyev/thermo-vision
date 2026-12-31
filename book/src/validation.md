@@ -25,7 +25,7 @@ the model, but a match does not confirm it.
 | Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
 | Sum of loads | superposition |
 
-What the library computes so far, temperatures, motions, the drift of cameras and the error of a stereo measurement, runs as tests against these cases:
+What the library computes so far, temperatures, motions, the drift of cameras, the error of a stereo measurement and its budget per cause, runs as tests against these cases:
 
 | Case | Largest deviation |
 |---|---|
@@ -44,7 +44,11 @@ What the library computes so far, temperatures, motions, the drift of cameras an
 | Change of the focal length alone with $m_p = 1$ | scale unchanged, focus not |
 | Depth error of two parallel cameras against the formula | below 2 · 10⁻⁴ relative |
 | Stereo error against its linear form, for converging cameras | 1 µm of 1 mm, falls with the square of the drift |
+| Parts of the linear stereo error against first-order formulas, for converging cameras | below 5 · 10⁻⁸ relative |
+| Contributions of the loads against the linear error of all together | 4 · 10⁻¹³ m of 0.1 mm |
 | Uniform rig measures a scene that does not grow | below 10⁻¹² m of 0.1 µm and more |
+
+For the example device, the linear approximation of the error at the [worst point of a volume](scenario.md#the-example) is 0.1 µm of 299 µm off for a room 10 K warmer, and 69 µm of 481 µm with all heat sources off. This is no numerical error, but the price of adding up causes.
 
 A native build and one for browsers give the same bits for all results of the example.
 

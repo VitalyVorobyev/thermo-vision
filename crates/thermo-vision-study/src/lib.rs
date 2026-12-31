@@ -5,9 +5,19 @@
 //! triangulates the two pixels with the calibrated ones and subtracts.
 //!
 //! This is a bias, not noise. It does not get smaller with more images.
+//!
+//! A [`Scenario`] is a question about a device, written as JSON: which loads have changed since the calibration, which
+//! cameras measure, and where. A [`Budget`] is the answer: the bias over a volume, per load and altogether.
 
 #![warn(clippy::disallowed_methods)]
 
+mod budget;
+mod scenario;
 mod stereo;
 
-pub use stereo::{MeasurementFrame, StereoBias, StereoPair, StudyError};
+pub use budget::{BiasField, Budget, LoadBias};
+pub use scenario::{
+    CameraPair, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario, ScenarioFrame, SourcePower,
+    Volume,
+};
+pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};

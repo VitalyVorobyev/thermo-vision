@@ -4,8 +4,8 @@
 //! so that a rule that also fires elsewhere is noticed.
 
 use thermo_vision_device::{
-    Camera, Coupling, Device, Distribution, Film, Frame, Joint, Layer, Link, LinkBody, Manifest,
-    ManifestError, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation,
+    Camera, Coupling, Device, Distribution, DocumentError, Film, Frame, Joint, Layer, Link,
+    LinkBody, Manifest, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation,
     WeightedNode, material_library,
 };
 
@@ -19,7 +19,7 @@ fn example() -> Manifest {
 
 fn violations(manifest: Manifest) -> Vec<Violation> {
     match Device::new(manifest) {
-        Err(ManifestError::Invalid(violations)) => violations,
+        Err(DocumentError::Invalid(violations)) => violations,
         other => panic!("expected violations, got {other:?}"),
     }
 }
@@ -107,7 +107,7 @@ fn a_device_without_mechanics_is_valid() {
 
 fn syntax_error(text: &str) -> (String, String) {
     match Device::from_json(text) {
-        Err(ManifestError::Syntax { path, message }) => (path, message),
+        Err(DocumentError::Syntax { path, message }) => (path, message),
         other => panic!("expected a syntax error, got {other:?}"),
     }
 }
@@ -167,12 +167,12 @@ fn other_versions_are_refused_as_such() {
     let zero = EXAMPLE.replacen("\"version\": 1", "\"version\": 0", 1);
     let huge = EXAMPLE.replacen("\"version\": 1", "\"version\": 4294967297", 1);
     for (text, found) in [(newer, 2), (zero, 0), (huge, 4_294_967_297)] {
-        let expected = ManifestError::UnsupportedVersion { found, newest: 1 };
+        let expected = DocumentError::UnsupportedVersion { found, newest: 1 };
         assert_eq!(Device::from_json(&text), Err(expected));
     }
     let mut manifest = example();
     manifest.version = 7;
-    let expected = ManifestError::UnsupportedVersion {
+    let expected = DocumentError::UnsupportedVersion {
         found: 7,
         newest: 1,
     };
@@ -704,7 +704,7 @@ fn the_sharp_plane_needs_a_real_image() {
         Device::new(manifest)
     };
     assert!(with_nearest(5.376e-3).is_ok());
-    let Err(ManifestError::Invalid(found)) = with_nearest(5.375e-3) else {
+    let Err(DocumentError::Invalid(found)) = with_nearest(5.375e-3) else {
         panic!()
     };
     assert_eq!(
@@ -1044,7 +1044,7 @@ fn bonded_layers_must_fit_the_part_and_the_frames() {
         (low.thickness, high.thickness, *interface) = (thickness, thickness, height);
         match Device::new(manifest) {
             Ok(_) => vec![],
-            Err(ManifestError::Invalid(found)) => found.iter().map(ToString::to_string).collect(),
+            Err(DocumentError::Invalid(found)) => found.iter().map(ToString::to_string).collect(),
             Err(other) => panic!("{other}"),
         }
     };

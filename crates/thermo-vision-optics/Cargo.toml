@@ -12,6 +12,7 @@ publish = false
 [dependencies]
 etendue-optics = { workspace = true }
 nalgebra = { workspace = true }
+serde = { workspace = true }
 thermo-vision-device = { workspace = true }
 thermo-vision-graph = { workspace = true }
 thiserror = { workspace = true }
