@@ -1,5 +1,5 @@
 use nalgebra::{Isometry3, Vector6};
-use thermo_vision_device::{Device, WeightedNode};
+use thermo_vision_device::{AMBIENT, Device, WeightedNode};
 use thermo_vision_graph::{Influence, ThermalResponse};
 
 use crate::drift::parts;
@@ -48,15 +48,20 @@ struct Place {
 impl<'r> RigModel<'r> {
     /// The cameras of a device, placed as in the reference state of its thermal response.
     ///
-    /// The response must be that of the device. Nodes and frames are found by their ids, in any order. A response of a device
-    /// with the same ids and other numbers cannot always be told apart.
+    /// The response must be that of the device. Nodes, frames and loads are found by their ids, in any order. A response of
+    /// a device with the same ids and other numbers cannot always be told apart.
     ///
     /// # Errors
     ///
-    /// [`OpticsError::MissingInResponse`], [`OpticsError::WrongSize`] and [`OpticsError::NotFinite`] for a response that is
-    /// not one of the device, and those of [`CameraModel::new`].
+    /// [`OpticsError::MissingInResponse`] if the response lacks a node or frame of a camera, the ambient or a heat source of
+    /// the device; [`OpticsError::DuplicateInResponse`], [`OpticsError::WrongSize`], [`OpticsError::NotFinite`] and
+    /// [`OpticsError::InvalidTime`] if it is not consistent; and those of [`CameraModel::new`].
     pub fn new(device: &Device, response: &'r ThermalResponse) -> Result<Self, OpticsError> {
         check(response)?;
+        let sources = device.manifest().thermal.sources.iter();
+        for load in std::iter::once(AMBIENT).chain(sources.map(|source| source.id.as_str())) {
+            position("load", &response.load_ids, load)?;
+        }
         let place = |frame: &str, mean: &[WeightedNode]| -> Result<Place, OpticsError> {
             let total: f64 = mean.iter().map(|entry| entry.weight).sum();
             let share = |entry: &WeightedNode| {
@@ -97,7 +102,8 @@ impl<'r> RigModel<'r> {
     }
 
     /// The drift of each camera for given changes of all temperatures in kelvin and motions of all frames relative to the
-    /// same datum. They may come from the full model. Their order is that of `node_ids` and `frame_ids` in the response.
+    /// same datum. They may come from the full model. Their order is that of `node_ids` and `frame_ids` in the response,
+    /// which need not be the order in the manifest. Numbers in another order are not noticed.
     ///
     /// # Errors
     ///
@@ -190,7 +196,7 @@ impl<'r> RigModel<'r> {
 
     /// Small motion `[rx, ry, rz, tx, ty, tz]` of the projection frame of camera `b` as seen from camera `a`, in the axes of
     /// camera b: [`Self::relative_pose`] `X` becomes `X · exp(motion)`. It does not depend on the datum. `drifts` has the
-    /// drift of each camera; `None` if one of the cameras is missing.
+    /// drift of each camera, in the order of [`Self::cameras`]; `None` if it has another length or there is no such camera.
     #[must_use]
     pub fn relative_motion(
         &self,
@@ -198,6 +204,9 @@ impl<'r> RigModel<'r> {
         a: usize,
         b: usize,
     ) -> Option<Vector6<f64>> {
+        if drifts.len() != self.cameras.len() {
+            return None;
+        }
         let b_se3_a = self.relative_pose(b, a)?;
         let [rotation, translation] = parts(&drifts.get(a)?.motion);
         let rotation = b_se3_a.rotation * rotation;
@@ -212,13 +221,42 @@ impl<'r> RigModel<'r> {
     }
 }
 
-/// The parts of a response fit together and are numbers.
+/// The parts of a response fit together, are numbers, and no id occurs twice.
 fn check(response: &ThermalResponse) -> Result<(), OpticsError> {
     let (nodes, frames) = (response.node_ids.len(), response.frame_ids.len());
     let loads = response.load_ids.len();
+    for (kind, ids) in [
+        ("node", &response.node_ids),
+        ("frame", &response.frame_ids),
+        ("load", &response.load_ids),
+    ] {
+        for (index, id) in ids.iter().enumerate() {
+            if ids[..index].contains(id) {
+                let id = id.clone();
+                return Err(OpticsError::DuplicateInResponse { kind, id });
+            }
+        }
+    }
+    for &(time, _) in &response.after {
+        if !(time.is_finite() && time >= 0.0) {
+            return Err(OpticsError::InvalidTime { time });
+        }
+    }
     if response.reference_poses.len() != frames {
         let what = "reference poses";
         return Err(OpticsError::WrongSize { what });
+    }
+    let finite = |pose: &Isometry3<f64>| {
+        let numbers = pose
+            .translation
+            .vector
+            .iter()
+            .chain(pose.rotation.coords.iter());
+        numbers.copied().all(f64::is_finite)
+    };
+    if !response.reference_poses.iter().all(finite) {
+        let what = "reference poses";
+        return Err(OpticsError::NotFinite { what });
     }
     let after = response.after.iter().map(|(_, influence)| influence);
     for influence in std::iter::once(&response.steady).chain(after) {

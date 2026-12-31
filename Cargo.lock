@@ -6,6 +6,7 @@ version = 4
 name = "agreement"
 version = "0.1.0"
 dependencies = [
+ "nalgebra",
  "thermo-vision-device",
  "thermo-vision-graph",
  "thermo-vision-optics",

@@ -130,7 +130,7 @@ fn each_load_against_the_full_model() {
 #[test]
 fn the_example_in_the_book() {
     let device = example();
-    let model = LinearModel::new(&device, "rig", &[60.0, 600.0, 240.0, 300.0]).unwrap();
+    let model = LinearModel::new(&device, "rig", &[60.0, 600.0, 330.0, 360.0, 390.0]).unwrap();
     let rig = rig(&device, model.response());
     let drift = rig.drift_per_load();
     let scale = |cameras: &[CameraDrift]| {
@@ -178,7 +178,7 @@ fn the_example_in_the_book() {
     near(other, 1.5, 0.1);
     let rotation = |time| 1e6 * rig.relative_motion(after(time), 0, 1).unwrap()[1];
     near(rotation(3), 0.94, 0.01);
-    assert!(rotation(3) > rotation(0) && rotation(3) > rotation(1));
+    assert!((0..5).all(|time| rotation(time) <= rotation(3)));
 }
 
 /// After a long time, the drift is the settled one; at the start there is none.
@@ -491,6 +491,32 @@ fn a_response_that_does_not_fit() {
         refused(|r| r.node_ids[5] = "elsewhere".into()),
         "the thermal response has no node `camera_right`"
     );
+    assert_eq!(
+        refused(|r| r.load_ids[1] = "elsewhere".into()),
+        "the thermal response has no load `board`"
+    );
+    assert_eq!(
+        refused(|r| r.load_ids[0] = "elsewhere".into()),
+        "the thermal response has no load `ambient`"
+    );
+    let twice = |entry: &str| format!("the thermal response has more than one {entry}");
+    assert_eq!(
+        refused(|r| r.node_ids[0] = "camera_left".into()),
+        twice("node `camera_left`")
+    );
+    assert_eq!(
+        refused(|r| r.frame_ids[0] = "sensor_left".into()),
+        twice("frame `sensor_left`")
+    );
+    assert_eq!(
+        refused(|r| r.load_ids[3] = "board".into()),
+        twice("load `board`")
+    );
+    let time = |time: &str| {
+        format!("the thermal response has the time {time} s, a time is finite and not negative")
+    };
+    assert_eq!(refused(|r| r.after[0].0 = f64::NAN), time("NaN"));
+    assert_eq!(refused(|r| r.after[1].0 = -5.0), time("-5"));
     let wrong = |what: &str| {
         format!("the {what} do not fit the nodes, frames and loads of the thermal response")
     };
@@ -514,6 +540,10 @@ fn a_response_that_does_not_fit() {
     assert_eq!(
         refused(|r| r.after[0].1.temperatures[(1, 1)] = f64::INFINITY),
         not_finite("temperatures")
+    );
+    assert_eq!(
+        refused(|r| r.reference_poses[0].translation.x = f64::NAN),
+        not_finite("reference poses")
     );
     let rig = rig(&device, &good);
     let motions = vec![Vector6::zeros(); 9];

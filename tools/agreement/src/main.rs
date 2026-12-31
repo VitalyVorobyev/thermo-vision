@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::fmt::Write;
 
+use nalgebra::Isometry3;
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
@@ -21,6 +22,12 @@ impl Lines {
             let _ = writeln!(self.0, "{name}[{index}] {:016x} {value:e}", value.to_bits());
         }
     }
+}
+
+fn numbers(pose: &Isometry3<f64>) -> [f64; 7] {
+    let [x, y, z] = pose.translation.vector.into();
+    let [i, j, k, w] = pose.rotation.coords.into();
+    [i, j, k, w, x, y, z]
 }
 
 fn results() -> Result<String, Box<dyn Error>> {
@@ -69,15 +76,26 @@ fn results() -> Result<String, Box<dyn Error>> {
         }
     }
 
+    let poses = response.reference_poses.iter();
+    lines.add(
+        "reference_poses",
+        poses.flat_map(numbers).collect::<Vec<_>>().iter(),
+    );
+
     let rig = RigModel::new(&device, response)?;
+    let relative = rig
+        .relative_pose(0, 1)
+        .ok_or("the example has two cameras")?;
+    lines.add("relative_pose", &numbers(&relative));
     let drift = rig.drift_per_load();
     let settled = (f64::INFINITY, &drift.steady);
     let after = drift.after.iter().map(|(time, loads)| (*time, loads));
     for (time, loads) in std::iter::once(settled).chain(after) {
         for (load, cameras) in drift.load_ids.iter().zip(loads) {
-            for (camera, drift) in drift.camera_ids.iter().zip(cameras) {
-                let name = format!("drift({time} s).{load}.{camera}");
-                let numbers = [drift.focal_length, drift.focus, drift.defocus];
+            for (camera, drift) in rig.cameras().zip(cameras) {
+                let name = format!("drift({time} s).{load}.{}", camera.id());
+                let sharp = camera.sharp_distance(drift).ok_or("nothing is sharp")?;
+                let numbers = [drift.focal_length, drift.focus, drift.defocus, sharp];
                 lines.add(&name, &numbers);
                 lines.add(
                     &format!("{name}.principal_point"),
@@ -94,6 +112,10 @@ fn results() -> Result<String, Box<dyn Error>> {
 
     let error = model.linearisation_error(&warmer)?;
     lines.add("linearisation_error.temperatures", &error.temperatures);
+    lines.add(
+        "linearisation_error.motions",
+        error.motions.iter().flat_map(|motion| motion.iter()),
+    );
     Ok(lines.0)
 }
 

@@ -52,10 +52,24 @@ pub enum OpticsError {
     /// The thermal response belongs to another device.
     #[error("the thermal response has no {kind} `{id}`")]
     MissingInResponse {
-        /// What was looked for: `node` or `frame`.
+        /// What was looked for: `node`, `frame` or `load`.
         kind: &'static str,
         /// The id.
         id: String,
+    },
+    /// Two entries of a thermal response have the same id.
+    #[error("the thermal response has more than one {kind} `{id}`")]
+    DuplicateInResponse {
+        /// What occurs twice: `node`, `frame` or `load`.
+        kind: &'static str,
+        /// The id.
+        id: String,
+    },
+    /// A thermal response has an entry for a time that is not possible.
+    #[error("the thermal response has the time {time} s, a time is finite and not negative")]
+    InvalidTime {
+        /// The time in seconds.
+        time: f64,
     },
     /// The lists or matrices of a thermal response do not fit together.
     #[error("the {what} do not fit the nodes, frames and loads of the thermal response")]

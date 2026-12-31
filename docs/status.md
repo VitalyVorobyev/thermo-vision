@@ -6,5 +6,5 @@
 - **Book:** theory and literature for all planned models; library results for heat, deformation and response. It says what the library does not do yet.
 - **Evidence:** drift of a camera A (exact ray, `etendue-optics`, uniform growth, change of the glass alone); response A (radiating body, two bodies over time, superposition); mechanical tree A (growth, bending by a gradient, bonded layers against Timoshenko, independence of the base); network over time A (one and two bodies, ramp, pulse, radiation, stiff chain against its modes, second order); steady network A (conduction, fin with second order, radiation) and P (camera of Zhou et al., with their fitted coefficients). No hardware measurements exist, and none are planned.
 - **Platforms:** all results for the example have the same bits, native and in wasm (gate `wasm`).
-- **Phase:** 2, camera drift: one camera and the whole rig are done. Phase 1 passed its gate; its numbers are in the book's validation chapter. Next task: the first entry of [`backlog.md`](backlog.md).
+- **Phase:** 2, camera drift: one camera and the whole rig are done. Phase 1 passed its gate; its numbers are in the book's validation chapter. Next: run the gate of phase 2 and plan phase 3.
 - **Siblings:** thermo-fem is being built in its own session. Requests to it and to the others are in [`upstream.md`](upstream.md).

@@ -186,7 +186,7 @@ In practice a lens turns about its flange, so that this point also moves sideway
 The baseline here is that of the entrance pupils, which is what a stereo calibration finds. It differs by about 0.01 µm from that of the lens frames in the response chapter. The principal points stay at rest only because this simple device has no
 gradient across a camera.
 
-The changes do not arrive together. One minute after 1 W more in the left camera, its own $f_x$ has changed by 7.8 ppm and that of the other camera not at all; after ten minutes by 21.0 and 1.5 ppm. The rotation passes 0.94 µrad after about five minutes and falls back to 0.78 µrad.
+The changes do not arrive together. One minute after 1 W more in the left camera, its own $f_x$ has changed by 7.8 ppm and that of the other camera not at all; after ten minutes by 21.0 and 1.5 ppm. The rotation peaks at 0.94 µrad after about six minutes and falls back to 0.78 µrad.
 
 When a heat source sits on a node that gives the lens its temperature, the library warns that a gradient in the glass is not in the result. A lens with a node of its own gets no warning, although heat from the housing can cause a gradient there too.
 

@@ -10,6 +10,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+nalgebra = { workspace = true }
 thermo-vision-device = { workspace = true }
 thermo-vision-graph = { workspace = true }
 thermo-vision-optics = { workspace = true }
