@@ -472,7 +472,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Two layers that are bonded over their whole area and bend because they expand differently, for\nexample a sensor on its substrate. The material of the part is not used.\n\nThe formulas are those of a strip and hold for the way along it. For a plate that bends equally in both\ndirections, enter `E / (1 − Poisson's ratio)` as elastic modulus.",
+          "description": "Two layers that are bonded over their whole area and bend because they expand differently, for\nexample a sensor on its substrate. Both frames lie in the layers. The material of the part still gives\nits heat capacity, but does not enter the deformation.\n\nThe formulas are those of a strip and hold only if the way between the frames runs along it. For a plate\nthat bends equally in both directions, enter `E / (1 − Poisson's ratio)` as elastic modulus; the way may\nthen have any direction.",
           "properties": {
             "direction": {
               "description": "Unit vector across the layers, from the low to the high one, in frame a of the link.",

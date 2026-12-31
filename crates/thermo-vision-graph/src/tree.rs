@@ -4,6 +4,9 @@ use nalgebra::{Isometry3, Matrix6xX, Quaternion, Translation3, UnitQuaternion, V
 use thermo_vision_device::{Device, Gradient, Layer, Link, LinkBody, Material, Pose, WeightedNode};
 use thiserror::Error;
 
+/// Larger changes of a temperature in kelvin are refused. No product of numbers in a manifest overflows with it.
+const LARGEST_CHANGE: f64 = 1e6;
+
 /// The frames of a released joint may be this far apart, in metres and radians. This leaves room for
 /// rounded dimensions.
 const JOINT_TOLERANCE: f64 = 1e-5;
@@ -18,8 +21,8 @@ pub enum MechanicalError {
     /// The two frames of a released joint do not coincide in the reference state. Those of the other
     /// joints define the poses of the parts and coincide by definition.
     #[error(
-        "the frames of the released joint `{joint}` must coincide in the reference state, but are \
-         {distance:.2e} m and {angle:.2e} rad apart"
+        "the frames of the released joint `{joint}` must coincide in the reference state to 1e-5 m and \
+         1e-5 rad, but are {distance:.2e} m and {angle:.2e} rad apart"
     )]
     OpenJoint {
         /// Id of the joint.
@@ -43,8 +46,10 @@ pub enum MechanicalError {
         /// Number of nodes.
         expected: usize,
     },
-    /// A temperature change is not finite.
-    #[error("the temperature change of node `{node}` is {value}, it must be finite")]
+    /// A temperature change is not a number, or too large.
+    #[error(
+        "the temperature change of node `{node}` is {value}, it must be a number of at most 1e6 K"
+    )]
     InvalidChange {
         /// Id of the node.
         node: String,
@@ -56,8 +61,8 @@ pub enum MechanicalError {
 /// The mechanical tree of a device: how its frames move when the temperatures of the nodes change.
 ///
 /// A link expands with its mean temperature and bends with its gradient or because it has two layers. No part
-/// pushes against another. The motions are linear in the temperature changes. This neglects products of two
-/// rotations, which are below 10⁻³ rad.
+/// pushes against another. The motions are linear in the temperature changes: products of two small quantities,
+/// rotations and thermal strains, are neglected.
 ///
 /// Poses are `a_se3_b` and map coordinates of frame b into frame a. A small motion is
 /// `[rx, ry, rz, tx, ty, tz]` in radians and metres, in the axes of the moving frame: the pose changes from `X`
@@ -177,7 +182,7 @@ impl<'d> MechanicalTree<'d> {
             });
         }
         for (node, &value) in nodes.iter().zip(temperature_changes) {
-            if !value.is_finite() {
+            if value.is_nan() || value.abs() > LARGEST_CHANGE {
                 return Err(MechanicalError::InvalidChange {
                     node: node.id.clone(),
                     value,

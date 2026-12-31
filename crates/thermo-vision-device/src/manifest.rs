@@ -383,10 +383,12 @@ pub enum LinkBody {
         gradient: Option<Gradient>,
     },
     /// Two layers that are bonded over their whole area and bend because they expand differently, for
-    /// example a sensor on its substrate. The material of the part is not used.
+    /// example a sensor on its substrate. Both frames lie in the layers. The material of the part still gives
+    /// its heat capacity, but does not enter the deformation.
     ///
-    /// The formulas are those of a strip and hold for the way along it. For a plate that bends equally in both
-    /// directions, enter `E / (1 − Poisson's ratio)` as elastic modulus.
+    /// The formulas are those of a strip and hold only if the way between the frames runs along it. For a plate
+    /// that bends equally in both directions, enter `E / (1 − Poisson's ratio)` as elastic modulus; the way may
+    /// then have any direction.
     Bonded {
         /// The layer at the lower coordinate along `direction`.
         low: Layer,

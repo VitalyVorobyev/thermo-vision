@@ -52,6 +52,9 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     checker.elements(manifest);
     if checker.violations.is_empty() {
         checker.regions(manifest);
+        if let Some(mechanics) = &manifest.mechanics {
+            checker.stacks(manifest, mechanics);
+        }
         checker.thermal_graph(&manifest.thermal);
         if let Some(mechanics) = &manifest.mechanics {
             checker.mechanical_graph(mechanics);
@@ -597,6 +600,55 @@ impl Checker {
             }
             self.unit(at, "body.direction", direction);
             self.number(at, "body.interface", *interface, FINITE);
+        }
+    }
+
+    /// Bonded layers must fit into their part, and both frames of the link must lie in the layers. This finds
+    /// numbers in millimetres and an interface with the wrong sign.
+    fn stacks(&mut self, manifest: &Manifest, mechanics: &Mechanics) {
+        let lengths: BTreeMap<&str, f64> = manifest
+            .parts
+            .iter()
+            .map(|part| (part.id.as_str(), part.shape.length()))
+            .collect();
+        let part_lengths: BTreeMap<&str, f64> = mechanics
+            .frames
+            .iter()
+            .map(|frame| (frame.id.as_str(), lengths[frame.part.as_str()]))
+            .collect();
+        for (i, link) in mechanics.links.iter().enumerate() {
+            let LinkBody::Bonded {
+                low,
+                high,
+                direction,
+                interface,
+            } = &link.body
+            else {
+                continue;
+            };
+            let path = format!("mechanics.links[{i}]");
+            let at = At {
+                path: &path,
+                id: &link.id,
+            };
+            let thickness = low.thickness + high.thickness;
+            // Room for rounded numbers.
+            let margin = 0.01 * thickness;
+            if thickness > part_lengths[link.a.as_str()] + margin {
+                let rule =
+                    "the layers together cannot be thicker than the longest dimension of the part";
+                let value = thickness;
+                self.report_at(at, "body", Problem::NonPhysical { value, rule });
+                continue;
+            }
+            let way = link.a_se3_b.translation.iter().zip(direction);
+            let height: f64 = way.map(|(t, n)| t * n).sum();
+            let inside = |z: f64| (-low.thickness - margin..=high.thickness + margin).contains(&z);
+            if !(inside(-interface) && inside(height - interface)) {
+                let rule = "both frames of the link must lie in the layers";
+                let value = *interface;
+                self.report_at(at, "body.interface", Problem::NonPhysical { value, rule });
+            }
         }
     }
 

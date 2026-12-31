@@ -909,6 +909,51 @@ fn a_bonded_link_survives_writing_and_reading() {
     assert_eq!(Device::from_json(&device.to_json()).unwrap(), device);
 }
 
+/// Layers of 10 mm each around the bond, frames at its height and 10 mm above it, in a bar of 0.3 m.
+#[test]
+fn bonded_layers_must_fit_the_part_and_the_frames() {
+    let with = |thickness: f64, height: f64| {
+        let mut manifest = with_bonded_link();
+        let LinkBody::Bonded {
+            low,
+            high,
+            interface,
+            ..
+        } = &mut mechanics(&mut manifest).links[0].body
+        else {
+            panic!()
+        };
+        (low.thickness, high.thickness, *interface) = (thickness, thickness, height);
+        match Device::new(manifest) {
+            Ok(_) => vec![],
+            Err(ManifestError::Invalid(found)) => found.iter().map(ToString::to_string).collect(),
+            Err(other) => panic!("{other}"),
+        }
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(with(0.01, 0.0), none);
+    assert_eq!(with(0.01, 0.01), none);
+    // Rounded.
+    assert_eq!(with(0.0099, 0.0), none);
+    // In millimetres.
+    assert_eq!(
+        with(10.0, 0.0),
+        [
+            "mechanics.links[0].body (`bar_left`): 20 is not possible, the layers together cannot be thicker \
+          than the longest dimension of the part"
+        ]
+    );
+    let outside = |height: f64| {
+        format!(
+            "mechanics.links[0].body.interface (`bar_left`): {height} is not possible, both frames of the \
+             link must lie in the layers"
+        )
+    };
+    // The first and the second frame.
+    assert_eq!(with(0.01, 0.012), [outside(0.012)]);
+    assert_eq!(with(0.01, -0.002), [outside(-0.002)]);
+}
+
 #[test]
 fn a_bonded_link_is_checked() {
     type Change = fn(&mut Manifest);
@@ -972,6 +1017,27 @@ fn a_bonded_link_is_checked() {
             .collect();
         assert_eq!(found, [format!("{at}.{expected}")]);
     }
+
+    // The same checks for the other layer.
+    let mut manifest = with_bonded_link();
+    let LinkBody::Bonded { low, .. } = &mut mechanics(&mut manifest).links[0].body else {
+        panic!()
+    };
+    low.thickness = -0.01;
+    let found = violations(manifest);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].path, format!("{at}.low.thickness"));
+
+    // The layers give the expansion, not the part.
+    let mut manifest = with_bonded_link();
+    let links = &mut mechanics(&mut manifest).links;
+    links[1].body = links[0].body.clone();
+    let mut plain = manifest.materials[0].clone();
+    plain.id = "plain".into();
+    plain.expansion = None;
+    manifest.materials.push(plain);
+    manifest.parts[0].material = "plain".into();
+    assert!(Device::new(manifest).is_ok());
 
     // In GPa.
     let mut manifest = with_bonded_link();

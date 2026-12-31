@@ -329,6 +329,51 @@ fn bonded_layers_are_in_balance() {
     assert!(moment.abs() < 1e-6 * size * 1e-3, "{moment} {size}");
 }
 
+/// From the lower face of the first layer to the upper face of the second, 50 mm away: the way along the bottom and
+/// then up, the way up and then along the top, and the direct way lead to the same motion. In other axes,
+/// everything turns with them.
+#[test]
+fn bonded_layers_fit_together_at_every_height() {
+    let thicknesses = [1.3e-3, 0.7e-3];
+    let changes = [4.0, -9.0];
+    let (along, up) = (shift(0.05, 0.02, 0.0), shift(0.0, 0.0, 2e-3));
+    let run =
+        |links: Vec<(Isometry3<f64>, LinkBody)>| last(&chain(links, ALUMINIUM_AND_STEEL), changes);
+    let bottom = || bonded(thicknesses, 1.3e-3);
+    let top = || bonded(thicknesses, -0.7e-3);
+    let direct = run(vec![(along * up, bottom())]);
+    let first_along = run(vec![(along, bottom()), (up, bottom())]);
+    let first_up = run(vec![(up, bottom()), (along, top())]);
+    assert!(direct.fixed_rows::<3>(3).amax() > 1e-6);
+    assert!(
+        (direct - first_along).amax() < 1e-17,
+        "{direct}{first_along}"
+    );
+    assert!((direct - first_up).amax() < 1e-17, "{direct}{first_up}");
+
+    let turn = oblique().rotation;
+    let LinkBody::Bonded {
+        low,
+        high,
+        interface,
+        ..
+    } = bottom()
+    else {
+        panic!()
+    };
+    let turned = LinkBody::Bonded {
+        low,
+        high,
+        direction: (turn * Vector3::z()).into(),
+        interface,
+    };
+    let way = turn * (along * up).translation.vector;
+    // Frame b keeps the axes that it had.
+    let a_se3_b = Isometry3::from_parts(Translation3::from(way), turn);
+    let found = run(vec![(a_se3_b, turned)]);
+    assert!((found - direct).amax() < 1e-17, "{found}{direct}");
+}
+
 /// Two layers of the same material at the same temperature are one body. A frame above the bond also rises with
 /// the thickness below it.
 #[test]
@@ -359,7 +404,13 @@ fn the_chain_is_the_linear_part_of_the_exact_one() {
         range
             .map(|i| {
                 let turn = UnitQuaternion::from_euler_angles(0.3 * i as f64, 0.5, -0.2);
-                (oblique() * turn, bodies[i].clone())
+                // The frames of the bonded link lie in its layers.
+                let way = if i == 1 {
+                    Isometry3::from_parts(Translation3::new(0.05, 0.03, 0.001), oblique().rotation)
+                } else {
+                    oblique()
+                };
+                (way * turn, bodies[i].clone())
             })
             .collect()
     };
@@ -538,11 +589,8 @@ fn a_released_joint_must_be_closed_in_the_reference_state() {
     };
     // Rounded to a hundredth of a millimetre or better.
     assert_eq!(check(shift(0.0, 5e-6, 0.0)), Ok(()));
-    let turned = Isometry3::rotation(Vector3::new(0.0, 0.0, 0.01));
-    for (change, expected) in [
-        (shift(0.003, 0.0, 0.0), [0.003, 0.0]),
-        (turned, [0.0, 0.01]),
-    ] {
+    let turned = Isometry3::rotation(Vector3::new(0.0, 0.0, 2e-5));
+    for (change, expected) in [(shift(2e-5, 0.0, 0.0), [2e-5, 0.0]), (turned, [0.0, 2e-5])] {
         match check(change) {
             Err(MechanicalError::OpenJoint {
                 joint,
@@ -575,6 +623,8 @@ fn impossible_inputs_are_refused() {
     };
     assert_eq!(tree.motions(&changes, "nowhere").unwrap_err(), unknown);
     assert_eq!(tree.poses("nowhere").unwrap_err(), unknown);
+    changes[6] = f64::NAN;
+    assert!(tree.motions(&changes, "rig").is_err());
     changes[6] = f64::INFINITY;
     assert_eq!(
         tree.motions(&changes, "rig").unwrap_err(),

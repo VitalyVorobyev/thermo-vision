@@ -80,14 +80,21 @@ where $s_0$ is the height at which the mean temperature holds. This is the exact
 
 $$\sum_i \int E_i\,(e + g z - \alpha_i \Delta T_i)\, \mathrm{d}z = 0, \qquad \sum_i \int E_i\,(e + g z - \alpha_i \Delta T_i)\, z\, \mathrm{d}z = 0 .$$
 
-For equal temperatures, $g$ is the curvature of Timoshenko's formula. Here each layer may have its own temperature, and $e$ gives the growth along the layers, which the formula does not contain. Three simplifications remain: the bond is rigid,
-which gives an upper bound of the bending if a soft adhesive lies between the layers; the layers expand freely across their thickness; and the formula is that of a strip. A plate bends in both directions, and there $E/(1-\nu)$ replaces $E$.
+For equal temperatures, $g$ is the curvature of Timoshenko's formula. Here each layer may have its own temperature, and $e$ gives the growth along the layers, which the formula does not contain.
 
-**A chain** adds the motions of its links, each carried to the last frame. This neglects products of two rotations. For rotations of 100 µrad and distances of 0.1 m the error is about 1 nm.
+These simplifications remain:
+
+- The formula is that of a **strip**. It holds if the way between the frames runs along the strip. A plate bends in both directions; with $E/(1-\nu)$ instead of $E$ the result then holds for every direction in the plate.
+- The bond is thin and rigid. A thin soft adhesive reduces the bending. A thick one can increase it, because it moves the layers apart: 1 mm of soft adhesive between 5 mm of aluminium and a 1.6 mm board adds 5 to 10 %,
+  depending on the modulus of the board, if it still transfers all shear (*computed here*).
+- Across its thickness, each layer expands freely. The deflection is small against the thickness, and both frames are several thicknesses away from the edges, where the stress differs.
+
+**A chain** adds the motions of its links, each carried to the last frame. This neglects products of two small quantities: of two rotations, and of a rotation and the growth of the next link. For two aluminium
+links of 0.1 m, 100 µrad and 10 K, the error is 2.4 nm (*computed here*).
 
 **Example.** Our example device has two cameras on an aluminium bar, 240 mm apart. It was calibrated warm. After a cold start, the right camera is displaced against the left one (*computed here*):
 
-| Minutes | Baseline, µm | Rotation about the vertical axis, µrad |
+| Minutes | Baseline, µm | Rotation about the y axis (down), µrad |
 |---|---|---|
 | 0 | −81.5 | 4.3 |
 | 1 | −79.3 | 0.4 |

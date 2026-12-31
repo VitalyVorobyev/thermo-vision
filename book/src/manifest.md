@@ -84,7 +84,8 @@ bending would be lost.
 material that is 1 K warmer than the middle, and over 60 mm of aluminium this makes 1.4 µm.
 
 **Two bonded layers**, such as a sensor on its substrate, bend at a uniform temperature. Such a link has the kind `bonded`: a `low` and a `high` layer, each with material, thickness and
-nodes, the direction from one to the other, and the height of the bond as `interface`. Both materials need an elastic modulus. The [formulas](deformation.md#the-motion-of-a-link) are those of a strip. For a plate, enter $E/(1-\nu)$.
+nodes, the direction from one to the other, and the height of the bond as `interface`. Both materials need an elastic modulus. The [formulas](deformation.md#the-motion-of-a-link) are those of a strip and hold only if the way between the frames
+runs along it. For a plate, enter $E/(1-\nu)$; the way may then have any direction. Both frames must lie in the layers. The heat capacity still follows from the one material of the part.
 
 Links and joints must form a tree, for the [reasons given earlier](deformation.md#approaches). A part that is held twice closes a loop, and the library names its parts and joints and stops.
 There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs a finite element model. All frames of one part must be
