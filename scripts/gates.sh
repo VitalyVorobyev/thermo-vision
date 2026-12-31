@@ -15,11 +15,11 @@ gate_doc() { RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --n
 gate_text() { cargo xtask check-docs; }
 gate_schema() { cargo xtask schemas --check; }
 # The crates that run in a browser build for it, and give the same numbers there, bit by bit. The browser build is
-# optimised and the native one is not, so this also compares the two profiles.
+# optimised and the native one is not at all, unlike the tests, so this also compares the two profiles.
 gate_wasm() {
     local target
     target=$(cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/') &&
-        cargo run --locked --quiet -p agreement >"$target/agreement.txt" &&
+        CARGO_PROFILE_DEV_OPT_LEVEL=0 cargo run --locked --quiet -p agreement >"$target/agreement.txt" &&
         cargo build --locked --quiet --release --target wasm32-unknown-unknown -p agreement &&
         node tools/agreement/compare.mjs "$target/agreement.txt" "$target/wasm32-unknown-unknown/release/agreement.wasm"
 }

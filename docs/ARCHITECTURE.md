@@ -19,8 +19,8 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers) | yes |
-| `cli` | the program `thermo-vision`; prints, calculates nothing | no |
+| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers) | yes |
+| `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |

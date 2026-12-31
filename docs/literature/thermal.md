@@ -210,8 +210,8 @@ Open. Access: partial (sections 2.1.1, 2.8, 9.2).
 
 **vandersanden-2013.** van der Sanden, Philips, "FEM model based POD reduction to obtain optimal sensor locations for
 thermo-elastic error compensation", euspen 13th Int. Conf., 2013 (ICE13317). Access: full.
-- Ranks modes by singular value times displacement sensitivity; greedy sensor choice by condition number, which
-  bounds noise amplification. Residual below 8 % (X) and 1 % (Y), **in simulation only**.
+- Ranks modes by singular value times displacement sensitivity; sensors by condition number, which
+  bounds noise amplification (one candidate per rank of the nodes, the best row is taken; not greedy). Residual below 8 % (X) and 1 % (Y), **in simulation only**.
 
 **liu-h-2022.** H. Liu, E. Miao, J. Wang, L. Zhang, S. Zhao, "Temperature-Sensitive Point Selection and Thermal Error Model
 Adaptive Update Method of CNC Machine Tools", *Machines* 10(6):427, 2022. DOI 10.3390/machines10060427. Open. Access: partial.

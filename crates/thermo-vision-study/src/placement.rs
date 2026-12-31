@@ -28,8 +28,9 @@ pub struct PlacementStep {
 impl Placement {
     /// Chooses up to `most` thermometers among those whose readings are in the states.
     ///
-    /// Each candidate set is fitted to the states of `fit` and judged by those of `judge`, both with the `noise` of a reading in
-    /// kelvin. The set with the smallest [remaining error](Judgement::remaining) is taken, as the length of the vector. Of equal ones, it is the first.
+    /// Each candidate set is fitted to the states of `fit` and judged by those of `judge`, which should be others, both with the
+    /// `noise` of a reading in kelvin. The set with the smallest root mean square distance between the measured and the true
+    /// point is taken: the length of [`Judgement::remaining`]. For a stereo pair this is mostly depth. Of equal sets, it is the first.
     /// The noise must not be zero, since thermometers that show the same could not be compared without it.
     ///
     /// # Errors
@@ -46,8 +47,10 @@ impl Placement {
         if !(noise.is_finite() && noise > 0.0) {
             return Err(CompensationError::InvalidNoise { noise });
         }
-        let first = fit.first().ok_or(CompensationError::NoStates)?;
-        let mut left: Vec<usize> = (0..first.readings.len()).collect();
+        // All thermometers together, so that every reading of every state is checked: a set would hide the others.
+        let all = DriftEstimator::fit(fit, noise)?;
+        Judgement::new(pair, &all, judge, points, noise)?;
+        let mut left: Vec<usize> = (0..all.per_kelvin().len()).collect();
         let mut chosen = Vec::new();
         let mut steps = Vec::new();
         while !left.is_empty() && steps.len() < most {
