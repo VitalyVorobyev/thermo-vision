@@ -1,0 +1,19 @@
+[package]
+name = "thermo-vision-optics"
+description = "Drift of a camera's calibration when its sensor and lens move and warm up"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+etendue-optics = { workspace = true }
+nalgebra = { workspace = true }
+thermo-vision-device = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -145,8 +145,39 @@ principal point, a rotation of the housing changes the pose.
 
 A sensor on its package also curves with temperature, like a bimetal strip. This acts like a curved image field and not like a motion.
 
+## The drift of a camera in the library
+
+The library takes the small motions of the [sensor frame and the lens frame](manifest.md#cameras) and their changes of temperature. From these it computes, to first order:
+
+| Result | From |
+|---|---|
+| change of $f_x$ and $f_y$ | the formula for $dc$ above, and the expansion of the pixels |
+| change of $c_x$ and $c_y$ | where the optical axis now meets the sensor |
+| tilt of the image plane | the rotation of the sensor against the lens, divided by $m_p$. This is the tilt that a calibration with a tilted sensor finds |
+| motion of the camera | the motion of the entrance pupil with the rotation of the lens; about the optical axis, with that of the sensor |
+| change of the focus | the way of the sharp plane, and the distance between the sensor and the sharp image of the old plane |
+
+Different from the formula above, the old plane keeps its distance from the entrance pupil and not from the principal plane. At a small magnification there is hardly a difference.
+
+For the left camera of the [example](manifest.md) with $f = 12.5$ mm, pixels of 3.45 µm and a sharp plane at 0.6 m, this gives:
+
+| Change | $f_x$ | $c_x$ | Image of a point 0.2 m beside the axis at 0.6 m | Sharp plane |
+|---|---|---|---|---|
+| sensor 1 µm to the right | 0 | +0.29 px | +0.29 px | 0 |
+| sensor 1 µm away from the lens | +29 ppm | 0 | +0.04 px | −2.3 mm |
+| lens 1 µm to the right | 0 | −0.29 px | −0.30 px | 0 |
+| lens turned by 50 µrad about its rear principal point | 0 | +0.18 px | −0.01 px | 0 |
+| lens, sensor and housing 10 K warmer | +90 ppm | 0 | +0.11 px | −5.1 mm |
+
+The fourth row shows why single parameters say little. The principal point and the direction of the camera both change, and in the image they almost cancel. A lens that turns about its rear principal point leaves the image of a distant scene at rest.
+In practice a lens turns about its flange, so that this point also moves sideways, and the third row counts.
+
+The heat of the camera itself usually reaches the lens. The library then warns that a gradient in the glass is not in the result.
+
 ## Limits
 
+- **A sensor that is tilted on purpose** (Scheimpflug) is refused. With $m_p \ne 1$, a further tilt about the other axis would need a skew that common camera models do not have. For a sensor that is parallel in the reference state, the neglected skew is
+  of second order: about 10⁻⁸ of $f_x$ for 100 µrad.
 - **Distortion** is held constant. [Smith & Cope (2010)](references.md#smith-2010) found no trend of the distortion coefficients over 30 K.
   Phone cameras with plastic lenses may differ.
 - **A radial gradient inside a lens** can matter more than uniform heating. For a single N-BK7 element with $f = 25$ mm, 4 mm thick and with 6 mm

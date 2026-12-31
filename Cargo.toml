@@ -11,6 +11,7 @@ authors = ["Vitaly Vorobyev"]
 repository = "https://github.com/VitalyVorobyev/thermo-vision"
 
 [workspace.dependencies]
+etendue-optics = { git = "https://github.com/VitalyVorobyev/etendue", rev = "53b39ab3aeb26a2252b2b489ca6690a307d383e5" }
 # The same result on every platform, unlike the functions of the system.
 libm = "0.2"
 # The version that calibration-rs and etendue-optics expose.

@@ -22,7 +22,7 @@ does to a stereo camera, read [What heat does to a camera](mechanisms.md) and [M
 
 ## State of the project
 
-The library is at an early stage. It computes the temperatures of a device and the motions of its cameras; the chapters from the lens onwards describe models that are
+The library is at an early stage. It computes the temperatures of a device, the motions of its cameras and the drift of a camera's calibration; the chapters from the measurement error onwards describe models that are
 not in it yet. Three
 things should be clear from the start.
 
