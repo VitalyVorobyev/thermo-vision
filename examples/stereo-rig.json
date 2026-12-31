@@ -7,7 +7,7 @@
       "density": { "value": 2700.0, "range": [2670.0, 2730.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
       "specific_heat": { "value": 896.0, "range": [851.0, 991.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
       "conductivity": { "value": 167.0, "range": [153.0, 181.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
-      "expansion": { "value": 2.26e-05, "range": [2.14e-05, 2.38e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+      "expansion": { "value": 2.26e-05, "range": [2.14e-05, 2.41e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
     }
   ],
   "parts": [
@@ -19,12 +19,12 @@
     {
       "id": "housing_left",
       "material": "aluminium_6061_t6",
-      "shape": { "kind": "irregular", "volume": 3.3e-05, "length": 0.06, "thickness": 0.003 }
+      "shape": { "kind": "irregular", "volume": 2.2e-05, "length": 0.06, "thickness": 0.003 }
     },
     {
       "id": "housing_right",
       "material": "aluminium_6061_t6",
-      "shape": { "kind": "irregular", "volume": 3.3e-05, "length": 0.06, "thickness": 0.003 }
+      "shape": { "kind": "irregular", "volume": 2.2e-05, "length": 0.06, "thickness": 0.003 }
     }
   ],
   "thermal": {
@@ -134,7 +134,7 @@
         "kind": "surface",
         "id": "bar_left_front_air",
         "node": "bar_left_front",
-        "area": 0.0094,
+        "area": 0.009,
         "film": {
           "kind": "natural",
           "height": 0.04,
@@ -158,7 +158,7 @@
         "kind": "surface",
         "id": "bar_right_front_air",
         "node": "bar_right_front",
-        "area": 0.0094,
+        "area": 0.009,
         "film": {
           "kind": "natural",
           "height": 0.04,

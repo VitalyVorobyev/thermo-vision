@@ -22,6 +22,7 @@ at the operating point. Conductivity and film coefficients follow the signs of D
 
 Heat capacities, an L-stable implicit scheme with step control, loads as piecewise linear histories, output at chosen times.
 
+- A part without a node has no heat capacity in the model: report it.
 - **Done when** lumped warm-up and a two-node case with its exact solution pass, the temporal order is shown, a stiff
   network with time constants a factor of 10⁴ apart is stable, and long times reach TV-002's steady state.
 
@@ -32,6 +33,7 @@ link; explicit bimetal link.
 
 - The bimetal link is a new `LinkBody` with two materials, thicknesses and the position of the interface; it needs an elastic modulus in
   `Material`. The gradient of a solid link is exact for any shape: rotation `αG n×t` about frame a, with `G` along `n`.
+- Frames of a joint coincide in the reference state. The manifest cannot check this for a released joint; the tree can.
 - **Done when** free expansion, bending by a gradient (tip rotation and deflection) and the bimetal strip agree with closed
   forms, and the relative pose of two cameras does not depend on the root.
 

@@ -14,17 +14,31 @@ const UNIT_TOLERANCE: f64 = 1e-6;
 /// Air condenses near 80 K, and every device here is surrounded by air. A lower number is most likely in °C.
 const LOWEST_AMBIENT: f64 = 100.0;
 
+/// No camera works near this temperature.
+const HIGHEST_AMBIENT: f64 = 1000.0;
+
 /// Ten times more than soft rubber. A larger number is most likely in ppm/K.
 const LARGEST_EXPANSION: f64 = 1e-2;
 
+/// Limits of the magnitude of any number. They exclude nothing real, and products of a few numbers
+/// between them neither overflow nor vanish.
+const SMALLEST: f64 = 1e-30;
+const LARGEST: f64 = 1e30;
+
 type Rule = (fn(f64) -> bool, &'static str);
 
-const POSITIVE: Rule = (|x| x > 0.0, "it must be positive");
+const POSITIVE: Rule = (
+    |x| (SMALLEST..=LARGEST).contains(&x),
+    "it must be positive, from 1e-30 to 1e30",
+);
 const FRACTION: Rule = (|x| (0.0..=1.0).contains(&x), "it must lie between 0 and 1");
-const FINITE: Rule = (|_| true, "it must be finite");
+const FINITE: Rule = (
+    |x| x.abs() <= LARGEST,
+    "it must be finite, at most 1e30 in magnitude",
+);
 const TEMPERATURE: Rule = (
-    |x| x >= LOWEST_AMBIENT,
-    "an ambient temperature is in kelvin and at least 100",
+    |x| (LOWEST_AMBIENT..=HIGHEST_AMBIENT).contains(&x),
+    "an ambient temperature is in kelvin, from 100 to 1000",
 );
 const EXPANSION: Rule = (
     |x| x.abs() <= LARGEST_EXPANSION,

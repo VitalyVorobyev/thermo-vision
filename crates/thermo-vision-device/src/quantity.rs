@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 /// `value` is the median. The true value lies between the two numbers of `range` with 95 %
 /// probability: 2.5 % lies below the lower one and 2.5 % above the upper one. The two sides may differ in
 /// width; each has its own spread. A range of zero width marks a value taken as exact.
+///
+/// The whole range must be physically possible. Where the distribution reaches further, for example to a
+/// negative conductivity or an emissivity above 1, it is cut off at the limit, and the rest is scaled up.
+/// This moves at most 2.5 % of the probability on each side.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

@@ -18,7 +18,7 @@ pub enum ManifestError {
     #[error("manifest version {found} is not supported, this library reads versions 1 to {newest}")]
     UnsupportedVersion {
         /// Version of the document.
-        found: u32,
+        found: u64,
         /// Newest version that can be read.
         newest: u32,
     },

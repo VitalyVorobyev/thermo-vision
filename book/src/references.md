@@ -33,6 +33,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="falk-2022"></a>A. Falk, O. Pop, J. Dopeux, L. Marsavina. Assessment of Strains Produced by Thermal Expansion in Printed Circuit Boards. *Materials* 15(11), 3916, 2022. [doi:10.3390/ma15113916](https://doi.org/10.3390/ma15113916) [partial]
 
+<a id="frater-2012"></a>E. Frater. Athermal bond thickness for axisymmetric optical elements. Tutorial, University of Arizona, 2012. <https://wp.optics.arizona.edu/optomech> [full]
+
 <a id="gmsh-2009"></a>C. Geuzaine, J.-F. Remacle. Gmsh: A 3-D finite element mesh generator with built-in pre- and post-processing facilities. *Int. J. Numerical Methods in Engineering* 79(11), 1309–1331, 2009. [doi:10.1002/nme.2579](https://doi.org/10.1002/nme.2579) [not read]
 
 <a id="hakkak-2007"></a>Hakkak, Farhani. Thermal Resistance in Satellite Bolted Joints. ICME2007, paper TH-10, 2007. [full]
@@ -122,6 +124,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="umeyama-1991"></a>S. Umeyama. Least-squares estimation of transformation parameters between two point patterns. *IEEE Trans. Pattern Analysis and Machine Intelligence* 13(4), 376–380, 1991. [doi:10.1109/34.88573](https://doi.org/10.1109/34.88573) [full]
 
 <a id="vandersanden-2013"></a>van der Sanden, Philips. FEM model based POD reduction to obtain optimal sensor locations for thermo-elastic error compensation. *euspen 13th Int. Conf.*, 2013. <https://www.euspen.eu/knowledge-base/ICE13317.pdf> [full]
+
+<a id="wallace-2021"></a>N. Wallace. Methods for thermally balanced mounting of refractive optical elements. Master's report, University of Arizona, 2021. <https://wp.optics.arizona.edu> [partial]
 
 <a id="wei-2023"></a>X. Wei, H. Ye, J. Zhou, S. Pan, M. Qian. A Regularized Regression Thermal Error Modeling Method for CNC Machine Tools under Different Ambient Temperatures and Spindle Speeds. *Sensors* 23(10), 4916, 2023. [doi:10.3390/s23104916](https://doi.org/10.3390/s23104916) [partial]
 

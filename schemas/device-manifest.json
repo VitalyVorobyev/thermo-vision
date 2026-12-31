@@ -65,7 +65,7 @@
               "type": "number"
             },
             "part": {
-              "description": "Id of the part whose material conducts.",
+              "description": "Id of the part whose material conducts. The ends may lie in other parts, for example when a\nbracket without a node of its own connects them.",
               "type": "string"
             }
           },
@@ -346,7 +346,7 @@
     },
     "Joint": {
       "additionalProperties": false,
-      "description": "A connection of two frames on different parts that have the same pose.",
+      "description": "A connection of two frames on different parts that have the same pose in the reference state.",
       "properties": {
         "a": {
           "description": "Id of the first frame.",
@@ -430,7 +430,7 @@
               "type": "string"
             },
             "mean": {
-              "description": "The nodes whose weighted mean is the temperature of the link.",
+              "description": "The nodes whose weighted mean is the temperature of the link. Usually nodes of the same\npart, but this is not required.",
               "items": {
                 "$ref": "#/$defs/WeightedNode"
               },
@@ -616,7 +616,7 @@
     },
     "Part": {
       "additionalProperties": false,
-      "description": "A solid piece of one material.",
+      "description": "A solid piece of one material.\n\nA small part may do without a node of its own and take the temperature of its neighbour. Its heat\ncapacity is then not in the model.",
       "properties": {
         "id": {
           "description": "Unique name.",
@@ -669,7 +669,7 @@
     },
     "Quantity": {
       "additionalProperties": false,
-      "description": "A physical value with its uncertainty and its origin.\n\n`value` is the median. The true value lies between the two numbers of `range` with 95 %\nprobability: 2.5 % lies below the lower one and 2.5 % above the upper one. The two sides may differ in\nwidth; each has its own spread. A range of zero width marks a value taken as exact.",
+      "description": "A physical value with its uncertainty and its origin.\n\n`value` is the median. The true value lies between the two numbers of `range` with 95 %\nprobability: 2.5 % lies below the lower one and 2.5 % above the upper one. The two sides may differ in\nwidth; each has its own spread. A range of zero width marks a value taken as exact.\n\nThe whole range must be physically possible. Where the distribution reaches further, for example to a\nnegative conductivity or an emissivity above 1, it is cut off at the limit, and the rest is scaled up.\nThis moves at most 2.5 % of the probability on each side.",
       "properties": {
         "distribution": {
           "$ref": "#/$defs/Distribution",

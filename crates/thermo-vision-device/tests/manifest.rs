@@ -68,12 +68,12 @@ fn numbers_survive_bit_for_bit() {
     let mut manifest = example();
     let mut state = 1_u64;
     for _ in 0..2000 {
-        // A linear congruential generator, spread over 60 decades.
+        // A linear congruential generator, spread over 58 decades.
         state = state
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         let fraction = (state >> 11) as f64 / (1_u64 << 53) as f64;
-        let number = (0.5 + fraction) * 10_f64.powi((state % 61) as i32 - 30);
+        let number = (0.5 + fraction) * 10_f64.powi((state % 58) as i32 - 29);
         solid(&mut mechanics(&mut manifest).links[0]).1.middle = number;
         let device = Device::new(manifest.clone()).unwrap();
         let mut again = Device::from_json(&device.to_json())
@@ -152,7 +152,8 @@ fn other_versions_are_refused_as_such() {
     // The unknown field must not hide the real reason.
     let newer = EXAMPLE.replacen("\"version\": 1", "\"version\": 2, \"new\": 0", 1);
     let zero = EXAMPLE.replacen("\"version\": 1", "\"version\": 0", 1);
-    for (text, found) in [(newer, 2), (zero, 0)] {
+    let huge = EXAMPLE.replacen("\"version\": 1", "\"version\": 4294967297", 1);
+    for (text, found) in [(newer, 2), (zero, 0), (huge, 4_294_967_297)] {
         let expected = ManifestError::UnsupportedVersion { found, newest: 1 };
         assert_eq!(Device::from_json(&text), Err(expected));
     }
@@ -164,6 +165,41 @@ fn other_versions_are_refused_as_such() {
     };
     assert_eq!(Device::new(manifest), Err(expected));
     assert!(syntax_error("{}").1.contains("missing field `version`"));
+}
+
+#[test]
+fn a_list_does_not_replace_an_object() {
+    let change = |pointer: &str, value: &str| {
+        let mut document: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        *document.pointer_mut(pointer).unwrap() = serde_json::from_str(value).unwrap();
+        syntax_error(&document.to_string())
+    };
+    let message = "expected an object with named fields, found a list".to_owned();
+    for (pointer, value, path) in [
+        ("/cameras/0", r#"["left", "camera_left"]"#, "cameras[0]"),
+        (
+            "/thermal/sources/1/reference_power/source",
+            r#"["assumed", ""]"#,
+            "thermal.sources[1].reference_power.source",
+        ),
+        (
+            "/mechanics/links/0/a_se3_b",
+            "[[0, 0, 0, 1], [0, 0, 0]]",
+            "mechanics.links[0].a_se3_b",
+        ),
+        ("/parts/0/shape", r#"["box", [1, 1, 1]]"#, "parts[0].shape"),
+    ] {
+        assert_eq!(change(pointer, value), (path.to_owned(), message.clone()));
+    }
+}
+
+#[test]
+fn an_optional_field_may_be_null() {
+    let text = EXAMPLE.replacen("\"version\": 1", "\"version\": 1.0", 1);
+    assert!(Device::from_json(&text).is_err(), "a version is an integer");
+    let mut document: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+    document["thermal"]["nodes"][6]["body"]["capacity"] = serde_json::Value::Null;
+    assert!(Device::from_json(&document.to_string()).is_ok());
 }
 
 // Ids and references
@@ -344,7 +380,7 @@ fn a_camera_without_mechanics_has_no_frame() {
 #[test]
 fn quantities_must_be_physical() {
     let must_be_positive = |path: &str, id: &str, value: &str| {
-        format!("{path} (`{id}`): {value} is not possible, it must be positive")
+        format!("{path} (`{id}`): {value} is not possible, it must be positive, from 1e-30 to 1e30")
     };
     assert_report(
         |m| density(m).range[0] = 0.0,
@@ -476,6 +512,82 @@ fn quantities_must_be_physical() {
     );
 }
 
+/// Every number of the example that has a limit, set just beyond it.
+#[test]
+fn every_limit_holds() {
+    type Set = fn(&mut Manifest, f64);
+    fn material(m: &mut Manifest) -> &mut Material {
+        &mut m.materials[0]
+    }
+    fn emissivity(m: &mut Manifest) -> &mut Quantity {
+        let Coupling::Surface { emissivity, .. } = &mut m.thermal.couplings[7] else {
+            panic!()
+        };
+        emissivity
+    }
+    let positive: [Set; 7] = [
+        |m, x| density(m).range[0] = x,
+        |m, x| material(m).specific_heat.as_mut().unwrap().range[0] = x,
+        |m, x| material(m).conductivity.as_mut().unwrap().range[0] = x,
+        |m, x| solid(&mut mechanics(m).links[0]).0[0].weight = x,
+        |m, x| solid(&mut mechanics(m).links[0]).1.distance = x,
+        |m, x| {
+            m.parts[0].shape = Shape::Box {
+                size: [x, 1.0, 1.0],
+            }
+        },
+        |m, x| {
+            let NodeBody::Part { weight, .. } = &mut m.thermal.nodes[0].body else {
+                panic!()
+            };
+            *weight = x;
+        },
+    ];
+    let mut cases: Vec<(Set, f64)> = Vec::new();
+    for set in positive {
+        cases.extend([(set, 0.0), (set, -1.0), (set, 0.9e-30), (set, 1.1e30)]);
+    }
+    let temperature: Set = |m, x| m.thermal.ambient.reference_temperature.value = x;
+    cases.extend([
+        (temperature, 99.0),
+        (temperature, 1001.0),
+        (|m, x| emissivity(m).range[0] = x, -0.01),
+        (|m, x| emissivity(m).range[1] = x, 1.01),
+        (
+            |m, x| material(m).expansion.as_mut().unwrap().range[0] = x,
+            -0.011,
+        ),
+        (
+            |m, x| material(m).expansion.as_mut().unwrap().range[1] = x,
+            0.011,
+        ),
+        (
+            |m, x| m.thermal.sources[0].reference_power.range[1] = x,
+            1.1e30,
+        ),
+        (
+            |m, x| mechanics(m).links[0].a_se3_b.translation[0] = x,
+            -1.1e30,
+        ),
+        (
+            |m, x| solid(&mut mechanics(m).links[0]).1.middle = x,
+            1.1e30,
+        ),
+    ]);
+    for (case, (set, value)) in cases.into_iter().enumerate() {
+        let mut manifest = example();
+        set(&mut manifest, value);
+        let found = violations(manifest);
+        let [Violation { problem, .. }] = found.as_slice() else {
+            panic!("case {case}, {value:e}: {found:?}")
+        };
+        assert!(
+            matches!(problem, Problem::NonPhysical { value: v, .. } if *v == value),
+            "case {case}: {problem:?}"
+        );
+    }
+}
+
 #[test]
 fn a_cooler_and_a_shrinking_material_are_allowed() {
     let mut manifest = example();
@@ -572,14 +684,16 @@ fn shapes_must_be_possible() {
                 size: [0.3, 0.0, 0.02],
             }
         },
-        &["parts[0].shape.size[1] (`bar`): 0 is not possible, it must be positive"],
+        &[
+            "parts[0].shape.size[1] (`bar`): 0 is not possible, it must be positive, from 1e-30 to 1e30",
+        ],
     );
     assert_report(
         |m| m.parts[1].shape = irregular(0.0, -1.0, 0.0),
         &[
-            "parts[1].shape.volume (`housing_left`): 0 is not possible, it must be positive",
-            "parts[1].shape.length (`housing_left`): -1 is not possible, it must be positive",
-            "parts[1].shape.thickness (`housing_left`): 0 is not possible, it must be positive",
+            "parts[1].shape.volume (`housing_left`): 0 is not possible, it must be positive, from 1e-30 to 1e30",
+            "parts[1].shape.length (`housing_left`): -1 is not possible, it must be positive, from 1e-30 to 1e30",
+            "parts[1].shape.thickness (`housing_left`): 0 is not possible, it must be positive, from 1e-30 to 1e30",
         ],
     );
     // The volume in cm³ and the thickness in mm.
@@ -625,6 +739,11 @@ fn directions_and_rotations_must_have_length_one() {
             "mechanics.links[0].body.gradient.direction (`bar_left`): the length is 5, it must be 1",
         ],
     );
+    // Four digits are too few: the tolerance is 1e-6.
+    let found = report(|m| {
+        mechanics(m).links[0].a_se3_b.rotation = [0.0, 0.3827, 0.0, 0.9239];
+    });
+    assert_eq!(found.len(), 1, "{found:?}");
     // 45 degrees, typed with seven digits.
     let mut manifest = example();
     mechanics(&mut manifest).links[0].a_se3_b.rotation = [0.0, 0.3826834, 0.0, 0.9238795];

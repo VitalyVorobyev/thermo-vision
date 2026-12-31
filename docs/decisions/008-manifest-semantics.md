@@ -8,7 +8,8 @@
 - `kind` is `measured`, `datasheet`, `literature` or `assumed`. `reference` is free text: bibliography key, part number, date. It may be
   empty only for `assumed`.
 - `valid` is the temperature range of the value, optional. A result outside of it carries a warning.
-- `value` must lie inside `range`, all numbers finite. A violation is an error that names the element.
+- `value` must lie inside `range`, and the whole range must be physical. A tail beyond a physical limit is truncated and the rest renormalised.
+  A violation is an error that names the element.
 
 Dimensions, areas and poses are plain nominal numbers. One value written once is one uncertain input: parts that share a material share its error.
 
@@ -19,7 +20,8 @@ correction in the library would change the result of an unchanged file.
 calibration happens with the camera running. A drift is the difference of two states of the same model. Node temperatures are computed,
 not entered.
 
-**Version.** One integer. Fields may join version 1 until release 0.1, when the first manifests exist outside this repository. From then on, every added field raises it. A reader accepts all versions up to its own and refuses newer ones;
+**Version.** One integer. Fields may join version 1 until release 0.1, when the first manifests exist outside this repository. From then on, every added field raises it. A reader accepts all versions up to its own and refuses newer ones; a
+writer writes its own version;
 unknown fields are errors, so an old reader never ignores a field that changes the result.
 
 **Required, no default.** Emissivity of each surface that faces ambient, which is why convection and radiation are one coupling (paint against bare metal changes the temperature rise of a

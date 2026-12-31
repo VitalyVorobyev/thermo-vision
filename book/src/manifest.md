@@ -38,6 +38,8 @@ All numbers are in SI units and temperatures in kelvin. The library refuses unkn
 The two sides of a range may differ. The value of a handbook is rarely in the middle of what several handbooks say, so each side has its own spread. A joint is known to a *factor*. Its
 distribution is `lognormal`, for example 4 W/K between 1.3 and 12.
 
+The whole range must be possible: a conductivity stays positive, an emissivity between 0 and 1. Where the tail of a distribution goes further, it is cut off.
+
 Lengths, areas and poses are plain numbers. Their tolerances are small compared with the uncertainty of the conductances.
 
 ## Heat
@@ -96,4 +98,6 @@ Dimensions and poses hold in this state.
 - Materials are isotropic. A circuit board conducts [very differently](data.md#what-the-ranges-mean) along and across, so its paths are entered as conductances.
 - There is one ambient temperature, for air and walls together.
 - The checks find missing and impossible input, not wrong input. An area that is ten times too large passes.
+- A small part may do without a node and take the temperature of its neighbour. The library cannot tell this from a mistake, so it does not complain about a link or a conducting part
+  that uses nodes of other parts.
 - A part that is held twice is found only if both joints are in the file.

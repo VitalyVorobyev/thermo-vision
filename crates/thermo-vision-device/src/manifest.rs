@@ -60,6 +60,9 @@ pub struct Material {
 }
 
 /// A solid piece of one material.
+///
+/// A small part may do without a node of its own and take the temperature of its neighbour. Its heat
+/// capacity is then not in the model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -191,7 +194,8 @@ pub enum Coupling {
         a: String,
         /// Second end.
         b: String,
-        /// Id of the part whose material conducts.
+        /// Id of the part whose material conducts. The ends may lie in other parts, for example when a
+        /// bracket without a node of its own connects them.
         part: String,
         /// Distance between the points that the two ends stand for, in metres.
         length: f64,
@@ -359,7 +363,8 @@ pub struct Pose {
 pub enum LinkBody {
     /// One material that expands freely, and bends if it has a gradient.
     Solid {
-        /// The nodes whose weighted mean is the temperature of the link.
+        /// The nodes whose weighted mean is the temperature of the link. Usually nodes of the same
+        /// part, but this is not required.
         mean: Vec<WeightedNode>,
         /// Temperature gradient across the link. Without it the link does not bend.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -399,7 +404,7 @@ pub struct Gradient {
     pub middle: f64,
 }
 
-/// A connection of two frames on different parts that have the same pose.
+/// A connection of two frames on different parts that have the same pose in the reference state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
