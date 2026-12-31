@@ -6,12 +6,10 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 4: compensation
 
-### TV-024 A model with memory
+### TV-026 Known loads as inputs of a correction
 
-Known so far (`tests/trial.rs`, example rig): drift is linear in the node temperatures, so with a thermometer at every moving node nothing is left for a memory to improve. With four thermometers 1 to 4 µm are left. The review found that a missing
-thermometer, not missing memory, sets this floor. So a memory can only pay with fewer thermometers: compare it at one and two.
-
-The thermal network as an observer, driven by the sensors, against the estimator without memory. Only if the test histories show that a warm-up needs it. **Done when** the book can say with numbers when memory pays.
+Found by the review of the question of memory: the loads (room, power of each source) with slow copies in the fit beat the same thermometers without them on every device (`tests/memory.rs`). Bring the columns from the test into the library, and into the command as an option. Decide which loads count as known, and how
+wrong they are: a power is known to some per cent, not to 0.05 W. **Done when** the command shows thermometers alone against thermometers with known loads.
 
 ### TV-025 Compensation in the program and the book
 
