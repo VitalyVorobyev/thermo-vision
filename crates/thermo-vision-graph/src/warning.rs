@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::air::AIR_RANGE;
+
 /// Up to this Biot number, and this ratio of surface to axial conductance, one temperature describes a
 /// region with an error of about 3 %.
 pub const SMALL_RATIO: f64 = 0.1;
@@ -73,6 +75,41 @@ pub enum Warning {
         /// The Rayleigh number. The correlation holds up to 10⁹.
         rayleigh: f64,
     },
+    /// No node stands for a part, so the heat that it stores is not in a warm-up.
+    PartWithoutNode {
+        /// Id of the part.
+        part: String,
+        /// Its heat capacity in J/K, if the material has the values for it.
+        capacity: Option<f64>,
+    },
+}
+
+impl Warning {
+    /// Kind, element and quantity of the warning, and the number that tells how bad it is.
+    pub(crate) fn subject(&self) -> ((usize, String, &'static str), f64) {
+        let outside = |t: f64, low: f64, high: f64| (low - t).max(t - high);
+        let (kind, id, quantity, size) = match self {
+            Self::ThickNode { node, biot } => (0, node, "", *biot),
+            Self::LongNode { node, ratio } => (1, node, "", *ratio),
+            Self::NotChecked { node, .. } => (2, node, "", 0.0),
+            Self::OutsideValidity {
+                coupling,
+                quantity,
+                temperature,
+                valid: [low, high],
+            } => (3, coupling, *quantity, outside(*temperature, *low, *high)),
+            Self::UnusualAir {
+                coupling,
+                temperature,
+            } => {
+                let size = outside(*temperature, *AIR_RANGE.start(), *AIR_RANGE.end());
+                (4, coupling, "", size)
+            }
+            Self::TurbulentAir { coupling, rayleigh } => (5, coupling, "", *rayleigh),
+            Self::PartWithoutNode { part, .. } => (6, part, "", 0.0),
+        };
+        ((kind, id.clone(), quantity), size)
+    }
 }
 
 impl fmt::Display for Warning {
@@ -116,6 +153,16 @@ impl fmt::Display for Warning {
                 "coupling `{coupling}`: the correlation for natural convection holds up to a \
                  Rayleigh number of 1e9, here it is {rayleigh:.1e}"
             ),
+            Self::PartWithoutNode { part, capacity } => {
+                write!(
+                    f,
+                    "part `{part}` has no node, so the heat that it stores is missing"
+                )?;
+                match capacity {
+                    Some(capacity) => write!(f, " ({capacity:.1} J/K)"),
+                    None => Ok(()),
+                }
+            }
         }
     }
 }

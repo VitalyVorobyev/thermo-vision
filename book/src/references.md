@@ -15,6 +15,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="beyer-1992"></a>H. A. Beyer. Advances in Characterisation and Calibration of Digital Imaging Systems. *Int. Arch. Photogramm. Remote Sens.* XXIX, Part B5, 545 ff., 1992. <https://www.isprs.org/proceedings/XXIX/congress/part5/545_XXIX-part5.pdf> [partial]
 
+<a id="bonaventura-2018"></a>L. Bonaventura, F. Casella, L. Delpopolo, A. Ranade. A self adjusting multirate algorithm based on the TR-BDF2 method. arXiv:1801.09118, 2018. <https://arxiv.org/abs/1801.09118> [partial]
+
 <a id="burmeister-2018"></a>S. Burmeister, S. Elgner, F. Preusker, A. Stark, J. Oberst. Thermal effects on camera focal length in MESSENGER star calibration and orbital imaging. *Int. Arch. Photogramm. Remote Sens. Spatial Inf. Sci.* XLII-3, 103–105, 2018. [doi:10.5194/isprs-archives-XLII-3-103-2018](https://doi.org/10.5194/isprs-archives-XLII-3-103-2018) [full]
 
 <a id="code-aster-rbe3"></a>EDF. code_aster reference manual, R3.03.08: Expression of kinematic relationships of the RBE3 type. <https://code-aster.org/> [partial]
@@ -54,6 +56,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="hernandez-becerro-2020"></a>P. Hernández-Becerro, D. Spescha, K. Wegener. Model order reduction of thermo-mechanical models with parametric convective boundary conditions: focus on machine tools. *Computational Mechanics* 67, 167–184, 2021 (online 2020). [doi:10.1007/s00466-020-01926-x](https://doi.org/10.1007/s00466-020-01926-x) [partial]
 
 <a id="horn-1987"></a>B. K. P. Horn. Closed-form solution of absolute orientation using unit quaternions. *J. Optical Society of America A* 4(4), 629–642, 1987. [doi:10.1364/JOSAA.4.000629](https://doi.org/10.1364/JOSAA.4.000629) [partial]
+
+<a id="hosea-1996"></a>M. E. Hosea, L. F. Shampine. Analysis and implementation of TR-BDF2. *Applied Numerical Mathematics* 20(1–2), 21–37, 1996. [doi:10.1016/0168-9274(95)00115-8](https://doi.org/10.1016/0168-9274%2895%2900115-8) [secondary]
 
 <a id="hwo-2026"></a>A. Liu, M. Levine, et al. Early Architecture Concepts for the Habitable Worlds Observatory: System Design, Modeling, and Analysis. arXiv:2602.11046, 2026. <https://arxiv.org/abs/2602.11046> [partial]
 

@@ -15,7 +15,7 @@ const SMALL_STEP: f64 = 1e-9;
 
 /// A step of this size in kelvin is accepted if rounding prevents a better balance, which happens when
 /// very good and very bad conductors meet.
-const ROUNDING_STEP: f64 = 1e-6;
+pub(crate) const ROUNDING_STEP: f64 = 1e-6;
 
 const MOST_ITERATIONS: usize = 100;
 
@@ -94,6 +94,55 @@ pub enum ThermalError {
         /// Largest imbalance of a node in watts.
         imbalance: f64,
     },
+    /// A node without heat capacity has no warm-up.
+    #[error("node `{node}` has no heat capacity: {missing}")]
+    NoCapacity {
+        /// Id of the node.
+        node: String,
+        /// What the manifest needs.
+        missing: String,
+    },
+    /// The number of initial temperatures differs from the number of nodes.
+    #[error("{found} initial temperatures for {expected} nodes")]
+    WrongNumberOfTemperatures {
+        /// Number of temperatures given.
+        found: usize,
+        /// Number of nodes.
+        expected: usize,
+    },
+    /// An initial temperature is not possible.
+    #[error(
+        "an initial temperature of {value} in node `{node}` is not possible, it is in kelvin, from 100 \
+         to 1000"
+    )]
+    InvalidInitial {
+        /// Id of the node.
+        node: String,
+        /// The temperature.
+        value: f64,
+    },
+    /// The history of the loads is empty.
+    #[error("the history of the loads needs at least one point")]
+    NoLoads,
+    /// A time is not finite or out of order, or an output lies before the first point of the history.
+    #[error(
+        "the time {time} s is not possible; times are finite and in order, and outputs do not lie before \
+         the first load"
+    )]
+    InvalidTime {
+        /// The time in seconds.
+        time: f64,
+    },
+    /// The temperatures cannot be followed further, even in the shortest steps. Either a cooler takes more heat
+    /// than can flow in and a node approaches absolute zero, or a power is far too large.
+    #[error(
+        "the temperatures cannot be computed beyond {time} s, because they approach absolute zero or \
+         change by too much; check the powers, above all those of coolers"
+    )]
+    NoTransient {
+        /// The time in seconds.
+        time: f64,
+    },
 }
 
 /// Temperatures that no longer change.
@@ -108,6 +157,17 @@ pub struct SteadyState {
     /// The numbers behind the warnings on single nodes, for every node of a part that has a surface.
     pub checks: Vec<NodeCheck>,
     /// Reasons to trust the result less.
+    pub warnings: Vec<Warning>,
+}
+
+/// Temperatures that change with time.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Transient {
+    /// Temperature of each node in kelvin, one list per time.
+    pub temperatures: Vec<Vec<f64>>,
+    /// Reasons to trust the result less, up to the last output. Of several warnings on the same subject,
+    /// this is the one with the largest number.
     pub warnings: Vec<Warning>,
 }
 
@@ -176,10 +236,7 @@ impl<'d> ThermalNetwork<'d> {
     pub fn steady(&self, loads: &Loads) -> Result<SteadyState, ThermalError> {
         self.check(loads)?;
         let ambient = loads.ambient_temperature;
-        let mut heat = DVector::zeros(self.node_count());
-        for (&node, power) in self.source_nodes.iter().zip(&loads.source_powers) {
-            heat[node] += power;
-        }
+        let heat = self.heat(loads);
 
         // The unknowns are the differences from the ambient temperature: subtracting two temperatures
         // near 300 K would cost three digits.
@@ -222,7 +279,38 @@ impl<'d> ThermalNetwork<'d> {
         })
     }
 
-    fn check(&self, loads: &Loads) -> Result<(), ThermalError> {
+    /// Heat that the sources release in each node.
+    pub(crate) fn heat(&self, loads: &Loads) -> DVector<f64> {
+        let mut heat = DVector::zeros(self.node_count());
+        for (&node, power) in self.source_nodes.iter().zip(&loads.source_powers) {
+            heat[node] += power;
+        }
+        heat
+    }
+
+    pub(crate) fn device(&self) -> &'d Device {
+        self.device
+    }
+
+    pub(crate) fn part(&self, id: &str) -> (&'d Part, &'d Material) {
+        self.parts[id]
+    }
+
+    /// Sum of the weights of the nodes of a part.
+    pub(crate) fn total_weight(&self, part: &str) -> f64 {
+        let nodes = &self.device.manifest().thermal.nodes;
+        nodes
+            .iter()
+            .filter_map(|node| match &node.body {
+                NodeBody::Part {
+                    part: id, weight, ..
+                } if id == part => Some(weight),
+                _ => None,
+            })
+            .sum()
+    }
+
+    pub(crate) fn check(&self, loads: &Loads) -> Result<(), ThermalError> {
         let sources = &self.device.manifest().thermal.sources;
         if loads.source_powers.len() != sources.len() {
             return Err(ThermalError::WrongNumberOfPowers {
@@ -314,7 +402,7 @@ impl<'d> ThermalNetwork<'d> {
     }
 
     /// Heat that leaves each node through its couplings.
-    fn outflow(&self, rise: &DVector<f64>, ambient: f64) -> DVector<f64> {
+    pub(crate) fn outflow(&self, rise: &DVector<f64>, ambient: f64) -> DVector<f64> {
         let mut outflow = DVector::zeros(self.node_count());
         for (&(a, b), flow) in self.ends.iter().zip(self.flows(rise, ambient)) {
             if let Some(a) = a {
@@ -329,7 +417,7 @@ impl<'d> ThermalNetwork<'d> {
 
     /// Derivative of [`Self::outflow`]: symmetric and, as every node has a path to the surroundings,
     /// positive definite.
-    fn slope(&self, rise: &DVector<f64>, ambient: f64) -> DMatrix<f64> {
+    pub(crate) fn slope(&self, rise: &DVector<f64>, ambient: f64) -> DMatrix<f64> {
         let mut slope = DMatrix::zeros(self.node_count(), self.node_count());
         for (a, b, conductance) in self.paths(rise, ambient) {
             for node in [a, b].into_iter().flatten() {
@@ -348,7 +436,7 @@ impl<'d> ThermalNetwork<'d> {
     /// The square of a pivot is a difference from the diagonal: what is left of the conductances of a node
     /// when all earlier nodes are free to follow it. It is positive, so a factor that does not exist has
     /// lost it as well.
-    fn factor(&self, slope: DMatrix<f64>) -> Result<Cholesky<f64, Dyn>, ThermalError> {
+    pub(crate) fn factor(&self, slope: DMatrix<f64>) -> Result<Cholesky<f64, Dyn>, ThermalError> {
         let diagonal = slope.diagonal();
         let is_lost = |factor: &Cholesky<f64, Dyn>, node: usize| {
             factor.l_dirty()[(node, node)].powi(2) < WORST_RATIO * diagonal[node]
@@ -369,15 +457,25 @@ impl<'d> ThermalNetwork<'d> {
     }
 
     fn state(&self, rise: &DVector<f64>, ambient: f64) -> SteadyState {
-        let mut warnings = Vec::new();
-        let checks = self.node_checks(rise, ambient, &mut warnings);
-        self.check_validity(rise, ambient, &mut warnings);
+        let (checks, warnings) = self.validity(rise, ambient);
         SteadyState {
             temperatures: rise.iter().map(|rise| ambient + rise).collect(),
             heat_flows: self.flows(rise, ambient).collect(),
             checks,
             warnings,
         }
+    }
+
+    /// The checks of the nodes, and the reasons to trust these temperatures less.
+    pub(crate) fn validity(
+        &self,
+        rise: &DVector<f64>,
+        ambient: f64,
+    ) -> (Vec<NodeCheck>, Vec<Warning>) {
+        let mut warnings = Vec::new();
+        let checks = self.node_checks(rise, ambient, &mut warnings);
+        self.check_validity(rise, ambient, &mut warnings);
+        (checks, warnings)
     }
 
     /// Is one temperature per node enough?
@@ -390,15 +488,6 @@ impl<'d> ThermalNetwork<'d> {
         let nodes = &self.device.manifest().thermal.nodes;
         let paths: Vec<_> = self.paths(rise, ambient).collect();
         let mut checks = Vec::new();
-        let total_weight = |id: &str| -> f64 {
-            nodes
-                .iter()
-                .filter_map(|node| match &node.body {
-                    NodeBody::Part { part, weight, .. } if part == id => Some(weight),
-                    _ => None,
-                })
-                .sum()
-        };
         for (node, entry) in nodes.iter().enumerate() {
             let NodeBody::Part {
                 part: id,
@@ -429,7 +518,7 @@ impl<'d> ThermalNetwork<'d> {
                 });
                 continue;
             };
-            let volume = part.shape.volume() * weight / total_weight(id);
+            let volume = part.shape.volume() * weight / self.total_weight(id);
             let check = NodeCheck {
                 node,
                 across: largest_coefficient * part.shape.thickness() / conductivity.value,
