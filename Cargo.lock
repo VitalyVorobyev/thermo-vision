@@ -706,6 +706,7 @@ dependencies = [
 name = "thermo-vision-device"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "schemars",
  "serde",
  "serde_json",

@@ -25,7 +25,7 @@ the model, but a match does not confirm it.
 | Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
 | Sum of loads | superposition |
 
-What the library computes so far, temperatures, motions, the drift of cameras, the error of a stereo measurement and its budget per cause, runs as tests against these cases:
+What the library computes so far, temperatures, motions, the drift of cameras, the error of a stereo measurement, its budget per cause and its uncertainty, runs as tests against these cases:
 
 | Case | Largest deviation |
 |---|---|
@@ -48,8 +48,14 @@ What the library computes so far, temperatures, motions, the drift of cameras, t
 | Contributions of the loads against the linear error of all together | 4 · 10⁻¹³ m of 0.1 mm |
 | Stereo error during a warm-up: both ends against the settled states; small changes against the linear response over time | below 10⁻⁹ m of 0.5 mm; 4 · 10⁻⁴ of the settled error |
 | Uniform rig measures a scene that does not grow | below 10⁻¹² m of 0.1 µm and more |
+| Percentage points of the normal distribution, down to a probability of 10⁻³⁰⁰ | below 10⁻¹⁵ relative |
+| Shares of the inputs of the [camera on a bracket](uncertainty.md#propagating-uncertain-inputs) against their formula | below 10⁻⁷ |
+| Sums of normal inputs: interval by Monte Carlo with 10 000 samples against the exact one | up to 1.5 standard errors |
+| Stated statistical error of the interval ends | holds the true end in 98.2 % of 600 cases, expected 98.1 % |
 
 For the example device, the linear approximation of the error at the [worst point of a volume](scenario.md#the-example) is 0.1 µm of 299 µm off for a room 10 K warmer, and 69 µm of 481 µm with all heat sources off. This is no numerical error, but the price of adding up causes.
+
+The two methods for the uncertainty agree for this device: no end of the interval for the depth error differs [clearly](uncertainty.md#the-example-rig).
 
 A native build and one for browsers give the same bits for all results of the example.
 

@@ -24,8 +24,8 @@ does to a stereo camera, read [What heat does to a camera](mechanisms.md) and [M
 
 The library is at an early stage. It computes the temperatures of a device, the motions of its cameras, the drift of each
 camera's calibration and that of the pose between two cameras, and the error of a point that two cameras measure. For a
-[question about a device](scenario.md) it gives this error over a volume and per cause. The uncertainty of these numbers and the
-compensation are described here, but not in the library yet. Three things should be clear from the start.
+[question about a device](scenario.md) it gives this error over a volume and per cause, and [how sure these numbers
+are](uncertainty.md). The compensation is described here, but not in the library yet. Three things should be clear from the start.
 
 - **The aim is sensitivity, not prophecy.** A model from drawings and datasheets can say which part of a device causes the
   largest error and how that changes with the design. It cannot say how many micrometres one particular device will drift.

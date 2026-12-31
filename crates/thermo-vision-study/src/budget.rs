@@ -13,7 +13,8 @@ const CLEARLY: f64 = 1.0 + 1e-6;
 
 /// The error of a stereo measurement in a [`Scenario`], and what each load contributes to it.
 ///
-/// It is the settled, repeatable error for the nominal values of the manifest. Their uncertainty is not in it.
+/// It is the settled, repeatable error for the nominal values of the manifest. How uncertain it is because these are, tells
+/// a [`BudgetUncertainty`](crate::BudgetUncertainty).
 ///
 /// ```
 /// use thermo_vision_device::Device;
@@ -123,12 +124,24 @@ impl Budget {
     /// the temperatures, the motions, the drift or the measurement. [`StudyError::Load`] if it is one load alone that does. The
     /// number of a point in an error is that among the points that both cameras see.
     pub fn new(device: &Device, scenario: &Scenario) -> Result<Self, StudyError> {
+        Self::at(device, scenario, None)
+    }
+
+    /// The budget for the volume of the scenario, or for one `point` in its frame, whether the cameras see it or not.
+    pub(crate) fn at(
+        device: &Device,
+        scenario: &Scenario,
+        point: Option<Point3<f64>>,
+    ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
         let model = question.model(device)?;
         let response = model.response();
         let rig = RigModel::new(device, response)?;
         let pair = question.pair(&rig)?;
-        let (points, unseen_points) = question.points(&pair)?;
+        let (points, unseen_points) = match point {
+            None => question.points(&pair)?,
+            Some(point) => (vec![point], 0),
+        };
 
         let loads = scenario.loads.of(device);
         let drift = |state: &Prediction| drift(&rig, response, &state.temperatures, &state.motions);

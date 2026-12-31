@@ -2,77 +2,16 @@
 
 use std::collections::BTreeMap;
 
+use crate::listing::{Field, Quantities};
+use crate::rule::{F_NUMBER, FINITE, PIXEL_PITCH, POSITIVE, Rule};
 use crate::{
-    AMBIENT, AMBIENT_RANGE, Camera, Coupling, Distribution, Film, LinkBody, Manifest, Material,
-    Mechanics, NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
+    AMBIENT, Camera, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
+    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation, WeightedNode,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
 /// digits pass, a wrong component does not.
 const UNIT_TOLERANCE: f64 = 1e-6;
-
-/// Ten times more than soft rubber. A larger number is most likely in ppm/K.
-const LARGEST_EXPANSION: f64 = 1e-2;
-
-/// Limits of the magnitude of any number. They exclude nothing real, and products of a few numbers
-/// between them neither overflow nor vanish.
-const SMALLEST: f64 = 1e-30;
-const LARGEST: f64 = 1e30;
-
-type Rule = (fn(f64) -> bool, &'static str);
-
-const POSITIVE: Rule = (
-    |x| (SMALLEST..=LARGEST).contains(&x),
-    "it must be positive, from 1e-30 to 1e30",
-);
-const FRACTION: Rule = (|x| (0.0..=1.0).contains(&x), "it must lie between 0 and 1");
-const FINITE: Rule = (
-    |x| x.abs() <= LARGEST,
-    "it must be finite, at most 1e30 in magnitude",
-);
-const TEMPERATURE: Rule = (
-    |x| AMBIENT_RANGE.contains(&x),
-    "an ambient temperature is in kelvin, from 100 to 1000",
-);
-const EXPANSION: Rule = (
-    |x| x.abs() <= LARGEST_EXPANSION,
-    "an expansion coefficient is in 1/K and at most 0.01",
-);
-
-const SLOPE: Rule = (
-    |x| x.abs() <= LARGEST_EXPANSION,
-    "a relative change per kelvin is in 1/K and at most 0.01",
-);
-
-const FOCAL_LENGTH: Rule = (
-    |x| (1e-4..=2.0).contains(&x),
-    "a focal length is in metres, from 1e-4 to 2",
-);
-
-const PUPIL_MAGNIFICATION: Rule = (
-    |x| (0.01..=1e4).contains(&x),
-    "a pupil magnification lies between 0.01 and 10000",
-);
-
-const PUPIL_PLACE: Rule = (
-    |x| x.abs() <= 2.0,
-    "the place of the entrance pupil is in metres, at most 2 from the origin",
-);
-
-const F_NUMBER: Rule = (
-    |x| (0.1..=1e3).contains(&x),
-    "an f-number lies between 0.1 and 1000",
-);
-
-const PIXEL_PITCH: Rule = (
-    |x| (1e-7..=1e-3).contains(&x),
-    "a pixel pitch is in metres, from 1e-7 to 1e-3",
-);
-
-const MODULUS: Rule = (
-    |x| (1e3..=1e13).contains(&x),
-    "an elastic modulus is in pascal, from 1e3 to 1e13",
-);
 
 /// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
 pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
@@ -166,9 +105,17 @@ impl Checker {
         position
     }
 
-    fn number(&mut self, at: At<'_>, field: &str, value: f64, (holds, rule): Rule) {
-        if !value.is_finite() || !holds(value) {
+    fn number(&mut self, at: At<'_>, field: &str, value: f64, rule: Rule) {
+        if !rule.allows(value) {
+            let rule = rule.text;
             self.report_at(at, field, Problem::NonPhysical { value, rule });
+        }
+    }
+
+    /// Checks the quantities of an element. `prefix` stands before their fields.
+    fn quantities(&mut self, at: At<'_>, prefix: &str, quantities: Vec<Field<&Quantity>>) {
+        for (name, quantity, rule) in quantities {
+            self.quantity(at, &format!("{prefix}{name}"), quantity, rule);
         }
     }
 
@@ -238,17 +185,7 @@ impl Checker {
                 path: &path,
                 id: &material.id,
             };
-            for (field, property, rule) in [
-                ("density", &material.density, POSITIVE),
-                ("specific_heat", &material.specific_heat, POSITIVE),
-                ("conductivity", &material.conductivity, POSITIVE),
-                ("expansion", &material.expansion, EXPANSION),
-                ("elastic_modulus", &material.elastic_modulus, MODULUS),
-            ] {
-                if let Some(quantity) = property {
-                    self.quantity(at, field, quantity, rule);
-                }
-            }
+            self.quantities(at, "", material.quantities());
         }
         for (i, part) in manifest.parts.iter().enumerate() {
             let path = format!("parts[{i}]");
@@ -336,25 +273,7 @@ impl Checker {
         }
         self.mean(at, "lens.mean", nodes, &lens.mean);
         self.number(at, "lens.f_number", lens.f_number, F_NUMBER);
-        for (field, quantity, rule) in [
-            ("focal_length", &lens.focal_length, FOCAL_LENGTH),
-            ("focus_distance", &lens.focus_distance, POSITIVE),
-            (
-                "pupil_magnification",
-                &lens.pupil_magnification,
-                PUPIL_MAGNIFICATION,
-            ),
-            ("entrance_pupil", &lens.entrance_pupil, PUPIL_PLACE),
-            ("focal_length_slope", &lens.focal_length_slope, SLOPE),
-            ("principal_point_slope", &lens.principal_point_slope, SLOPE),
-            (
-                "pupil_magnification_slope",
-                &lens.pupil_magnification_slope,
-                SLOPE,
-            ),
-        ] {
-            self.quantity(at, &join("lens", field), quantity, rule);
-        }
+        self.quantities(at, "lens.", lens.quantities());
         // The front focal point lies `f / m_p` in front of the entrance pupil. Only what is farther away has a real image.
         let value = lens.focus_distance.range[0];
         let nearest = lens.focal_length.range[1] / lens.pupil_magnification.range[0];
@@ -441,17 +360,11 @@ impl Checker {
         nodes: &Index<'_>,
         material_of: impl Fn(&str) -> Option<&'m Material>,
     ) {
-        let temperature = &thermal.ambient.reference_temperature;
         let at = At {
             path: "thermal",
             id: AMBIENT,
         };
-        self.quantity(
-            at,
-            "ambient.reference_temperature",
-            temperature,
-            TEMPERATURE,
-        );
+        self.quantities(at, "ambient.", thermal.ambient.quantities());
 
         self.not_empty("thermal.nodes", None, &thermal.nodes);
         for (i, node) in thermal.nodes.iter().enumerate() {
@@ -460,22 +373,17 @@ impl Checker {
                 path: &path,
                 id: &node.id,
             };
-            match &node.body {
-                NodeBody::Part {
-                    part,
-                    weight,
-                    length,
-                } => {
-                    self.resolve(at, "body.part", parts, part);
-                    self.number(at, "body.weight", *weight, POSITIVE);
-                    self.number(at, "body.length", *length, POSITIVE);
-                }
-                NodeBody::Lump { capacity } => {
-                    if let Some(capacity) = capacity {
-                        self.quantity(at, "body.capacity", capacity, POSITIVE);
-                    }
-                }
+            if let NodeBody::Part {
+                part,
+                weight,
+                length,
+            } = &node.body
+            {
+                self.resolve(at, "body.part", parts, part);
+                self.number(at, "body.weight", *weight, POSITIVE);
+                self.number(at, "body.length", *length, POSITIVE);
             }
+            self.quantities(at, "body.", node.body.quantities());
         }
 
         self.index(
@@ -513,32 +421,17 @@ impl Checker {
                         self.missing(at, "part", material, "conductivity");
                     }
                 }
-                Coupling::Contact {
-                    coefficient, area, ..
-                } => {
-                    self.quantity(at, "coefficient", coefficient, POSITIVE);
+                Coupling::Contact { area, .. } => {
+                    self.quantities(at, "", coupling.quantities());
                     self.number(at, "area", *area, POSITIVE);
                 }
-                Coupling::Conductance { conductance, .. } => {
-                    self.quantity(at, "conductance", conductance, POSITIVE);
-                }
-                Coupling::Surface {
-                    area,
-                    film,
-                    emissivity,
-                    ..
-                } => {
+                Coupling::Conductance { .. } => self.quantities(at, "", coupling.quantities()),
+                Coupling::Surface { area, film, .. } => {
                     self.number(at, "area", *area, POSITIVE);
-                    match film {
-                        Film::Given { coefficient } => {
-                            self.quantity(at, "film.coefficient", coefficient, POSITIVE);
-                        }
-                        Film::Natural { height, factor } => {
-                            self.number(at, "film.height", *height, POSITIVE);
-                            self.quantity(at, "film.factor", factor, POSITIVE);
-                        }
+                    if let Film::Natural { height, .. } = film {
+                        self.number(at, "film.height", *height, POSITIVE);
                     }
-                    self.quantity(at, "emissivity", emissivity, FRACTION);
+                    self.quantities(at, "", coupling.quantities());
                 }
             }
         }
@@ -555,7 +448,7 @@ impl Checker {
                 id: &source.id,
             };
             self.resolve(at, "node", nodes, &source.node);
-            self.quantity(at, "reference_power", &source.reference_power, FINITE);
+            self.quantities(at, "", source.quantities());
         }
     }
 

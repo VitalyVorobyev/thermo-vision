@@ -19,7 +19,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`; later uncertainty, compensation | yes |
+| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`; later compensation | yes |
 | `cli` | the program `thermo-vision` | no |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
@@ -50,8 +50,13 @@ function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.
 ([D-004](decisions/004-scale-and-focus.md)).
 
 **Budget.** Repeatable error per load and per part of the drift, linear; their total, the full model and the difference of the
-two; a non-repeatable term, `None` if unknown. Later the uncertainty. The terms are kept apart
+two; a non-repeatable term, `None` if unknown. The terms are kept apart
 ([D-007](decisions/007-budget-terms.md)). `WarmUp` is its full model over time.
+
+**Uncertainty.** `Manifest::quantities` lists every quantity with its place and limits, `quantities_mut` replaces them in the same
+order; validation uses the same table. A sample is a new `Device` with its own reference state, while the loads of the scenario stay absolute.
+`propagate` gives per number the linear shares of the inputs, a Monte Carlo interval with its statistical error, and whether
+the two methods differ. Failed samples are counted. `BudgetUncertainty` does this at the worst point of the nominal budget.
 
 ## Two structures inside tier 1
 

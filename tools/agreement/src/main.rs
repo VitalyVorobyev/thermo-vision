@@ -9,13 +9,19 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    BiasField, Budget, LinearBias, MeasurementFrame, Scenario, StereoPair, WarmUp,
+    BiasField, Budget, BudgetUncertainty, LinearBias, MeasurementFrame, Sampling, Scenario,
+    StereoPair, UncertainBias, UncertainNumber, WarmUp,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
 const SCENARIO: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
 const SWITCHED_ON: &str = include_str!("../../../examples/stereo-rig-switched-on.json");
 const DATUM: &str = "lens_left";
+/// Enough to see a difference, not enough for a good interval.
+const SAMPLING: Sampling = Sampling {
+    samples: 150,
+    seed: 1,
+};
 const TIMES: [f64; 4] = [1.0, 60.0, 1200.0, 36_000.0];
 
 struct Lines(String);
@@ -53,6 +59,27 @@ impl Lines {
         ] {
             self.add_field(&format!("{name}.{part}"), field);
         }
+    }
+
+    fn add_uncertain(&mut self, name: &str, number: &UncertainNumber) {
+        self.add(&format!("{name}.nominal"), &[number.nominal]);
+        self.add(&format!("{name}.linear"), &number.linear);
+        self.add(&format!("{name}.median"), &[number.median]);
+        self.add(&format!("{name}.interval"), &number.interval);
+        let ends = number.interval_ends.iter().flatten();
+        self.add(&format!("{name}.interval_ends"), ends);
+        self.add(&format!("{name}.difference"), &[number.difference]);
+        for input in &number.inputs {
+            let name = format!("{name}.{}", input.place);
+            self.add(&name, &[input.effect, input.share]);
+        }
+    }
+
+    fn add_uncertain_bias(&mut self, name: &str, bias: &UncertainBias) {
+        for (axis, number) in ["x", "y", "z"].iter().zip(&bias.position) {
+            self.add_uncertain(&format!("{name}.{axis}"), number);
+        }
+        self.add_uncertain(&format!("{name}.epipolar"), &bias.epipolar_error);
     }
 }
 
@@ -162,7 +189,8 @@ fn results() -> Result<String, Box<dyn Error>> {
         error.motions.iter().flat_map(|motion| motion.iter()),
     );
 
-    let budget = Budget::new(&device, &Scenario::from_json(SCENARIO)?)?;
+    let scenario = Scenario::from_json(SCENARIO)?;
+    let budget = Budget::new(&device, &scenario)?;
     for point in &budget.points {
         lines.add("budget.points", point.iter());
     }
@@ -180,6 +208,13 @@ fn results() -> Result<String, Box<dyn Error>> {
     for step in &warm_up.steps {
         lines.add_field("warm_up.bias", &step.bias);
         lines.add_field("warm_up.to_come", &step.to_come);
+    }
+
+    let uncertainty = BudgetUncertainty::new(&device, &scenario, SAMPLING)?;
+    lines.add("uncertainty.failed", &[f64::from(uncertainty.failed)]);
+    lines.add_uncertain_bias("uncertainty.full", &uncertainty.full);
+    for load in &uncertainty.loads {
+        lines.add_uncertain_bias(&format!("uncertainty.{}", load.load), &load.bias);
     }
     Ok(lines.0)
 }

@@ -346,12 +346,14 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 size = size.max(value.abs());
             }
         }
-        // Without a drift, this still refuses points that cannot be measured.
-        let factor = if size > 0.0 { STEP / size } else { 0.0 };
         let measure = |factor: f64| {
             let motions = motions.map(|motion| motion * factor);
             self.measure(&motions, &drifts.map(|drift| drift * factor), points)
         };
+        if size == 0.0 {
+            return measure(0.0);
+        }
+        let factor = STEP / size;
         let ways = measure(factor)?.into_iter().zip(measure(-factor)?);
         Ok(ways
             .map(|(forth, back)| (forth - back) * (size / (2.0 * STEP)))
@@ -421,11 +423,13 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 triangulate_point_linear(&camera_se3_frame, rays)
                     .map_err(|error| failed(error.to_string()))
             };
-            // Without a baseline, a drift would still give two rays that differ, and a point without a meaning.
-            triangulate(&[
+            // The point itself but for rounding, which cancels in the difference: without a drift, the error is exactly zero.
+            // Without a baseline, this fails, while a drift would still give two rays that differ, and a point without a meaning.
+            let calibrated_rays = [
                 ray(&calibrated, &camera_se3_frame, 0)?,
                 ray(&calibrated, &camera_se3_frame, 1)?,
-            ])?;
+            ];
+            let true_position = triangulate(&calibrated_rays)?;
             let rays = [
                 ray(&drifted, &drifted_se3_frame, 0)?,
                 ray(&drifted, &drifted_se3_frame, 1)?,
@@ -437,13 +441,16 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 return Err(failed(message.to_owned()));
             }
             // The line in the second image is where the plane through both cameras and the point cuts it.
-            let normal = second_se3_first
-                .translation
-                .vector
-                .cross(&(second_se3_first.rotation * rays[0]));
-            let distance = rays[1].dot(&normal) / (rays[1].z * normal.xy().norm());
+            let distance = |rays: &[Vector3<f64>; 2]| {
+                let normal = second_se3_first
+                    .translation
+                    .vector
+                    .cross(&(second_se3_first.rotation * rays[0]));
+                rays[1].dot(&normal) / (rays[1].z * normal.xy().norm())
+            };
+            let distance = distance(&rays) - distance(&calibrated_rays);
             Ok(StereoBias {
-                position: measured - point,
+                position: measured - true_position,
                 epipolar_error: distance * self.models[1].focal_length(),
             })
         };

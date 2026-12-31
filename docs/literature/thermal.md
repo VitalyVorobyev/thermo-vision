@@ -183,7 +183,8 @@ bipm.org. Access: partial.
 - Linear propagation: Eq. 10 (section 5.1.2, uncorrelated), Eq. 13 (section 5.2.2, correlated inputs).
 - Monte Carlo: `M = 1e6` usually gives a 95 % interval to one or two digits (101, 7.2.1); at least `1e4/(1-p)` runs
   (7.2.2); 50-100 runs may be acceptable for expensive models (7.2.3); adaptive procedure 7.9; section 8 gives the test
-  that decides whether linear propagation is good enough.
+  that decides whether linear propagation is good enough: no interval end may differ by more than half a unit in the last
+  meaningful digit of the standard uncertainty (Eqs. 18-20, 7.9.2 and 8.1.3).
 
 **saltelli-2019.** Saltelli, Aleksankina, Becker, Fennell, Ferretti, Holst, Li, Wu, "Why so many published sensitivity
 analyses are false", *Environmental Modelling & Software* 114:29-39, 2019. DOI 10.1016/j.envsoft.2019.01.012, arXiv 1711.11359. Access: partial.
