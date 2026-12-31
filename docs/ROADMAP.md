@@ -6,24 +6,16 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 3, error budget and CLI: release 0.1
+## Now: phase 4, compensation
 
-A stereo rig in a JSON file gives depth bias, epipolar error and a ranked list of contributions with uncertainty, and keeps the
-non-repeatable part apart (D-007). Crates `study` and `cli`.
+How well can a few temperature sensors correct a stereo measurement, where should they sit, and what stays? Everything is computed, so the answer is about the design of a
+compensation, not about a device: the "truth" is the full model for a device drawn from the ranges of its manifest, and the compensation only knows the nominal device or calibration runs.
 
-The linear response is good for the ambient and poor for switching heat sources: with all sources off, the example's baseline changes by
-−82 µm and its focal length by −162 ppm, of which first order gives −70 µm and −142 ppm. So a budget states the loads it covers and the error of
-the linearisation, and a warm-up uses the full model.
+Two findings of phase 3 shape it. Switching heat sources is not linear in the loads, but motions are linear in the *temperatures*, so sensors avoid the largest error of the linear budget. And one input, how the focal length
+changes with the temperature of the lens, causes 70 % of the uncertainty of the example: a compensation from nominal values must be compared with one fitted to calibration runs.
 
-**Gate** (A, P): the linear budget agrees with the full recomputation within that stated error, and with Monte Carlo; the published cases of the
-book's validation chapter run as tests, and each mismatch is explained or listed as open.
-
-## Phase 4, compensation
-
-How well does a model driven by a few temperature sensors correct the drift, where should they sit, and what stays?
-Epipolar error cannot see baseline, common scale or convergence; the thermal model can supply these.
-
-**Gate** (A): error on load histories that were not used for the fit, among them a warm-up and an ambient step.
+**Gate** (A): error on load histories that were not used for the fit, among them a warm-up and an ambient step, for a device that differs from the nominal one; the remaining error never below the
+non-repeatable part (D-007).
 
 ## Phase 5, browser studio
 
