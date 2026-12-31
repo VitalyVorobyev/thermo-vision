@@ -6,28 +6,13 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 1: thermal response
 
-### TV-001 Device Manifest, version 1
-
-Crate `thermo-vision-device`. Types, JSON Schema and validation for the document described in `docs/ARCHITECTURE.md`.
-
-- Contents: parts with material and dimensions; thermal nodes (capacity from part volume or given) and couplings (conduction
-  through a bar or plate, joint as a total conductance in W/K or per area, convection, radiation, direct conductance); heat sources; ambient;
-  mechanical links; camera frames; reference state. Optics fields come with phase 2, but the version rule must allow them.
-- Values, reference state and version follow D-008. A small built-in material table uses the same value type; its sources are in
-  the bibliography, and what `literature/thermal.md` marks "secondary" stays out. Read section 4.5 there.
-- A link names the nodes that give its mean temperature, and optionally two nodes and a thickness that give its gradient.
-- A joint can be marked as released, which opens a mechanical loop (D-003).
-- Errors name the element: unknown reference, floating thermal node, closed mechanical loop, non-physical value, unknown field.
-- **Done when** an example stereo rig (two cameras on an aluminium bar, one warm board) round-trips through JSON, the schema
-  is generated and checked for drift by an `xtask` that `scripts/gates.sh` runs, a gate builds the crate for
-  `wasm32-unknown-unknown`, every error has a test, and a book section describes the document.
-- Start with the skill `algo-design`: this type shapes everything after it.
-
 ### TV-002 Steady thermal network
 
-Crate `thermo-vision-graph`. Conductance matrix, sources, ambient; radiation and natural convection solved by Newton iteration
+Crate `thermo-vision-graph`, input `Device`. Conductance matrix, sources, ambient; radiation and natural convection solved by Newton iteration
 at the operating point. Conductivity and film coefficients follow the signs of D-006.
 
+- `Film::Natural` is Churchill-Chu for a vertical wall times its `factor`. Decide whether horizontal faces need their own kind.
+- Material values have a range of validity: a node outside of it is reported.
 - A node is checked across the part (Biot number) *and* along it (`mL`): a long bar can pass the first and fail the second.
 - **Done when** series and parallel conduction, a fin split into nodes (with its convergence order), a lumped body with
   radiation, the four-node camera of `zhou-network-2020` (T8) and the heat balance pass; a network with a floating part is an error;
@@ -37,6 +22,7 @@ at the operating point. Conductivity and film coefficients follow the signs of D
 
 Heat capacities, an L-stable implicit scheme with step control, loads as piecewise linear histories, output at chosen times.
 
+- A part without a node has no heat capacity in the model: report it.
 - **Done when** lumped warm-up and a two-node case with its exact solution pass, the temporal order is shown, a stiff
   network with time constants a factor of 10⁴ apart is stable, and long times reach TV-002's steady state.
 
@@ -45,6 +31,9 @@ Heat capacities, an L-stable implicit scheme with step control, loads as piecewi
 Poses `a_se3_b` along the tree; small motion of each frame from the mean temperature (expansion) and the gradient (curvature) of each
 link; explicit bimetal link.
 
+- The bimetal link is a new `LinkBody` with two materials, thicknesses and the position of the interface; it needs an elastic modulus in
+  `Material`. The gradient of a solid link is exact for any shape: rotation `αG n×t` about frame a, with `G` along `n`.
+- Frames of a joint coincide in the reference state. The manifest cannot check this for a released joint; the tree can.
 - **Done when** free expansion, bending by a gradient (tip rotation and deflection) and the bimetal strip agree with closed
   forms, and the relative pose of two cameras does not depend on the root.
 

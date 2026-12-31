@@ -16,7 +16,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 
 | Crate (`thermo-vision-…`) | Holds | Exists |
 |---|---|---|
-| `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | no |
+| `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | no |
 | `optics` | thermal laws of lens, barrel and sensor; drifted `CameraParams` and `CalibratedRig` | no |
 | `study` | measurement error, error budget, uncertainty, compensation | no |
@@ -34,7 +34,8 @@ Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, ex
 
 **Device Manifest.** One versioned JSON document: parts and materials, thermal nodes and couplings, heat sources, the
 mechanical tree, cameras with their optics, the reference state. Unknown fields are errors. Every physical value carries its 95 %
-range and its source. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
+range and its source. Models take a `Device`, which exists only
+if the manifest is valid. The exact meaning is fixed in [D-008](decisions/008-manifest-semantics.md).
 
 **`ThermalResponse`.** The reference state, the operating point of the linearisation, an ordered list of named loads
 (ambient temperature, each heat source), and per unit change of a load: the small motion of every named frame (6 numbers) and the

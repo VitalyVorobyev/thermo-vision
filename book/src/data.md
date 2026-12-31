@@ -6,18 +6,19 @@
 
 | Material | Conductivity, W/(m K) | Heat capacity, J/(kg K) | Expansion, ppm/K | Source |
 |---|---|---|---|---|
-| Aluminium 6061-T6 | 154 to 167 | 896 to 943 | 22.0 to 23.4 | L, N, S |
+| Aluminium 6061-T6 | 154 to 167 | 896 to 943 | 22.0 to 24 | L, N, S, F, A |
 | Aluminium, alloy unknown | 130 to 237 | 841 to 905 | 22.4 to 25 | L, S |
 | Carbon steel | 54 to 64 | 434 to 465 | 10.7 to 15.2 | L, S |
 | Stainless steel 304 | 13.8 to 15.1 | 400 to 471 | 14.7 to 17.3 | L, N, S |
 | Stainless steel, type unknown | – | – | 10.6 to 17.8 | S |
 | Invar 36 | 13.8 | – | 0.13 to 2.0 | N, S |
-| Ti-6Al-4V | 7.1 to 7.4 | 580 | 7.7 | L, N |
+| Ti-6Al-4V | 7.1 to 7.4 | 580 | 7.7 to 8.6 | L, N, A |
 | Glass N-BK7 | 1.11 | 858 | 7.1 | D |
 | Silicon | 153 | 705 | 2.56 | L, W |
 
 L: [Lienhard & Lienhard (2024)](references.md#lienhard-2024). N: [NIST](references.md#nist-materials) fits, evaluated by us at 293 K. S: [Swyt
-(1994)](references.md#swyt-1994), a range over handbooks. D: [Schott datasheet](references.md#schott-datasheets). W: [Swenson (1983)](references.md#swenson-1983).
+(1994)](references.md#swyt-1994), a range over handbooks. D: [Schott datasheet](references.md#schott-datasheets). W: [Swenson (1983)](references.md#swenson-1983). F: [Frater (2012)](references.md#frater-2012).
+A: [Wallace (2021)](references.md#wallace-2021).
 
 ## What the ranges mean
 
@@ -33,6 +34,21 @@ measured a laminate whose sheet value was 20 to 40 % too high. Open sources disa
 **Plastics follow their filler and the temperature.** [Rae (2024)](references.md#rae-2024) measured eleven polymers and found 59 ppm/K for polycarbonate and 74 for acrylic near room temperature. Glass fibres
 reduce such values strongly, and differently in different directions. Values for filled plastics and adhesives must come from the supplier. We have no
 source for them that is good enough for a default.
+
+## The material records of the library
+
+The library contains records of five materials in the form of the [manifest](manifest.md#a-value-is-more-than-a-number), to be copied into a device description: aluminium 6061-T6, stainless steel
+304, Ti-6Al-4V, N-BK7 and silicon. The value comes from the one source that the record names. The range is wider than that source, and its width is **our judgement**:
+
+- It covers every source for this material in the table above, with the error that the source states.
+- It is at least ±10 % for the conductivity of steel and silicon, ±8 % for the conductivity of aluminium and the expansion of steel, ±15 % for the heat capacity of steel, ±1 % for densities and
+  about ±5 % for the rest.
+- All values are meant for 0 to 50 °C, the glass expansion for −30 to 70 °C as in its data sheet. The expansion of aluminium changes by about 5 % over this interval and differs from the value at 20 °C by
+  up to 3 %, according to the numbers of [Swyt (1994)](references.md#swyt-1994). This lies inside the range. We did not check this for the other values.
+
+Handbooks quoted by Swyt give up to 5 ppm/K for silicon. The range of the record follows the measurements of [Swenson (1983)](references.md#swenson-1983) instead.
+
+Steel without a grade, Invar, circuit boards, adhesives and plastics have no record, for the reasons above.
 
 ## Boundary values
 

@@ -1,0 +1,184 @@
+use std::fmt;
+
+use thiserror::Error;
+
+/// Why a manifest was refused.
+#[derive(Debug, Clone, PartialEq, Error)]
+#[non_exhaustive]
+pub enum ManifestError {
+    /// The text is not JSON, or a field is missing, unknown or of the wrong type.
+    #[error("{path}: {message}")]
+    Syntax {
+        /// Place in the document, for example `thermal.nodes[2].body`.
+        path: String,
+        /// What is wrong there.
+        message: String,
+    },
+    /// The document has a version that this crate cannot read.
+    #[error("manifest version {found} is not supported, this library reads versions 1 to {newest}")]
+    UnsupportedVersion {
+        /// Version of the document.
+        found: u64,
+        /// Newest version that can be read.
+        newest: u32,
+    },
+    /// The document has the right form but does not describe a device. Never empty.
+    ///
+    /// The thermal and the mechanical graph are examined only when every element is valid.
+    #[error("{}", list(.0))]
+    Invalid(Vec<Violation>),
+}
+
+fn list(violations: &[Violation]) -> String {
+    let lines: Vec<String> = violations.iter().map(Violation::to_string).collect();
+    lines.join("\n")
+}
+
+/// One broken rule and where it is broken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Violation {
+    /// Place in the document, for example `thermal.couplings[3].emissivity`.
+    pub path: String,
+    /// Id of the element at this place, if it has one.
+    pub id: Option<String>,
+    /// The broken rule.
+    pub problem: Problem,
+}
+
+impl fmt::Display for Violation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.path)?;
+        if let Some(id) = &self.id {
+            write!(f, " (`{id}`)")?;
+        }
+        write!(f, ": {}", self.problem)
+    }
+}
+
+/// A rule that a manifest can break.
+#[derive(Debug, Clone, PartialEq, Error)]
+#[non_exhaustive]
+pub enum Problem {
+    /// An id is empty or has other characters than ASCII letters, digits, `_` and `-`.
+    #[error("an id needs one or more ASCII letters, digits, `_` or `-`")]
+    InvalidId,
+    /// The id `ambient` was given to a node or a source.
+    #[error("the id `ambient` is reserved for the surroundings")]
+    ReservedId,
+    /// Two elements of one list have the same id.
+    #[error("the id is already used by {first}")]
+    DuplicateId {
+        /// Place of the first element with this id.
+        first: String,
+    },
+    /// A list that must not be empty is empty.
+    #[error("at least one entry is required")]
+    Empty,
+    /// A reference to an element that does not exist.
+    #[error("there is no {kind} `{id}`")]
+    UnknownReference {
+        /// What was looked for: `node`, `part`, `material` or `frame`.
+        kind: &'static str,
+        /// The id that was not found.
+        id: String,
+    },
+    /// A number that this quantity cannot have.
+    #[error("{value} is not possible, {rule}")]
+    NonPhysical {
+        /// The number.
+        value: f64,
+        /// What is required.
+        rule: &'static str,
+    },
+    /// The range of a quantity does not fit its value or its distribution.
+    #[error("{rule}")]
+    BadRange {
+        /// What is required.
+        rule: &'static str,
+    },
+    /// A value that is not marked as assumed has no reference.
+    #[error("only an assumed value may have an empty reference")]
+    MissingSource,
+    /// A direction or a quaternion does not have length 1.
+    #[error("the length is {norm}, it must be 1")]
+    NotUnit {
+        /// The length found.
+        norm: f64,
+    },
+    /// Both ends of a connection are the same.
+    #[error("both ends are `{end}`")]
+    SameEnds {
+        /// The common end.
+        end: String,
+    },
+    /// A property that is needed here is missing in the material.
+    #[error("needs the {property} of material `{material}`, which is not given")]
+    MissingProperty {
+        /// Id of the material.
+        material: String,
+        /// Name of the property.
+        property: &'static str,
+    },
+    /// The frames of a link are on different parts.
+    #[error("a link stays inside one part, but its frames are on `{a}` and `{b}`; use a joint")]
+    LinkBetweenParts {
+        /// Part of the first frame.
+        a: String,
+        /// Part of the second frame.
+        b: String,
+    },
+    /// The frames of a joint are on the same part.
+    #[error("a joint connects two parts, but both frames are on `{part}`; use a link")]
+    JointInsidePart {
+        /// The common part.
+        part: String,
+    },
+    /// No path of heat leads from a node to the surroundings, so it has no steady temperature.
+    #[error("no path of heat leads from this node to the surroundings")]
+    FloatingNode,
+    /// A frame is not linked to another frame of the same part. The part could then be held twice
+    /// without anyone noticing.
+    #[error("no link connects this frame to frame `{other}` on the same part `{part}`")]
+    UnlinkedFrame {
+        /// The part.
+        part: String,
+        /// The first frame of the part.
+        other: String,
+    },
+    /// Links and closed joints do not connect a frame to the base.
+    #[error("no links and closed joints connect this frame to the base `{base}`")]
+    DetachedFrame {
+        /// Id of the base frame.
+        base: String,
+    },
+    /// Links and closed joints form a ring, so the shape depends on forces.
+    #[error("{}", closed_loop(.parts, .links, .joints))]
+    ClosedLoop {
+        /// Parts in the ring.
+        parts: Vec<String>,
+        /// Links in the ring.
+        links: Vec<String>,
+        /// Closed joints in the ring.
+        joints: Vec<String>,
+    },
+}
+
+fn closed_loop(parts: &[String], links: &[String], joints: &[String]) -> String {
+    let quoted = |ids: &[String]| {
+        let ids: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+        ids.join(", ")
+    };
+    if joints.is_empty() {
+        return format!(
+            "links {} of part {} form a ring; remove one of them",
+            quoted(links),
+            quoted(parts)
+        );
+    }
+    format!(
+        "parts {} form a closed loop through joints {}; its shape depends on stiffness, which this \
+         model does not have. Release a joint that carries no load, or use a finite element model",
+        quoted(parts),
+        quoted(joints)
+    )
+}

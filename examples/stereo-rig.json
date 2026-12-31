@@ -1,0 +1,282 @@
+{
+  "version": 1,
+  "name": "Stereo rig: two cameras on an aluminium bar, a warm board behind the left half",
+  "materials": [
+    {
+      "id": "aluminium_6061_t6",
+      "density": { "value": 2700.0, "range": [2670.0, 2730.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "specific_heat": { "value": 896.0, "range": [851.0, 991.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "conductivity": { "value": 167.0, "range": [153.0, 181.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+      "expansion": { "value": 2.26e-05, "range": [2.14e-05, 2.41e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+    }
+  ],
+  "parts": [
+    {
+      "id": "bar",
+      "material": "aluminium_6061_t6",
+      "shape": { "kind": "box", "size": [0.3, 0.04, 0.02] }
+    },
+    {
+      "id": "housing_left",
+      "material": "aluminium_6061_t6",
+      "shape": { "kind": "irregular", "volume": 2.2e-05, "length": 0.06, "thickness": 0.003 }
+    },
+    {
+      "id": "housing_right",
+      "material": "aluminium_6061_t6",
+      "shape": { "kind": "irregular", "volume": 2.2e-05, "length": 0.06, "thickness": 0.003 }
+    }
+  ],
+  "thermal": {
+    "ambient": {
+      "reference_temperature": { "value": 296.15, "range": [295.15, 297.15], "distribution": "normal", "source": { "kind": "assumed", "reference": "air-conditioned room" } }
+    },
+    "nodes": [
+      { "id": "bar_left_back", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
+      { "id": "bar_left_front", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
+      { "id": "bar_right_back", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
+      { "id": "bar_right_front", "body": { "kind": "part", "part": "bar", "weight": 1.0 } },
+      { "id": "camera_left", "body": { "kind": "part", "part": "housing_left", "weight": 1.0 } },
+      { "id": "camera_right", "body": { "kind": "part", "part": "housing_right", "weight": 1.0 } },
+      {
+        "id": "board",
+        "body": {
+          "kind": "lump",
+          "capacity": { "value": 40.0, "range": [20.0, 80.0], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "laminate, components and a small heat sink" } }
+        }
+      }
+    ],
+    "couplings": [
+      {
+        "kind": "conduction",
+        "id": "bar_back",
+        "a": "bar_left_back",
+        "b": "bar_right_back",
+        "part": "bar",
+        "length": 0.15,
+        "area": 0.0004
+      },
+      {
+        "kind": "conduction",
+        "id": "bar_front",
+        "a": "bar_left_front",
+        "b": "bar_right_front",
+        "part": "bar",
+        "length": 0.15,
+        "area": 0.0004
+      },
+      {
+        "kind": "conduction",
+        "id": "bar_across_left",
+        "a": "bar_left_back",
+        "b": "bar_left_front",
+        "part": "bar",
+        "length": 0.01,
+        "area": 0.006
+      },
+      {
+        "kind": "conduction",
+        "id": "bar_across_right",
+        "a": "bar_right_back",
+        "b": "bar_right_front",
+        "part": "bar",
+        "length": 0.01,
+        "area": 0.006
+      },
+      {
+        "kind": "conductance",
+        "id": "board_screws",
+        "a": "board",
+        "b": "bar_left_back",
+        "conductance": { "value": 4.0, "range": [1.3, 12.0], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "four screws of about 1 W/K each" } }
+      },
+      {
+        "kind": "contact",
+        "id": "mount_left",
+        "a": "camera_left",
+        "b": "bar_left_front",
+        "coefficient": { "value": 1000.0, "range": [300.0, 3000.0], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "aluminium on aluminium, flatness and pressure unknown" } },
+        "area": 0.0004
+      },
+      {
+        "kind": "contact",
+        "id": "mount_right",
+        "a": "camera_right",
+        "b": "bar_right_front",
+        "coefficient": { "value": 1000.0, "range": [300.0, 3000.0], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "aluminium on aluminium, flatness and pressure unknown" } },
+        "area": 0.0004
+      },
+      {
+        "kind": "surface",
+        "id": "board_air",
+        "node": "board",
+        "area": 0.004,
+        "film": {
+          "kind": "natural",
+          "height": 0.04,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.9, "range": [0.8, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "solder mask" } }
+      },
+      {
+        "kind": "surface",
+        "id": "bar_left_back_air",
+        "node": "bar_left_back",
+        "area": 0.0054,
+        "film": {
+          "kind": "natural",
+          "height": 0.04,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      },
+      {
+        "kind": "surface",
+        "id": "bar_left_front_air",
+        "node": "bar_left_front",
+        "area": 0.009,
+        "film": {
+          "kind": "natural",
+          "height": 0.04,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      },
+      {
+        "kind": "surface",
+        "id": "bar_right_back_air",
+        "node": "bar_right_back",
+        "area": 0.0094,
+        "film": {
+          "kind": "natural",
+          "height": 0.04,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      },
+      {
+        "kind": "surface",
+        "id": "bar_right_front_air",
+        "node": "bar_right_front",
+        "area": 0.009,
+        "film": {
+          "kind": "natural",
+          "height": 0.04,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      },
+      {
+        "kind": "surface",
+        "id": "camera_left_air",
+        "node": "camera_left",
+        "area": 0.008,
+        "film": {
+          "kind": "natural",
+          "height": 0.029,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      },
+      {
+        "kind": "surface",
+        "id": "camera_right_air",
+        "node": "camera_right",
+        "area": 0.008,
+        "film": {
+          "kind": "natural",
+          "height": 0.029,
+          "factor": { "value": 1.0, "range": [0.7, 1.4], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "all faces treated as vertical walls" } }
+        },
+        "emissivity": { "value": 0.85, "range": [0.7, 0.95], "distribution": "normal", "source": { "kind": "assumed", "reference": "anodised" } }
+      }
+    ],
+    "sources": [
+      {
+        "id": "board",
+        "node": "board",
+        "reference_power": { "value": 5.0, "range": [4.0, 6.0], "distribution": "normal", "source": { "kind": "assumed", "reference": "" } }
+      },
+      {
+        "id": "camera_left",
+        "node": "camera_left",
+        "reference_power": { "value": 2.5, "range": [2.0, 3.0], "distribution": "normal", "source": { "kind": "assumed", "reference": "typical of a small GigE camera" } }
+      },
+      {
+        "id": "camera_right",
+        "node": "camera_right",
+        "reference_power": { "value": 2.5, "range": [2.0, 3.0], "distribution": "normal", "source": { "kind": "assumed", "reference": "typical of a small GigE camera" } }
+      }
+    ]
+  },
+  "mechanics": {
+    "base": "rig",
+    "frames": [
+      { "id": "rig", "part": "bar" },
+      { "id": "bar_seat_left", "part": "bar" },
+      { "id": "housing_seat_left", "part": "housing_left" },
+      { "id": "camera_left", "part": "housing_left" },
+      { "id": "bar_seat_right", "part": "bar" },
+      { "id": "housing_seat_right", "part": "housing_right" },
+      { "id": "camera_right", "part": "housing_right" }
+    ],
+    "links": [
+      {
+        "id": "bar_left",
+        "a": "rig",
+        "b": "bar_seat_left",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [-0.12, 0.0, 0.01] },
+        "body": {
+          "kind": "solid",
+          "mean": [{ "node": "bar_left_back", "weight": 1.0 }, { "node": "bar_left_front", "weight": 1.0 }],
+          "gradient": {
+            "low": "bar_left_back",
+            "high": "bar_left_front",
+            "distance": 0.01,
+            "direction": [0.0, 0.0, 1.0],
+            "middle": 0.0
+          }
+        }
+      },
+      {
+        "id": "bar_right",
+        "a": "rig",
+        "b": "bar_seat_right",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.12, 0.0, 0.01] },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            { "node": "bar_right_back", "weight": 1.0 },
+            { "node": "bar_right_front", "weight": 1.0 }
+          ],
+          "gradient": {
+            "low": "bar_right_back",
+            "high": "bar_right_front",
+            "distance": 0.01,
+            "direction": [0.0, 0.0, 1.0],
+            "middle": 0.0
+          }
+        }
+      },
+      {
+        "id": "housing_left",
+        "a": "housing_seat_left",
+        "b": "camera_left",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.05] },
+        "body": { "kind": "solid", "mean": [{ "node": "camera_left", "weight": 1.0 }] }
+      },
+      {
+        "id": "housing_right",
+        "a": "housing_seat_right",
+        "b": "camera_right",
+        "a_se3_b": { "rotation": [0.0, 0.0, 0.0, 1.0], "translation": [0.0, 0.0, 0.05] },
+        "body": { "kind": "solid", "mean": [{ "node": "camera_right", "weight": 1.0 }] }
+      }
+    ],
+    "joints": [
+      { "id": "seat_left", "a": "bar_seat_left", "b": "housing_seat_left", "released": false },
+      { "id": "seat_right", "a": "bar_seat_right", "b": "housing_seat_right", "released": false }
+    ]
+  },
+  "cameras": [{ "id": "left", "frame": "camera_left" }, { "id": "right", "frame": "camera_right" }]
+}

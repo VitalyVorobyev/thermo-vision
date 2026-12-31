@@ -1,0 +1,37 @@
+[
+  {
+    "id": "aluminium_6061_t6",
+    "density": { "value": 2700.0, "range": [2670.0, 2730.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "specific_heat": { "value": 896.0, "range": [851.0, 991.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "conductivity": { "value": 167.0, "range": [153.0, 181.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "expansion": { "value": 2.26e-05, "range": [2.14e-05, 2.41e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+  },
+  {
+    "id": "stainless_304",
+    "density": { "value": 8000.0, "range": [7920.0, 8080.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "specific_heat": { "value": 471.0, "range": [400.0, 542.0], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] },
+    "conductivity": { "value": 15.1, "range": [13.5, 16.7], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] },
+    "expansion": { "value": 1.54e-05, "range": [1.41e-05, 1.73e-05], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+  },
+  {
+    "id": "titanium_ti_6al_4v",
+    "density": { "value": 4430.0, "range": [4380.0, 4480.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "specific_heat": { "value": 580.0, "range": [551.0, 609.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "conductivity": { "value": 7.36, "range": [6.99, 7.73], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] },
+    "expansion": { "value": 7.71e-06, "range": [7.32e-06, 8.7e-06], "distribution": "normal", "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" }, "valid": [273.15, 323.15] }
+  },
+  {
+    "id": "glass_n_bk7",
+    "density": { "value": 2510.0, "range": [2480.0, 2540.0], "distribution": "normal", "source": { "kind": "datasheet", "reference": "schott-datasheets, N-BK7" }, "valid": [273.15, 323.15] },
+    "specific_heat": { "value": 858.0, "range": [815.0, 901.0], "distribution": "normal", "source": { "kind": "datasheet", "reference": "schott-datasheets, N-BK7" }, "valid": [273.15, 323.15] },
+    "conductivity": { "value": 1.114, "range": [1.05, 1.17], "distribution": "normal", "source": { "kind": "datasheet", "reference": "schott-datasheets, N-BK7" }, "valid": [273.15, 323.15] },
+    "expansion": { "value": 7.1e-06, "range": [6.7e-06, 7.5e-06], "distribution": "normal", "source": { "kind": "datasheet", "reference": "schott-datasheets, N-BK7" }, "valid": [243.15, 343.15] }
+  },
+  {
+    "id": "silicon",
+    "density": { "value": 2330.0, "range": [2300.0, 2360.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "specific_heat": { "value": 705.0, "range": [669.0, 741.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "conductivity": { "value": 153.0, "range": [137.0, 169.0], "distribution": "normal", "source": { "kind": "literature", "reference": "lienhard-2024, Tables A.1 and A.2" }, "valid": [273.15, 323.15] },
+    "expansion": { "value": 2.56e-06, "range": [2.4e-06, 2.8e-06], "distribution": "normal", "source": { "kind": "literature", "reference": "swenson-1983" }, "valid": [273.15, 323.15] }
+  }
+]
