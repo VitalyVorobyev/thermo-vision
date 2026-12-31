@@ -54,24 +54,31 @@ A native build and one for browsers give the same bits for all results of the ex
 
 ## Published measurements (P)
 
-In order of usefulness:
+The first three run as tests, from the description of the device to the image or the measured point. In order of usefulness:
 
 **Warm-up of a camera with a 105 mm lens** ([Zhou et al., 2020](references.md#zhou-2020)). The paper gives a network of four temperatures with all its coefficients, the
-measured expansion of each part per kelvin, and the measured drift. With these numbers we compute 152 ppm of scale drift from the change of
-the image distance after 100 minutes. The change of the distance to the object adds to this. The plateau of the measurement is at about 180 µε (read from a figure).
-The units of the coefficients and the object distance are not stated; we assumed minutes and kelvin. The coefficients were measured on the same camera, so this case tests an
+measured expansion of each part per kelvin, and the measured drift. After 100 minutes the library finds that the case is 9.3 K, the mount 6.6 K and the lens 2.7 K warmer. The change of the scale depends on two numbers that the paper does not state:
+
+| Assumption for an object at 0.9 m | From the image distance | With the change of the distance to the object |
+|---|---|---|
+| lens focused on the object, image distance 119 mm | 134 ppm | 160 ppm |
+| image distance 105 mm | 152 ppm | 178 ppm |
+
+The plateau of the measurement is at about 180 µε (read from a figure). So the size is right, but a gap of up to 20 ppm stays open as long as the object distance is unknown.
+We also assumed the units of the coefficients, minutes and kelvin. The coefficients were measured on the same camera, so this case tests an
 implementation and not the ability to predict.
 
-**Strain error of a stereo system** ([Yu & Lubineau, 2019](references.md#yu-2019)). Given are the geometry and the displacement of lens and sensor per kelvin. The expected
-value is about 32 µε/K (*our calculation*), which lies in the range of 30 to 50 µε/K that [Pan et al. (2015)](references.md#pan-2015) measured. The two are not independent: the simulated geometry is that of the system of
+**Strain error of a stereo system** ([Yu & Lubineau, 2019](references.md#yu-2019)). Given are the geometry and the displacement of lens and sensor per kelvin. The library finds 32.5 µε/K where the two axes meet,
+at 662 mm, and 34.8 µε/K at the stated distance of 730 mm. A separate calculation of the rays gives the same, and at the first place so does a formula: 26 ppm from the image distance and 6.5 ppm because the cameras come closer. The result lies in the range of 30 to 50 µε/K that
+[Pan et al. (2015)](references.md#pan-2015) measured. The two are not independent: the simulated geometry is that of the system of
 Pan et al., and the displacements were measured on a third camera. The
 published correction of the paper has to be used: a sign was wrong in the original.
 
 **Base of a scanner** ([Adamczyk et al., 2020](references.md#adamczyk-2020)). The computed change of 0.531 mm between the mounts at +25 K is the free expansion of aluminium. The measured
 length error of the scanner was about 44 ppm/K (*our conversion*), twice as large as the expansion of the base alone. The cameras and the projector, which the paper treats as rigid,
-probably contribute the rest.
+probably contribute the rest. We have not computed the scanner itself, since the temperatures of its cameras are not given.
 
-**Drift of the principal distance.** A prediction for a camera with a metal barrel and a glass lens should fall into the band of these values (*our conversions* to ppm/K):
+**Drift of the principal distance.** Measured values of other cameras (*our conversions* to ppm/K):
 
 | Camera | Drift | Source |
 |---|---|---|
@@ -80,6 +87,9 @@ probably contribute the rest.
 | space camera, 78 mm | 15.7 ppm/K | [Burmeister et al. (2018)](references.md#burmeister-2018) |
 | the same camera, another filter and method | −46 ppm/K | the same |
 | space camera, 549 mm | 19.5 ppm/K | the same |
+
+The left camera of our example gets 9.0 ppm/K when all its parts get warmer by 1 K, which is below this band. The reason is the [ratio of its pupils](lens.md) of 2.7, which lets only a part of the
+expansion of the housing reach the scale. With equal pupils the same camera gets 20.0 ppm/K. The publications do not state the pupils, so the band is a check of the size and not more.
 
 The value with the opposite sign belongs in the table. The authors call it puzzling. It warns against reading too much into the agreement of the others.
 

@@ -27,11 +27,6 @@ equal the linear response over time.
 
 `check`, `response`, `budget`, `warm-up`; results as JSON and as a readable table. A missing non-repeatable part is printed as unknown, with the published order of magnitude next to the total. Thin: no physics in the crate. **Done when** the README's quick start runs as a test.
 
-### TV-019 Published cases as tests
-
-Zhou et al. 2020 (scale over a warm-up, with their coefficients) and Yu & Lubineau 2019 (about 32 µε/K with the corrected sign) through the public functions; the others of the book's table as plausibility
-with their stated gaps. **Done when** each case passes or its mismatch is explained in the book.
-
 ### TV-020 Release 0.1
 
 Pass over the public API (which types need `#[non_exhaustive]`), README, book, changelog, tag and program downloads. `etendue-optics` is a git dependency, so nothing goes to crates.io; a new package name needs the
