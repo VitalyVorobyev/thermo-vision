@@ -1,11 +1,11 @@
 use nalgebra::{DMatrix, Vector6};
 use serde::Serialize;
-use thermo_vision_graph::ThermalResponse;
 use thermo_vision_optics::{CameraDrift, RigModel};
 
 use crate::{StudyError, question::drift};
 
-/// Without noise, a thermometer needs readings of its own: this part of them must not follow from the others.
+/// This part of the readings of a thermometer must not follow from those of the others. Rounding makes the coefficients wrong by
+/// about 1e-16 divided by it: by 1e-7 at the limit.
 const OWN_PART: f64 = 1e-9;
 
 /// Why a drift cannot be estimated from temperatures.
@@ -40,8 +40,8 @@ pub enum CompensationError {
         /// Number of drifts here.
         found: usize,
     },
-    /// A reading or a drift is infinite or not a number.
-    #[error("a reading or a drift is not finite")]
+    /// A reading, a drift or the result is infinite or not a number.
+    #[error("a reading, a drift or what follows from them is not finite")]
     NotFinite,
     /// The noise of the thermometers is negative or not finite.
     #[error("the noise of the thermometers is {noise} K, but it must be zero or positive")]
@@ -49,10 +49,11 @@ pub enum CompensationError {
         /// Its standard deviation in kelvin.
         noise: f64,
     },
-    /// The states do not say what this thermometer adds to those before it. With noise, there is an answer.
+    /// The states do not say what this thermometer adds to the others. There is an answer if a noise is stated that is not
+    /// negligible against the readings.
     #[error(
-        "in the observed states, the readings of thermometer {thermometer} follow from those of the ones before it, or never change; \
-         leave it out, add states, or state its noise"
+        "in the observed states, the readings of thermometer {thermometer} follow from those of the others, or never change; \
+         leave one out, add states, or state a noise that is not negligible against the readings"
     )]
     Undetermined {
         /// Its position in the list.
@@ -65,8 +66,8 @@ pub enum CompensationError {
 
 /// Thermometers on a device. Each shows the temperature of one node.
 #[derive(Debug, Clone)]
-pub struct Thermometers<'r> {
-    response: &'r ThermalResponse,
+pub struct Thermometers<'m, 'r> {
+    rig: &'m RigModel<'r>,
     nodes: Vec<usize>,
 }
 
@@ -80,42 +81,40 @@ pub struct ObservedState {
     pub drifts: Vec<CameraDrift>,
 }
 
-impl<'r> Thermometers<'r> {
-    /// Thermometers at the nodes with these ids. Two at the same node are possible.
+impl<'m, 'r> Thermometers<'m, 'r> {
+    /// Thermometers at the nodes with these ids, on the device of `rig`. Two at the same node are possible.
     ///
     /// # Errors
     ///
     /// [`CompensationError::UnknownNode`] and [`CompensationError::NoThermometers`].
-    pub fn new(response: &'r ThermalResponse, nodes: &[&str]) -> Result<Self, CompensationError> {
+    pub fn new(rig: &'m RigModel<'r>, nodes: &[&str]) -> Result<Self, CompensationError> {
         if nodes.is_empty() {
             return Err(CompensationError::NoThermometers);
         }
         let position = |id: &&str| {
-            let found = response.node_ids.iter().position(|node| node == id);
+            let found = rig.response().node_ids.iter().position(|node| node == id);
             found.ok_or_else(|| CompensationError::UnknownNode {
                 node: (*id).to_owned(),
             })
         };
         let nodes = nodes.iter().map(position).collect::<Result<_, _>>()?;
-        Ok(Self { response, nodes })
+        Ok(Self { rig, nodes })
     }
 
-    /// What they show without noise, and the drift of the cameras of `rig`, for the absolute temperatures of all nodes and the motions
-    /// of all frames since the reference state. [`Prediction`](thermo_vision_graph::Prediction) has both. `rig` must belong to
-    /// the same response.
+    /// What they show without noise, and the drift of the cameras, for the absolute temperatures of all nodes and the motions
+    /// of all frames since the reference state. [`Prediction`](thermo_vision_graph::Prediction) has both.
     ///
     /// # Errors
     ///
     /// [`CompensationError::Study`] if the lists do not fit the device.
     pub fn observe(
         &self,
-        rig: &RigModel<'_>,
         temperatures: &[f64],
         motions: &[Vector6<f64>],
     ) -> Result<ObservedState, CompensationError> {
         // Checks the lengths of both lists.
-        let drifts = drift(rig, self.response, temperatures, motions)?;
-        let reference = &self.response.reference_temperatures;
+        let drifts = drift(self.rig, temperatures, motions)?;
+        let reference = &self.rig.response().reference_temperatures;
         let change = |&node: &usize| temperatures[node] - reference[node];
         Ok(ObservedState {
             readings: self.nodes.iter().map(change).collect(),
@@ -137,7 +136,7 @@ impl<'r> Thermometers<'r> {
 /// let device = Device::from_json(include_str!("../../../examples/stereo-rig.json"))?;
 /// let model = LinearModel::new(&device, "rig", &[])?;
 /// let rig = RigModel::new(&device, model.response())?;
-/// let thermometers = Thermometers::new(model.response(), &["camera_left", "camera_right"])?;
+/// let thermometers = Thermometers::new(&rig, &["camera_left", "camera_right"])?;
 ///
 /// // What the model says about a warmer room and about less power.
 /// let mut states = Vec::new();
@@ -146,7 +145,7 @@ impl<'r> Thermometers<'r> {
 ///     loads.ambient_temperature += ambient;
 ///     loads.source_powers.iter_mut().for_each(|value| *value *= power);
 ///     let state = model.full(&loads)?;
-///     states.push(thermometers.observe(&rig, &state.temperatures, &state.motions)?);
+///     states.push(thermometers.observe(&state.temperatures, &state.motions)?);
 /// }
 /// let estimator = DriftEstimator::fit(&states, 0.05)?;
 ///
@@ -165,8 +164,9 @@ impl DriftEstimator {
     /// The estimator that is right on average for the observed states, in the sense of least squares.
     ///
     /// `noise` is the standard deviation in kelvin that the readings have in use and do *not* have in `states`, independent for each
-    /// thermometer and each reading. For states that a model has computed, it is the noise of the thermometers. For measured
-    /// states, their readings already have it, and `noise` can be zero.
+    /// thermometer and each reading. For states that a model has computed, it is the noise of the thermometers. The readings of
+    /// *measured* states already have it. If they are many times more than the thermometers, `noise` can be zero. If they are
+    /// few, a fit without `noise` follows the noise in them: state it then too.
     ///
     /// Among estimators of this kind, the result has the smallest mean square error over the states with this noise. So the noise
     /// takes the place of a regularisation: thermometers that show nearly the same share the work, instead of
@@ -211,15 +211,22 @@ impl DriftEstimator {
         });
         let sizes: Vec<f64> = rows.column_iter().map(|column| column.norm()).collect();
         let (q, r) = rows.qr().unpack();
+        let undetermined = |thermometer| CompensationError::Undetermined { thermometer };
+        if let Some(thermometer) = r.diagonal().iter().position(|value| *value == 0.0) {
+            return Err(undetermined(thermometer));
+        }
+        let inverse = r
+            .solve_upper_triangular(&DMatrix::identity(thermometers, thermometers))
+            .expect("the diagonal has no zero");
         for (thermometer, size) in sizes.into_iter().enumerate() {
-            // The diagonal is the part of a column that does not follow from those before it.
-            if r[(thermometer, thermometer)].abs() <= OWN_PART * size {
-                return Err(CompensationError::Undetermined { thermometer });
+            // The reciprocal is the size of what is left of a column after the best fit by all others. The diagonal of `r` only
+            // compares it with those before it.
+            let own = 1.0 / inverse.row(thermometer).norm();
+            if own.is_nan() || own <= OWN_PART * size {
+                return Err(undetermined(thermometer));
             }
         }
-        let weights = r
-            .solve_upper_triangular(&q.rows(0, count).transpose())
-            .expect("the diagonal has no zero");
+        let weights = inverse * q.rows(0, count).transpose();
 
         let of_camera = |thermometer: usize, camera: usize| {
             let states = states.iter().enumerate();
@@ -227,13 +234,16 @@ impl DriftEstimator {
                 sum + state.drifts[camera] * weights[(thermometer, index)]
             })
         };
-        let per_kelvin = (0..thermometers)
-            .map(|thermometer| {
-                (0..cameras)
-                    .map(|camera| of_camera(thermometer, camera))
-                    .collect()
-            })
-            .collect();
+        let of_thermometer = |thermometer: usize| -> Vec<_> {
+            let cameras = 0..cameras;
+            cameras
+                .map(|camera| of_camera(thermometer, camera))
+                .collect()
+        };
+        let per_kelvin: Vec<_> = (0..thermometers).map(of_thermometer).collect();
+        if !per_kelvin.iter().flatten().all(is_finite) {
+            return Err(CompensationError::NotFinite);
+        }
         Ok(Self { per_kelvin })
     }
 

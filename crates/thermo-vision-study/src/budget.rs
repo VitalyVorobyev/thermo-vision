@@ -144,7 +144,7 @@ impl Budget {
         };
 
         let loads = scenario.loads.of(device);
-        let drift = |state: &Prediction| drift(&rig, response, &state.temperatures, &state.motions);
+        let drift = |state: &Prediction| drift(&rig, &state.temperatures, &state.motions);
         let linear = |drifts: &[_]| -> Result<_, StudyError> {
             Ok(pair.linear_bias(drifts, &points)?.map(BiasField::new))
         };

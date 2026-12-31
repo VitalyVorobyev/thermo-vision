@@ -190,10 +190,10 @@ fn results() -> Result<String, Box<dyn Error>> {
     );
 
     let nodes = ["camera_left", "bar_left_front", "bar_right_front"];
-    let thermometers = Thermometers::new(model.response(), &nodes)?;
+    let thermometers = Thermometers::new(&rig, &nodes)?;
     let observe = |loads: &Loads| -> Result<_, Box<dyn Error>> {
         let state = model.full(loads)?;
-        Ok(thermometers.observe(&rig, &state.temperatures, &state.motions)?)
+        Ok(thermometers.observe(&state.temperatures, &state.motions)?)
     };
     let mut half_power = Loads::reference(&device);
     half_power

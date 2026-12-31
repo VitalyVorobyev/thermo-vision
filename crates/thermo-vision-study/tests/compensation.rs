@@ -77,12 +77,12 @@ fn enough_thermometers_leave_nothing() {
     let device = device();
     let model = LinearModel::new(&device, "rig", &[]).unwrap();
     let rig = RigModel::new(&device, model.response()).unwrap();
-    let thermometers = Thermometers::new(model.response(), &MOVING).unwrap();
+    let thermometers = Thermometers::new(&rig, &MOVING).unwrap();
     let observe = |times: &[f64]| -> Vec<_> {
         let states = day(&model, &device, times);
         let states = states.iter();
         states
-            .map(|(temperatures, motions)| thermometers.observe(&rig, temperatures, motions))
+            .map(|(temperatures, motions)| thermometers.observe(temperatures, motions))
             .collect::<Result<_, _>>()
             .unwrap()
     };
@@ -126,10 +126,10 @@ fn noise_shares_the_work() {
     let drift = made_up(3.0, 1e-6);
     let (t, noise) = (5.0, 0.5);
     let states = [state(&[t, t], drift)];
-    assert_eq!(
+    assert!(matches!(
         DriftEstimator::fit(&states, 0.0),
-        Err(CompensationError::Undetermined { thermometer: 1 })
-    );
+        Err(CompensationError::Undetermined { .. })
+    ));
     let estimator = DriftEstimator::fit(&states, noise).unwrap();
     for per_kelvin in estimator.per_kelvin() {
         assert_close(
@@ -151,17 +151,85 @@ fn noise_shares_the_work() {
     assert_close(&again.per_kelvin()[1][0], &estimator.per_kelvin()[1][0]);
 }
 
+/// Three thermometers that show nearly the same: the second differs from the first by `ε u`, and the third from the first by `u + ε w`.
+/// Each is far from those before it in one order, but the first two are too close to each other in every order.
+#[test]
+fn the_order_of_the_thermometers_does_not_matter() {
+    let first: [f64; 6] = [0.3, -1.0, 0.7, 0.2, -0.4, 0.9];
+    let u = [0.5, 0.1, -0.8, 0.6, 0.3, -0.2];
+    let w = [-0.7, 0.4, 0.2, 0.9, -0.1, 0.5];
+    let fit = |step: f64, order: [usize; 3]| {
+        let states: Vec<_> = (0..6)
+            .map(|i| {
+                let readings = [
+                    first[i],
+                    first[i] + step * u[i],
+                    first[i] + u[i] + step * w[i],
+                ];
+                state(&order.map(|k| readings[k]), made_up(first[i] + u[i], w[i]))
+            })
+            .collect();
+        DriftEstimator::fit(&states, 0.0)
+    };
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0], [0, 2, 1]] {
+        assert!(fit(1e-3, order).is_ok(), "{order:?}");
+        // What the first has of its own is of the order of the square of the step.
+        let refused = fit(1e-6, order).unwrap_err();
+        assert!(
+            matches!(refused, CompensationError::Undetermined { .. }),
+            "{order:?}"
+        );
+    }
+}
+
+/// The estimate of the drift is at the same time the best estimate of the error of each point, to first order: the fit is
+/// linear in the drifts.
+#[test]
+fn best_for_every_point() {
+    let device = device();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let rig = RigModel::new(&device, model.response()).unwrap();
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    let thermometers = Thermometers::new(&rig, &["camera_left", "bar_left_front"]).unwrap();
+    let states: Vec<_> = day(&model, &device, &[60.0, 900.0, 2500.0, 3600.0])
+        .iter()
+        .map(|(temperatures, motions)| thermometers.observe(temperatures, motions).unwrap())
+        .collect();
+    let depth = |drifts: &[CameraDrift]| {
+        let bias = pair.linear_bias(drifts, &points()).unwrap().total;
+        bias[1].position.z
+    };
+    // The error of the point takes the place of a drift.
+    let of_the_point: Vec<_> = states
+        .iter()
+        .map(|known| state(&known.readings, made_up(depth(&known.drifts), 0.0)))
+        .collect();
+    let readings = [2.0, 1.5];
+    let estimated = |states: &[ObservedState]| {
+        let estimator = DriftEstimator::fit(states, 0.05).unwrap();
+        estimator.drift(&readings).unwrap()
+    };
+    let (by_drift, direct) = (
+        depth(&estimated(&states)),
+        estimated(&of_the_point)[0].focal_length,
+    );
+    assert!(
+        (by_drift / direct - 1.0).abs() < 1e-7,
+        "{by_drift} {direct}"
+    );
+}
+
 /// The two limits of a correction, and its first order.
 #[test]
 fn what_remains() {
     let device = device();
     let model = LinearModel::new(&device, "rig", &[]).unwrap();
     let rig = RigModel::new(&device, model.response()).unwrap();
-    let thermometers = Thermometers::new(model.response(), &["camera_left"]).unwrap();
+    let thermometers = Thermometers::new(&rig, &["camera_left"]).unwrap();
     let states = day(&model, &device, &[600.0, 9000.0]);
     let [early, late] = [0, 1].map(|i| {
         let (temperatures, motions) = &states[i];
-        thermometers.observe(&rig, temperatures, motions).unwrap()
+        thermometers.observe(temperatures, motions).unwrap()
     });
     let reference = &model.response().reference_temperatures;
     assert_eq!(late.readings, [states[1].0[4] - reference[4]]);
@@ -227,17 +295,106 @@ fn the_epipolar_line_of_the_estimate() {
     assert!((error - expected).abs() < 1e-9, "{error} {expected}");
 }
 
+/// The example in the book: states that were measured, with the noise of the thermometers in their readings. The depth error is judged
+/// for the same states with new noise, in 100 repetitions.
+#[test]
+fn measured_states_in_the_book() {
+    let device = device();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let rig = RigModel::new(&device, model.response()).unwrap();
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    let thermometers = Thermometers::new(&rig, &MOVING).unwrap();
+    let point = [Point3::new(0.0, 0.0, 0.8)];
+    // In micrometres.
+    let depth = |drifts: &[CameraDrift]| {
+        let bias = pair.linear_bias(drifts, &point).unwrap().total[0];
+        bias.position.z * 1e6
+    };
+    let noise = 0.05;
+    let mut random = 1_u64;
+    let mut uniform = || {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (random >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    // The sum of twelve uniform numbers has a variance of 1.
+    let mut normal = || (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
+    // The error before, and after a fit without and with the noise: the median, and what five of 100 exceed.
+    for (count, expected) in [
+        (6, [91.1, 2.25, 20.2, 0.88, 1.09]),
+        (24, [105.2, 0.88, 1.04, 0.85, 0.92]),
+    ] {
+        let times: Vec<f64> = (0..count)
+            .map(|i| 12_000.0 * (f64::from(i) + 0.5) / f64::from(count))
+            .collect();
+        let states: Vec<_> = day(&model, &device, &times)
+            .iter()
+            .map(|(temperatures, motions)| thermometers.observe(temperatures, motions).unwrap())
+            .collect();
+        let truth: Vec<f64> = states.iter().map(|state| depth(&state.drifts)).collect();
+        let mean = |squares: f64| squares / f64::from(count);
+        let before = mean(truth.iter().map(|error| error * error).sum()).sqrt();
+        let mut errors = [Vec::new(), Vec::new()];
+        for _ in 0..100 {
+            let mut measured = states.clone();
+            for reading in measured.iter_mut().flat_map(|state| &mut state.readings) {
+                *reading += noise * normal();
+            }
+            for (errors, stated) in errors.iter_mut().zip([0.0, noise]) {
+                let estimator = DriftEstimator::fit(&measured, stated).unwrap();
+                let per_kelvin: Vec<f64> =
+                    estimator.per_kelvin().iter().map(|d| depth(d)).collect();
+                let left = states.iter().zip(&truth).map(|(state, truth)| {
+                    let readings = state.readings.iter().zip(&per_kelvin);
+                    let estimated: f64 = readings.map(|(reading, depth)| reading * depth).sum();
+                    (truth - estimated).powi(2)
+                });
+                let from_noise: f64 = per_kelvin.iter().map(|depth| (noise * depth).powi(2)).sum();
+                errors.push((mean(left.sum()) + from_noise).sqrt());
+            }
+        }
+        let [without, with] = errors.map(|mut errors| {
+            errors.sort_by(f64::total_cmp);
+            [errors[50], errors[95]]
+        });
+        let found = [before, without[0], without[1], with[0], with[1]];
+        for (found, expected) in found.into_iter().zip(expected) {
+            assert!(
+                (found - expected).abs() < 0.05 * expected,
+                "{count}: {found}"
+            );
+        }
+    }
+}
+
+/// Pixels are those of the updated calibration: a shift of one pixel stays one, whatever the focal length has become.
+#[test]
+fn pixels_of_the_estimate() {
+    let device = device();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let rig = RigModel::new(&device, model.response()).unwrap();
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::Datum).unwrap();
+    let longer = made_up(0.05 * rig.cameras().next().unwrap().focal_length(), 0.0);
+    let mut shifted = longer;
+    shifted.principal_point.y = 1.0;
+    let bias = pair.remaining_bias(&[longer, shifted], &[longer; 2], &points());
+    for bias in bias.unwrap() {
+        assert!((bias.epipolar_error - 1.0).abs() < 1e-9, "{bias:?}");
+    }
+}
+
 #[test]
 fn errors() {
     let device = device();
     let model = LinearModel::new(&device, "rig", &[]).unwrap();
     let rig = RigModel::new(&device, model.response()).unwrap();
-    let unknown = Thermometers::new(model.response(), &["board", "mirror"]).unwrap_err();
+    let unknown = Thermometers::new(&rig, &["board", "mirror"]).unwrap_err();
     assert_eq!(unknown.to_string(), "there is no node `mirror`");
-    let none = Thermometers::new(model.response(), &[]).unwrap_err();
+    let none = Thermometers::new(&rig, &[]).unwrap_err();
     assert_eq!(none, CompensationError::NoThermometers);
-    let board = Thermometers::new(model.response(), &["board"]).unwrap();
-    let too_short = board.observe(&rig, &[300.0; 2], &[]).unwrap_err();
+    let board = Thermometers::new(&rig, &["board"]).unwrap();
+    let too_short = board.observe(&[300.0; 2], &[]).unwrap_err();
     assert!(matches!(too_short, CompensationError::Study(_)));
 
     let good = state(&[1.0, 2.0], made_up(1.0, 0.0));
@@ -280,6 +437,9 @@ fn errors() {
         let error = fit(good.clone(), noise).unwrap_err();
         assert!(matches!(error, CompensationError::InvalidNoise { .. }));
     }
+    // Finite, but the drift per kelvin is not.
+    let huge = [state(&[1e-100], made_up(1e250, 0.0))];
+    assert_eq!(DriftEstimator::fit(&huge, 0.0), not_finite);
     // A thermometer that never changes says nothing.
     let constant = [state(&[0.0, 1.0], good.drifts[0])];
     assert_eq!(

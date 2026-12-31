@@ -482,9 +482,11 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 rays[1].dot(&normal) / (rays[1].z * normal.xy().norm())
             };
             let distance = distance(&rays) - distance(&calibrated_rays);
+            // The rays are those of the updated calibration, and so are the pixels.
+            let focal_length = self.models[1].focal_length() + assumed.drifts[1].focal_length;
             Ok(StereoBias {
                 position: measured - true_position,
-                epipolar_error: distance * self.models[1].focal_length(),
+                epipolar_error: distance * focal_length,
             })
         };
         points.iter().enumerate().map(bias).collect()
