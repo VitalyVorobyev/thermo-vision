@@ -1,0 +1,96 @@
+name: Release
+
+# A tag `v1.2.3` builds the program `thermo-vision` and publishes a GitHub Release with it. A manual run only builds.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The tag must be on main, where the gates have passed, and name the version that the program reports.
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "v$version"
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+            grep -q "^## \[$version\]" CHANGELOG.md
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: tag
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported glibc.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    uses: ./.github/workflows/program.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      version: ${{ needs.tag.outputs.version }}
+
+  # On its own, because a runner for macOS can be hard to get.
+  build-macos:
+    needs: tag
+    uses: ./.github/workflows/program.yml
+    with:
+      os: macos-latest
+      target: aarch64-apple-darwin
+      version: ${{ needs.tag.outputs.version }}
+
+  release:
+    needs: [tag, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*-{linux,windows}-*
+          path: dist
+          merge-multiple: true
+      # The section of this version in the changelog.
+      - run: |
+          awk -v heading="## [$VERSION]" 'index($0, "## [") == 1 { on = index($0, heading) == 1; next } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+          gh release create "v$VERSION" dist/* --verify-tag --title "thermo-vision $VERSION" --notes-file notes.md
+
+  release-macos:
+    needs: [tag, build-macos, release]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: program-*-darwin
+          path: dist
+          merge-multiple: true
+      - run: gh release upload "v${{ needs.tag.outputs.version }}" dist/*

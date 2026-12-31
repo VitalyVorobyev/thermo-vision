@@ -1,0 +1,55 @@
+name: Program
+
+# Builds the program for one platform, runs it on the example and packs it with a checksum.
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      target: { type: string, required: true }
+      version: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.target }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: thermo-vision-${{ inputs.version }}-${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p thermo-vision-cli
+      - run: |
+          mkdir -p "dist/$NAME"
+          case "$RUNNER_OS" in Windows) program=thermo-vision.exe ;; *) program=thermo-vision ;; esac
+          cp "target/release/$program" "dist/$NAME/"
+          cp -R LICENSE README.md CHANGELOG.md examples schemas "dist/$NAME/"
+      # From the packed folder, as a user would.
+      - working-directory: dist/${{ env.NAME }}
+        run: |
+          ./thermo-vision --version | grep -F "${{ inputs.version }}"
+          ./thermo-vision budget examples/stereo-rig.json examples/stereo-rig-warm-room.json | grep -F -- "-298.5"
+      - working-directory: dist
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a -tzip "$NAME.zip" "$NAME" > /dev/null
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+          fi
+          rm -r "$NAME"
+          for file in *; do
+            if command -v sha256sum > /dev/null; then sha256sum "$file"; else shasum -a 256 "$file"; fi > "$file.sha256"
+          done
+          ls -l
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-${{ inputs.target }}
+          path: dist/*
+          if-no-files-found: error

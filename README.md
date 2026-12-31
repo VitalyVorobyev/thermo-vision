@@ -10,7 +10,7 @@ thermo-vision follows heat through a camera device to the measurement error: tem
 camera model, and the error of a triangulated point. This is known as structural-thermal-optical performance (STOP)
 analysis. Most published work on it is about telescopes; thermo-vision is about industrial cameras and stereo rigs.
 
-> **Early stage, no release yet.** The library reads the [description of a device](examples/stereo-rig.json) and computes
+> **Early stage.** The library reads the [description of a device](examples/stereo-rig.json) and computes
 > its temperatures, steady and over time, and the motions of its cameras, for each heat source and the ambient. From these it
 > computes how the calibration of each camera and the pose between two cameras drift, and how wrong a point becomes that two
 > cameras measure. For a [question](examples/stereo-rig-warm-room.json), such as "the room is 10 K warmer", it gives this
@@ -21,7 +21,7 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 
 ## Quick start
 
-With [Rust](https://rustup.rs) 1.93 or newer, in a copy of this repository:
+Download the program for Linux, Windows or macOS from the [latest release](https://github.com/VitalyVorobyev/thermo-vision/releases/latest). The archive has the examples. Or build it with [Rust](https://rustup.rs) 1.93 or newer, in a copy of this repository:
 
 ```sh
 cargo install --locked --path crates/thermo-vision-cli
