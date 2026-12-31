@@ -8,16 +8,20 @@
 //!
 //! A [`Scenario`] is a question about a device, written as JSON: which loads have changed since the calibration, which
 //! cameras measure, and where. A [`Budget`] is the answer: the bias over a volume, per load and altogether.
+//! A [`WarmUp`] is the bias over time until the device has settled.
 
 #![warn(clippy::disallowed_methods)]
 
 mod budget;
+mod question;
 mod scenario;
 mod stereo;
+mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
 pub use scenario::{
-    CameraPair, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario, ScenarioFrame, SourcePower,
-    Volume,
+    CameraPair, History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario,
+    ScenarioFrame, SourcePower, Volume,
 };
 pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
+pub use warm_up::{WarmUp, WarmUpStep};

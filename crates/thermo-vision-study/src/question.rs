@@ -1,0 +1,94 @@
+use nalgebra::{Point3, Vector6};
+use thermo_vision_device::{Camera, Device};
+use thermo_vision_graph::{LinearModel, ThermalResponse};
+use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
+
+use crate::{MeasurementFrame, Scenario, ScenarioFrame, StereoPair, StudyError};
+
+/// A scenario that has been checked, with the elements of the device that it names.
+pub(crate) struct Question<'a> {
+    scenario: &'a Scenario,
+    cameras: [&'a Camera; 2],
+    frame: MeasurementFrame,
+    datum: &'a str,
+}
+
+impl<'a> Question<'a> {
+    pub(crate) fn new(device: &'a Device, scenario: &'a Scenario) -> Result<Self, StudyError> {
+        scenario.check(device)?;
+        let camera = |id: &str| {
+            let mut cameras = device.manifest().cameras.iter();
+            let camera = cameras.find(|camera| camera.id == id);
+            camera.ok_or_else(|| StudyError::UnknownCamera {
+                camera: id.to_owned(),
+            })
+        };
+        let cameras = [
+            camera(&scenario.cameras.first)?,
+            camera(&scenario.cameras.second)?,
+        ];
+        let (frame, datum) = match &scenario.frame {
+            // The result does not depend on the datum.
+            ScenarioFrame::FirstCamera {} => {
+                (MeasurementFrame::FirstCamera, &cameras[0].lens.frame)
+            }
+            ScenarioFrame::Device { frame } => (MeasurementFrame::Datum, frame),
+        };
+        Ok(Self {
+            scenario,
+            cameras,
+            frame,
+            datum,
+        })
+    }
+
+    pub(crate) fn model(&self, device: &'a Device) -> Result<LinearModel<'a>, StudyError> {
+        Ok(LinearModel::new(device, self.datum, &[])?)
+    }
+
+    pub(crate) fn pair<'m, 'r>(
+        &self,
+        rig: &'m RigModel<'r>,
+    ) -> Result<StereoPair<'m, 'r>, StudyError> {
+        let [first, second] = self.cameras.map(|camera| camera.id.as_str());
+        StereoPair::new(rig, first, second, self.frame)
+    }
+
+    /// The points of the volume that both calibrated cameras see, and the number of the others.
+    pub(crate) fn points(
+        &self,
+        pair: &StereoPair<'_, '_>,
+    ) -> Result<(Vec<Point3<f64>>, usize), StudyError> {
+        let grid = self.scenario.volume.grid();
+        let image_sizes = self.cameras.map(|camera| camera.sensor.image_size);
+        let points = pair.in_view(&grid, image_sizes)?;
+        if points.is_empty() {
+            let points = grid.len();
+            return Err(StudyError::NothingInView { points });
+        }
+        let unseen = grid.len() - points.len();
+        Ok((points, unseen))
+    }
+
+    /// Reasons to trust the drift of the two cameras less.
+    pub(crate) fn optical_warnings(&self, rig: &RigModel<'_>) -> Vec<OpticsWarning> {
+        rig.cameras()
+            .filter(|camera| self.cameras.iter().any(|known| known.id == camera.id()))
+            .flat_map(|camera| camera.warnings())
+            .cloned()
+            .collect()
+    }
+}
+
+/// The drift of all cameras for absolute temperatures, and motions since the reference state.
+pub(crate) fn drift(
+    rig: &RigModel<'_>,
+    response: &ThermalResponse,
+    temperatures: &[f64],
+    motions: &[Vector6<f64>],
+) -> Result<Vec<CameraDrift>, StudyError> {
+    let reference = &response.reference_temperatures;
+    let changes = temperatures.iter().zip(reference);
+    let changes: Vec<f64> = changes.map(|(now, then)| now - then).collect();
+    Ok(rig.drift(&changes, motions)?)
+}

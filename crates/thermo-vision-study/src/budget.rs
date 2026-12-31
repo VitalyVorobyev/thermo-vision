@@ -1,13 +1,11 @@
 use nalgebra::{Point3, Vector3};
 use serde::Serialize;
 use thermo_vision_device::Device;
-use thermo_vision_graph::{LinearModel, Loads, Prediction, Warning};
+use thermo_vision_graph::{Loads, Prediction, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
-use crate::{
-    LinearBias, MeasurementFrame, NonRepeatable, Scenario, ScenarioFrame, StereoBias, StereoPair,
-    StudyError,
-};
+use crate::question::{Question, drift};
+use crate::{LinearBias, NonRepeatable, Scenario, StereoBias, StudyError};
 
 /// A value has to exceed another one by this factor to count as larger. In a symmetric device, mirrored points have the
 /// same error, and rounding must not choose between them.
@@ -92,7 +90,7 @@ pub struct BiasField {
 
 impl BiasField {
     /// `bias` is not empty.
-    fn new(bias: Vec<StereoBias>) -> Self {
+    pub(crate) fn new(bias: Vec<StereoBias>) -> Self {
         let (mut worst_point, mut worst) = (0, Vector3::zeros());
         let mut squares = Vector3::zeros();
         let mut largest_epipolar_error = 0.0_f64;
@@ -125,45 +123,15 @@ impl Budget {
     /// the temperatures, the motions, the drift or the measurement. [`StudyError::Load`] if it is one load alone that does. The
     /// number of a point in an error is that among the points that both cameras see.
     pub fn new(device: &Device, scenario: &Scenario) -> Result<Self, StudyError> {
-        scenario.check(device)?;
-        let manifest = device.manifest();
-        let [first, second] = [&scenario.cameras.first, &scenario.cameras.second];
-        let camera = |id: &str| {
-            let camera = manifest.cameras.iter().find(|camera| camera.id == id);
-            camera.ok_or_else(|| StudyError::UnknownCamera {
-                camera: id.to_owned(),
-            })
-        };
-        let (first_camera, second_camera) = (camera(first)?, camera(second)?);
-        let (frame, datum) = match &scenario.frame {
-            // The result does not depend on the datum.
-            ScenarioFrame::FirstCamera {} => {
-                (MeasurementFrame::FirstCamera, &first_camera.lens.frame)
-            }
-            ScenarioFrame::Device { frame } => (MeasurementFrame::Datum, frame),
-        };
-        let model = LinearModel::new(device, datum, &[])?;
+        let question = Question::new(device, scenario)?;
+        let model = question.model(device)?;
         let response = model.response();
         let rig = RigModel::new(device, response)?;
-        let pair = StereoPair::new(&rig, first, second, frame)?;
-
-        let grid = scenario.volume.grid();
-        let image_sizes = [first_camera, second_camera].map(|camera| camera.sensor.image_size);
-        let points = pair.in_view(&grid, image_sizes)?;
-        if points.is_empty() {
-            let points = grid.len();
-            return Err(StudyError::NothingInView { points });
-        }
+        let pair = question.pair(&rig)?;
+        let (points, unseen_points) = question.points(&pair)?;
 
         let loads = scenario.loads.of(device);
-        let drift = |state: &Prediction| {
-            let temperatures = state
-                .temperatures
-                .iter()
-                .zip(&response.reference_temperatures);
-            let changes: Vec<f64> = temperatures.map(|(now, then)| now - then).collect();
-            rig.drift(&changes, &state.motions)
-        };
+        let drift = |state: &Prediction| drift(&rig, response, &state.temperatures, &state.motions);
         let linear = |drifts: &[_]| -> Result<_, StudyError> {
             Ok(pair.linear_bias(drifts, &points)?.map(BiasField::new))
         };
@@ -191,11 +159,8 @@ impl Budget {
         let linearisation_error = differences.map(|(linear, full)| *linear - *full).collect();
 
         let warnings = response.warnings.iter().cloned().chain(state.warnings);
-        let of_the_pair = rig
-            .cameras()
-            .filter(|camera| [first, second].iter().any(|id| *id == camera.id()));
         Ok(Self {
-            unseen_points: grid.len() - points.len(),
+            unseen_points,
             loads: ranked(per_load),
             linear_total,
             full: BiasField::new(full),
@@ -203,10 +168,7 @@ impl Budget {
             non_repeatable: scenario.non_repeatable.clone(),
             released_joints: response.released_joints.clone(),
             thermal_warnings: Warning::worst(warnings),
-            optical_warnings: of_the_pair
-                .flat_map(|camera| camera.warnings())
-                .cloned()
-                .collect(),
+            optical_warnings: question.optical_warnings(&rig),
             points,
         })
     }

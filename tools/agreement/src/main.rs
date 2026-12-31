@@ -8,10 +8,13 @@ use nalgebra::{Isometry3, Point3};
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
-use thermo_vision_study::{BiasField, Budget, LinearBias, MeasurementFrame, Scenario, StereoPair};
+use thermo_vision_study::{
+    BiasField, Budget, LinearBias, MeasurementFrame, Scenario, StereoPair, WarmUp,
+};
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
 const SCENARIO: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
+const SWITCHED_ON: &str = include_str!("../../../examples/stereo-rig-switched-on.json");
 const DATUM: &str = "lens_left";
 const TIMES: [f64; 4] = [1.0, 60.0, 1200.0, 36_000.0];
 
@@ -171,6 +174,13 @@ fn results() -> Result<String, Box<dyn Error>> {
     lines.add_parts("budget.linear_total", &budget.linear_total);
     lines.add_field("budget.full", &budget.full);
     lines.add_field("budget.linearisation_error", &budget.linearisation_error);
+
+    let warm_up = WarmUp::new(&device, &Scenario::from_json(SWITCHED_ON)?)?;
+    lines.add_field("warm_up.settled", &warm_up.settled);
+    for step in &warm_up.steps {
+        lines.add_field("warm_up.bias", &step.bias);
+        lines.add_field("warm_up.to_come", &step.to_come);
+    }
     Ok(lines.0)
 }
 

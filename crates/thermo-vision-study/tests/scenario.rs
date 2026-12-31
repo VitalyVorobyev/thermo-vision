@@ -2,10 +2,14 @@
 //! that a rule that also fires elsewhere is noticed.
 
 use thermo_vision_device::{Device, DocumentError, Source, SourceKind};
-use thermo_vision_study::{NonRepeatable, SCENARIO_VERSION, Scenario, ScenarioFrame, SourcePower};
+use thermo_vision_study::{
+    History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario, ScenarioFrame,
+    SourcePower,
+};
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
 const EXAMPLE: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
+const SWITCHED_ON: &str = include_str!("../../../examples/stereo-rig-switched-on.json");
 
 fn device() -> Device {
     Device::from_json(DEVICE).expect("the example is valid")
@@ -345,4 +349,93 @@ fn an_empty_temperature() {
             .ambient_temperature,
         None
     );
+}
+
+fn history(before: &[f64], times: &[f64]) -> Option<History> {
+    let entry = |&time: &f64| LoadsAtTime {
+        time,
+        loads: NewLoads::default(),
+    };
+    Some(History {
+        before: before.iter().map(entry).collect(),
+        times: times.to_vec(),
+    })
+}
+
+#[test]
+fn a_history_survives_writing_and_reading() {
+    let scenario = Scenario::from_json(SWITCHED_ON).unwrap();
+    scenario.check(&device()).unwrap();
+    assert_eq!(scenario.history.as_ref().unwrap().times.len(), 9);
+    assert_eq!(Scenario::from_json(&scenario.to_json()).unwrap(), scenario);
+    for (from, to) in [
+        ("\"times\":", "\"extra\": 1, \"times\":"),
+        ("\"time\":", "\"extra\": 1, \"time\":"),
+    ] {
+        let message = syntax_error(&SWITCHED_ON.replacen(from, to, 1));
+        assert!(message.contains("unknown field `extra`"), "{message}");
+    }
+}
+
+#[test]
+fn a_history_must_be_possible() {
+    let rule = "is not possible, times are finite, in seconds and in order, and none is before the first loads";
+    let count = "is not possible, it must have from 1 to 1000 entries";
+    assert_report(
+        |scenario| scenario.history = history(&[], &[]),
+        &[
+            &format!("history.before: 0 {count}"),
+            &format!("history.times: 0 {count}"),
+        ],
+    );
+    assert_report(
+        |scenario| scenario.history = history(&[0.0], &[1.0; 1001]),
+        &[&format!("history.times: 1001 {count}")],
+    );
+    assert_report(
+        |scenario| scenario.history = history(&[0.0, 5.0, 4.0, 5.0], &[-1.0, 3.0, 2.0, f64::NAN]),
+        &[
+            &format!("history.before[2].time: 4 {rule}"),
+            &format!("history.times[0]: -1 {rule}"),
+            &format!("history.times[2]: 2 {rule}"),
+            &format!("history.times[3]: NaN {rule}"),
+        ],
+    );
+    assert_report(
+        |scenario| {
+            scenario.history = history(&[f64::NEG_INFINITY], &[0.0]);
+            let loads = &mut scenario.history.as_mut().unwrap().before[0].loads;
+            loads.ambient_temperature = Some(20.0);
+            loads.sources = vec![SourcePower {
+                source: "fan".to_owned(),
+                power: 0.0,
+            }];
+        },
+        &[
+            &format!("history.before[0].time: -inf {rule}"),
+            "history.before[0].loads.ambient_temperature: 20 is not possible, an ambient temperature is in kelvin, from \
+             100 to 1000",
+            "history.before[0].loads.sources[0].source: there is no source `fan`",
+        ],
+    );
+    // One bad time does not make the others wrong.
+    for (time, text) in [(f64::NAN, "NaN"), (f64::INFINITY, "inf")] {
+        assert_report(
+            |scenario| scenario.history = history(&[time], &[0.0, 1.0, 2.0]),
+            &[&format!("history.before[0].time: {text} {rule}")],
+        );
+    }
+    assert_report(
+        |scenario| {
+            scenario.volume.points = [10, 10, 10];
+            scenario.history = history(&[0.0], &[1.0; 501]);
+        },
+        &[
+            "history.times: 501000 is not possible, points of the volume times number of times is at most 500000",
+        ],
+    );
+    // A sudden change, and an output at the very first moment.
+    let mut scenario = example();
+    scenario.history = history(&[-5.0, 0.0, 0.0], &[-5.0, 0.0, 0.0, 1000.0]);
+    scenario.check(&device()).unwrap();
 }

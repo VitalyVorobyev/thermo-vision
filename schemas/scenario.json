@@ -19,6 +19,50 @@
       ],
       "type": "object"
     },
+    "History": {
+      "additionalProperties": false,
+      "description": "How the device came to the new loads.\n\nIt has settled under the first loads of `before`. From one entry to the next, the loads change linearly; two entries at the\nsame time are a sudden change. At the time of the last entry, the `loads` of the scenario replace its loads at once and stay.\nSo a single entry is a device that is switched over.",
+      "properties": {
+        "before": {
+          "description": "The loads until then, in the order of time. From 1 to 1000 entries.",
+          "items": {
+            "$ref": "#/$defs/LoadsAtTime"
+          },
+          "type": "array"
+        },
+        "times": {
+          "description": "The times in seconds for which the error is wanted, in order and not before the first loads. From 1 to 1000,\nand at most 500000 multiplied by the number of points in the volume.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "before",
+        "times"
+      ],
+      "type": "object"
+    },
+    "LoadsAtTime": {
+      "additionalProperties": false,
+      "description": "Loads at one time.",
+      "properties": {
+        "loads": {
+          "$ref": "#/$defs/NewLoads",
+          "description": "The loads. Here too, what is not listed is as in the reference state, not as in the entry before or in the new\nloads."
+        },
+        "time": {
+          "description": "Time in seconds. Where the clock starts does not matter.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "loads"
+      ],
+      "type": "object"
+    },
     "NewLoads": {
       "additionalProperties": false,
       "description": "The state of the surroundings and the heat sources, in absolute values. What is not listed stays as in the reference\nstate of the device, in which it was calibrated.",
@@ -215,6 +259,17 @@
     "frame": {
       "$ref": "#/$defs/ScenarioFrame",
       "description": "The frame in which the measured points are at rest, and in which positions are given."
+    },
+    "history": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/History"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What came before the new loads, and when to look. Only a warm-up needs it."
     },
     "loads": {
       "$ref": "#/$defs/NewLoads",

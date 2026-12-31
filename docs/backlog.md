@@ -18,11 +18,6 @@ Shares per input quantity by linear propagation, the interval by Monte Carlo, bo
 - **Done when** the example of the book's chapter "Uncertainty" (joint within a factor of 3 and of 10) and a linear Gaussian case come from the code, and a clear difference between
   the two methods is reported.
 
-### TV-017 Warm-up
-
-Bias over time for a history of loads with the full model, among them the device switched on cold. **Done when** the settled end equals the budget's full model and small steps
-equal the linear response over time.
-
 ### TV-018 Program `thermo-vision`
 
 `check`, `response`, `budget`, `warm-up`; results as JSON and as a readable table. A missing non-repeatable part is printed as unknown, with the published order of magnitude next to the total. Thin: no physics in the crate. **Done when** the README's quick start runs as a test.

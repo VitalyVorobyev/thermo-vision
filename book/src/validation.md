@@ -46,6 +46,7 @@ What the library computes so far, temperatures, motions, the drift of cameras, t
 | Stereo error against its linear form, for converging cameras | 1 µm of 1 mm, falls with the square of the drift |
 | Parts of the linear stereo error against first-order formulas, for converging cameras | below 5 · 10⁻⁸ relative |
 | Contributions of the loads against the linear error of all together | 4 · 10⁻¹³ m of 0.1 mm |
+| Stereo error during a warm-up: both ends against the settled states; small changes against the linear response over time | below 10⁻⁹ m of 0.5 mm; 4 · 10⁻⁴ of the settled error |
 | Uniform rig measures a scene that does not grow | below 10⁻¹² m of 0.1 µm and more |
 
 For the example device, the linear approximation of the error at the [worst point of a volume](scenario.md#the-example) is 0.1 µm of 299 µm off for a room 10 K warmer, and 69 µm of 481 µm with all heat sources off. This is no numerical error, but the price of adding up causes.

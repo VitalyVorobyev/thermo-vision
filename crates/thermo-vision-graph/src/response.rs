@@ -2,7 +2,9 @@ use nalgebra::{DMatrix, DVector, Isometry3, Vector6};
 use thermo_vision_device::{AMBIENT, Device};
 use thiserror::Error;
 
-use crate::{Loads, MechanicalError, MechanicalTree, ThermalError, ThermalNetwork, Warning};
+use crate::{
+    LoadPoint, Loads, MechanicalError, MechanicalTree, ThermalError, ThermalNetwork, Warning,
+};
 
 /// Why a response could not be computed or used.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -72,6 +74,19 @@ pub struct Prediction {
     /// Small motion of each frame relative to the datum since the reference state,
     /// `[rx, ry, rz, tx, ty, tz]`.
     pub motions: Vec<Vector6<f64>>,
+    /// Reasons to trust these numbers less.
+    pub warnings: Vec<Warning>,
+}
+
+/// Temperatures and motions over time by the full model.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct PredictionOverTime {
+    /// Temperature of each node in kelvin, one list per time.
+    pub temperatures: Vec<Vec<f64>>,
+    /// Small motion of each frame relative to the datum since the reference state, `[rx, ry, rz, tx, ty, tz]`. One list per
+    /// time.
+    pub motions: Vec<Vec<Vector6<f64>>>,
     /// Reasons to trust these numbers less.
     pub warnings: Vec<Warning>,
 }
@@ -295,6 +310,41 @@ impl<'a> LinearModel<'a> {
             motions: self.tree.motions(&changes, &response.datum)?,
             temperatures: state.temperatures,
             warnings,
+        })
+    }
+
+    /// The temperatures and motions at `times` by the full model, for loads that change with time. The device has settled
+    /// under the first loads of `history`; this need not be the reference state. The rules for `history` and `times` are those of
+    /// [`ThermalNetwork::transient`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::full`] for the first loads, and those of [`ThermalNetwork::transient`].
+    pub fn full_over_time(
+        &self,
+        history: &[LoadPoint],
+        times: &[f64],
+    ) -> Result<PredictionOverTime, ResponseError> {
+        let response = &self.response;
+        let first = history.first().ok_or(ThermalError::NoLoads)?;
+        let initial = self.network.steady(&first.loads)?;
+        let course = self
+            .network
+            .transient(&initial.temperatures, history, times)?;
+        let mut warnings = initial.warnings;
+        warnings.extend(course.warnings);
+        let mut motions = Vec::with_capacity(times.len());
+        for temperatures in std::iter::once(&initial.temperatures).chain(&course.temperatures) {
+            warnings.extend(limits(&self.network, &self.tree, true, temperatures));
+        }
+        for temperatures in &course.temperatures {
+            let changes = difference(temperatures, &response.reference_temperatures);
+            motions.push(self.tree.motions(&changes, &response.datum)?);
+        }
+        Ok(PredictionOverTime {
+            temperatures: course.temperatures,
+            motions,
+            warnings: Warning::worst(warnings),
         })
     }
 
