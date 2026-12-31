@@ -6,15 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 1: thermal response
 
-### TV-003 Transient thermal network
-
-Heat capacities, an L-stable implicit scheme with step control, loads as piecewise linear histories, output at chosen times.
-
-- `ThermalNetwork` has the outflow of heat and its slope; the implicit scheme needs the same two.
-- A part without a node has no heat capacity in the model: report it.
-- **Done when** lumped warm-up and a two-node case with its exact solution pass, the temporal order is shown, a stiff
-  network with time constants a factor of 10⁴ apart is stable, and long times reach the steady state of `ThermalNetwork`.
-
 ### TV-004 Mechanical tree
 
 Poses `a_se3_b` along the tree; small motion of each frame from the mean temperature (expansion) and the gradient (curvature) of each
@@ -28,13 +19,15 @@ link; explicit bimetal link.
 
 ### TV-005 ThermalResponse
 
-Compose `ThermalNetwork`, TV-003 and TV-004: a column per load, steady and per time sample; the linearisation error from a full solve.
+Compose `ThermalNetwork` and TV-004: a column per load, steady and per time sample; the linearisation error from a full solve.
 
 - The response states its range of validity and contact assumptions, and never has one column per zone (D-002).
 - The response is the derivative at the operating point (tangent conductances) and multiplies load *changes*; the state comes from the full
   solve (secant conductances). A test shows that mixing them up fails.
 - `air::Coefficient` has secant and tangent with respect to the surface. The column for the ambient temperature also needs the derivative
   with respect to the ambient.
+- `ThermalNetwork::transient` gives temperatures, not derivatives. Over time, a column is the response of the network that is linearised
+  at the operating point.
 - **Done when** superposition holds to rounding for a linear network, the reported linearisation error matches the full solve
   for a radiating one, and the example rig gives a response that the book shows.
 

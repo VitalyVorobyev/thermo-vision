@@ -2,7 +2,7 @@
 //!
 //! ```
 //! use thermo_vision_device::Device;
-//! use thermo_vision_graph::{Loads, ThermalNetwork};
+//! use thermo_vision_graph::{LoadPoint, Loads, ThermalNetwork};
 //!
 //! let device = Device::from_json(include_str!("../../../examples/stereo-rig.json"))?;
 //! let network = ThermalNetwork::new(&device);
@@ -14,6 +14,12 @@
 //! for warning in &state.warnings {
 //!     println!("{warning}");
 //! }
+//!
+//! // The warm-up from room temperature, after one and ten minutes.
+//! let loads = Loads::reference(&device);
+//! let cold = vec![loads.ambient_temperature; state.temperatures.len()];
+//! let warm_up = network.transient(&cold, &[LoadPoint { time: 0.0, loads }], &[60.0, 600.0])?;
+//! assert!(warm_up.temperatures[0][0] < warm_up.temperatures[1][0]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -22,7 +28,9 @@
 
 mod air;
 mod network;
+mod transient;
 mod warning;
 
-pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork};
+pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
+pub use transient::LoadPoint;
 pub use warning::{NodeCheck, SMALL_RATIO, Warning};

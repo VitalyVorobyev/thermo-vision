@@ -77,6 +77,14 @@ parametric convective boundary conditions: focus on machine tools", *Computation
 - Crank-Nicolson: second order and unconditionally stable, but the amplification factor can approach unity in
   magnitude, which can cause difficulties (p. 19).
 
+**bonaventura-2018.** L. Bonaventura, F. Casella, L. Delpopolo, A. Ranade, "A self adjusting multirate algorithm based on the TR-BDF2 method",
+arXiv:1801.09118, 2018. Open. Access: partial (section 4, pp. 8-10).
+- TR-BDF2 as a Runge-Kutta method with `gamma = 2 - sqrt(2)`, `d = gamma/2`, `w = sqrt(2)/4`: L-stable, one matrix for both stages, embedded
+  third-order weights `(1-w)/3, (3w+1)/3, d/3` (p. 9). The companion is not L-stable, so the estimate is passed through the matrix (Eq. 4.2, p. 10).
+- Attributes both to **hosea-1996**: M. E. Hosea, L. F. Shampine, "Analysis and implementation of TR-BDF2", *Appl. Numer. Math.* 20(1-2), 21-37, 1996,
+  10.1016/0168-9274(95)00115-8. Access: secondary.
+- Checked here: order conditions; for one mode with `z = h/tau` from 1e-3 to 1e6 the filtered estimate has no zero and is at least the true error.
+
 **ussa-1976.** NOAA, NASA, USAF, *U.S. Standard Atmosphere, 1976*, NOAA-S/T 76-1562, Washington DC, 1976. Open (NTRS 19770009539). Access: partial
 (pp. 19-20 and the errata sheet).
 - Dry air: `mu = 1.458e-6 T^1.5/(T + 110.4)` (Eq. 51), `k = 2.64638e-3 T^1.5/(T + 245.4 x 10^(-12/T))` (Eq. 53), p. 19. At 288.15 K 1.7894e-5
@@ -379,8 +387,7 @@ Above roughly ten times the neighbouring conductance the joint no longer matters
 ### 4.5 Recommendations for thermo-vision
 
 1. Nodes with fins: generate elements along each part from `mL` and check convergence by doubling; warn on Biot > 0.1.
-2. Integrate with an L-stable implicit method (backward Euler start, then second-order implicit Runge-Kutta or BDF2). Avoid plain
-   Crank-Nicolson after steps in power. For a linear network, the matrix exponential is exact and a good cross-check.
+2. Integrate with an L-stable implicit method (TR-BDF2). Avoid plain Crank-Nicolson after steps in power. For a linear network, the matrix exponential is exact and a good cross-check.
 3. Compute convection from Churchill-Chu and radiation at the mean temperature, iterate; do not offer one constant `h` as
    default. Treat gaps under about 10 mm as conduction. Require an emissivity: it changes the camera rise by 55 % (T5).
 4. Enter joints as total conductance (W/K per bolt or joint) with a log-scale interval, default factor 3 each way (our

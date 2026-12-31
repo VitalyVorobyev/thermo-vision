@@ -132,9 +132,38 @@ One body warms up with the time constant $\tau = C/G$. A camera of 90 g of alumi
 temperature after 40 minutes. A device has many time constants. A board heats in a minute, a base plate in an hour, and the temperature *differences* between them can
 be largest long before the end. This is why a camera can drift one way first and the other way later.
 
-The equations are stiff: fast and slow parts occur together. An explicit method would need steps as short as the fastest part requires. We use an implicit method that
-also damps fast parts after a sudden change of power. The common Crank-Nicolson method does not damp them well
-([Patera & Yano, 2014](references.md#patera-2014)).
+Our example device, two cameras on an aluminium bar with a warm board behind it, shows this. All parts start at room temperature and all sources are switched on at once.
+Rises in kelvin (*computed here*):
+
+| Minutes | Left camera | Left part of the bar | Difference |
+|---|---|---|---|
+| 1 | 2.3 | 0.8 | 1.5 |
+| 5 | 7.0 | 3.9 | 3.0 |
+| 20 | 13.4 | 11.0 | 2.4 |
+| 60 | 17.5 | 15.7 | 1.8 |
+| 600 | 17.9 | 16.2 | 1.7 |
+
+**Equations.** For each node, $C\,\mathrm{d}T/\mathrm{d}t$ is the heat of its sources minus the heat that leaves through its couplings. The library takes $C$ from volume, density and specific heat, or directly
+from the manifest. Every node needs it. Loads are given at points in time and change linearly in between. Two points at the same time are a sudden change.
+
+**Method.** The equations are stiff: fast and slow parts occur together. An explicit method would need steps as short as the fastest part requires.
+
+| Implicit method | Order | Fast parts after a sudden change |
+|---|---|---|
+| Backward Euler | 1 | damped |
+| Crank-Nicolson | 2 | hardly damped ([Patera & Yano, 2014](references.md#patera-2014)) |
+| Backward differences (BDF2) | 2 | damped, but every sudden change needs a new start |
+| TR-BDF2 | 2 | damped |
+
+We use TR-BDF2 in the form of [Hosea & Shampine (1996)](references.md#hosea-1996), as described by [Bonaventura et al. (2018)](references.md#bonaventura-2018): a trapezoidal stage, then a backward
+difference within the same step. The difference to a method of third order with the same stages estimates the error. The step length follows from it, such that the estimate stays below $10^{-5}$ K per
+step. Steps end at every output and at every point of the loads.
+
+The estimate is safe for long steps too. For a linear network with constant loads, it is never smaller than the true error of a mode, and it vanishes only in the steady state (*checked
+here*). The errors of the steps add up to about 0.2 mK for a warm-up by 25 K (*derived here*, and confirmed by the closed forms). This is far below the uncertainty of the inputs.
+
+**Limits of a warm-up.** One temperature per node also means that heat spreads at once inside a node. In a bar of length $l$ this takes about $l^2/(\pi^2 a)$ with $a = k/(\rho c)$: 33 seconds for 0.15 m of
+aluminium, and 9.5 minutes for the same length of stainless steel. What happens faster is not in the model, and the checks above do not see it. A part without a node stores no heat in the model. The library reports such parts.
 
 ## Limits
 
