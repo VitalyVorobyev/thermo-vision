@@ -44,7 +44,7 @@ Lengths, areas and poses are plain numbers. Their tolerances are small compared 
 
 ## Heat
 
-A **node** has one temperature. It stands for a region of a part, and its heat capacity then follows from volume and material, or for a lump such as a populated board. A region also has a `length`, its longest extent along the material. With it the library checks
+A **node** has one temperature. It stands for a region of a part, and its heat capacity then follows from volume and material, or for a lump such as a populated board. A region also has a `length`. With it the library checks
 whether one temperature [is enough](heat.md#how-many-nodes-does-a-part-need). **Couplings** connect nodes with
 each other or with `ambient`:
 
@@ -54,6 +54,16 @@ each other or with `ambient`:
 | `contact` | $h_c A$ | flat joint |
 | `conductance` | as given, in W/K | all screws of a joint together, cable, air gap |
 | `surface` | air film and radiation | every surface that faces the room |
+
+The `length` of a region is its longest edge, not its diagonal:
+
+| Region | Length |
+|---|---|
+| half of a bar | half of the bar's length, or its width if that is more |
+| front or back side of a bar | the full length of the bar |
+| square of a divided plate | the edge of the square |
+| bent bracket | the way along its middle line |
+| hollow housing | its outer length, without the end walls |
 
 A `surface` contains both the heat given to the air and the emissivity, and the emissivity has no default. It decides about a third of the
 [temperature rise](heat.md#air-and-radiation) of a small camera, and a model in which someone forgot the radiation looks just as complete as one with it. The film coefficient is

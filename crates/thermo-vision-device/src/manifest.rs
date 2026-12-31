@@ -176,8 +176,10 @@ pub enum NodeBody {
         /// Share of the part's volume, relative to the other nodes of the same part: equal weights
         /// divide it equally.
         weight: f64,
-        /// Longest extent of the region in metres, measured along the material: for a bar divided into
-        /// halves, half of its length; for a bar divided into a front and a back side, its full length.
+        /// Longest edge of the region in metres, not its diagonal. A bar divided into halves: half of its
+        /// length, or its width if that is more. A bar divided into a front and a back side: its full
+        /// length. A plate divided into squares: the edge of a square. A bent bracket: the way along its
+        /// middle line. A hollow housing: its outer length, without the end walls.
         length: f64,
     },
     /// A body that is not described by a part, for example a populated circuit board.

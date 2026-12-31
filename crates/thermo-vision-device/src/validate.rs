@@ -284,8 +284,8 @@ impl Checker {
         }
     }
 
-    /// The region of a node must have room for its share of the part. This finds a length that was given for
-    /// another division, or in another unit.
+    /// The region of a node must have room for its share of the part. This finds a length that is too short,
+    /// for example because it belongs to a finer division. One that is too long only causes a warning later.
     fn regions(&mut self, manifest: &Manifest) {
         let nodes = &manifest.thermal.nodes;
         let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
@@ -309,8 +309,8 @@ impl Checker {
                 continue;
             };
             let volume = volumes[part.as_str()] * weight / totals[part.as_str()];
-            // The margin is for rounding, when the region is a cube.
-            if volume > length.powi(3) * (1.0 + 1e-9) {
+            // The margin of 10 % is for lengths that were rounded.
+            if volume > 1.1 * length.powi(3) {
                 let path = format!("thermal.nodes[{i}].body.length");
                 let rule = "a cube of this size is smaller than the node's share of the part";
                 let value = *length;

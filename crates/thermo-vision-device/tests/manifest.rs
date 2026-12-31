@@ -534,14 +534,15 @@ fn a_node_must_have_room_for_its_volume() {
     };
     // A quarter of 0.3 × 0.04 × 0.02 m has the volume of a cube of 39.1 mm.
     assert_report(
-        |m| set(m, 0.039),
+        |m| set(m, 0.037),
         &[
-            "thermal.nodes[0].body.length (`bar_left_back`): 0.039 is not possible, a cube of this \
+            "thermal.nodes[0].body.length (`bar_left_back`): 0.037 is not possible, a cube of this \
            size is smaller than the node's share of the part",
         ],
     );
     let mut manifest = example();
-    set(&mut manifest, 0.0392);
+    // Rounded down.
+    set(&mut manifest, 0.039);
     assert!(Device::new(manifest).is_ok());
     let found = report(|m| set(m, 0.0));
     assert_eq!(found.len(), 1, "{found:?}");

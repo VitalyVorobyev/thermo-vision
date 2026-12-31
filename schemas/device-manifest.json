@@ -572,7 +572,7 @@
               "type": "string"
             },
             "length": {
-              "description": "Longest extent of the region in metres, measured along the material: for a bar divided into\nhalves, half of its length; for a bar divided into a front and a back side, its full length.",
+              "description": "Longest edge of the region in metres, not its diagonal. A bar divided into halves: half of its\nlength, or its width if that is more. A bar divided into a front and a back side: its full\nlength. A plate divided into squares: the edge of a square. A bent bracket: the way along its\nmiddle line. A hollow housing: its outer length, without the end walls.",
               "type": "number"
             },
             "part": {
