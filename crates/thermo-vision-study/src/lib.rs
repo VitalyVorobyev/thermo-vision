@@ -21,6 +21,7 @@ mod question;
 mod random;
 mod scenario;
 mod stereo;
+mod trial;
 mod uncertainty;
 mod warm_up;
 
@@ -28,11 +29,13 @@ pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
+    random_device,
 };
 pub use scenario::{
     CameraPair, History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario,
     ScenarioFrame, SourcePower, Volume,
 };
 pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
+pub use trial::{Conditions, Event, Judgement, Run};
 pub use uncertainty::{BudgetUncertainty, LoadUncertainty, UncertainBias};
 pub use warm_up::{WarmUp, WarmUpStep};

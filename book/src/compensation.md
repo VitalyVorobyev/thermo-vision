@@ -81,7 +81,49 @@ $a + b/2$, and it is wrong by $b/2$ in each. More states do not help, only a sec
 
 **What remains** is computed with the full geometry: the cameras have drifted, and the calibration is updated by the estimate. If the estimate is right, nothing remains, except for the part that does not repeat.
 
-Limits: the estimate has no memory. It is only as good as the variety of its states: a heat source that never changed in them is unknown to it. The library does not tell yet how large the remaining error is for new conditions.
+Limits: the estimate has no memory. It is only as good as the variety of its states: a heat source that never changed in them is unknown to it.
+
+## How good is it under new conditions?
+
+An estimator always looks good on the states of its fit. So the library judges it by **runs** that it does not know. A run begins with a settled device, and then something happens: all heat sources go on, the room gets another temperature at once or slowly, or
+a single source goes on or off. Room temperature and powers are drawn at random from stated ranges.
+
+No real device is measured here. Another device plays its part: all quantities of the [manifest](manifest.md) are drawn from their ranges. The estimator knows either only the nominal model, or runs of this device.
+
+**The example rig** (*computed here*). Rooms from 15 to 35 °C, powers from 70 to 130 %, four hours per run, thermometers with 0.05 K of noise. 30 devices are drawn, each with runs of its own for the fit and one new run of each kind. The table has the
+depth error in µm, as root of the mean square over a run and the corners of the volume: the median of the devices, and in brackets what one device in ten exceeds. Four thermometers: one on each camera, and one on the front of the bar on each side.
+
+| New run | No correction | Fitted to the nominal model | Fitted to six warm-ups of the device | Fitted to six different runs of the device |
+|---|---|---|---|---|
+| warm-up | 183.5 (267.2) | 29.0 (49.2) | 2.6 (3.9) | 2.8 (3.5) |
+| step of the room temperature | 132.1 (243.2) | 15.2 (45.9) | 1.7 (3.6) | 1.2 (1.6) |
+| ramp of the room temperature | 109.1 (251.4) | 15.4 (43.4) | 1.4 (2.6) | 1.1 (1.6) |
+| board on or off | 109.5 (242.4) | 14.2 (51.8) | 4.1 (7.9) | 3.0 (4.5) |
+| left camera on or off | 145.8 (235.2) | 20.5 (41.6) | 2.3 (4.7) | 1.5 (2.3) |
+| right camera on or off | 143.9 (301.5) | 14.2 (65.2) | 2.6 (5.3) | 1.5 (2.3) |
+
+- **A fit to the device itself is worth the effort.** It beats the nominal model on nearly every device. The model does not know how the focal length of *this* lens changes, the
+  [largest uncertainty](uncertainty.md#the-example-rig) of the rig.
+- **Variety in the fit counts.** Six warm-ups already remove most of the error. Six runs of different kinds leave clearly less when the room changes or a source is switched, on three devices of four. For a new warm-up, they are no better.
+- **Few runs are a matter of luck.** If a source only goes *on* in the runs of the fit, the settled state without it may be missing. The fit then guesses it from the others. Look at the settled state before each run too, as here, and let each
+  source go on *and* off.
+
+The second question is how many thermometers it takes. Here the fit has six different runs of the device:
+
+| Thermometers | Same runs as in the fit | New warm-up | New: left camera on or off | New: right camera on or off |
+|---|---|---|---|---|
+| left camera | 35.5 (51.1) | 24.2 (74.7) | 70.5 (120.9) | 34.3 (64.5) |
+| both cameras | 11.8 (19.4) | 16.1 (27.5) | 21.2 (41.0) | 11.2 (20.1) |
+| both cameras, front of the bar on both sides | 1.9 (2.2) | 2.8 (3.5) | 1.5 (2.3) | 1.5 (2.3) |
+
+**With few thermometers, the error in the runs of the fit deceives.** Take a single one, on the left camera. If this camera is switched alone, the error is twice that in the runs of the fit: the thermometer cannot tell a warm camera from a warm device. So judge a correction event by event.
+
+**These numbers are a lower limit**, for four reasons:
+
+- The drawn devices obey the same equations as the library, only with other numbers. In a real one, the temperature varies inside a housing or a lens, and the effects that the [model leaves out](validation.md) are there too.
+- Each thermometer shows exactly the temperature that counts, plus noise. A real one sits beside the place, and its contact is not perfect.
+- The drifts and readings in the fit count as exact, although a real calibration has errors of its own.
+- What does not repeat [comes on top](#the-floor).
 
 ## Warm-up is the hard case
 

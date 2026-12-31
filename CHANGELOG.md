@@ -6,6 +6,7 @@ file formats.
 ## Unreleased
 
 - Library: `DriftEstimator` estimates the drift of the cameras from thermometers, and `StereoPair::remaining_bias` gives the error that is left after such a correction.
+- Library: `Run::draw` makes random runs under stated conditions, `random_device` draws a device from the ranges of a manifest, and `Judgement` tells how good a correction is.
 
 ## [0.1.0] - 2026-12-31
 

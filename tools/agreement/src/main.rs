@@ -9,8 +9,9 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, DriftEstimator, LinearBias, MeasurementFrame, Sampling,
-    Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp,
+    BiasField, Budget, BudgetUncertainty, Conditions, DriftEstimator, Event, Judgement, LinearBias,
+    MeasurementFrame, Run, Sampling, Scenario, StereoPair, Thermometers, UncertainBias,
+    UncertainNumber, WarmUp, random_device,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -205,6 +206,24 @@ fn results() -> Result<String, Box<dyn Error>> {
     new.ambient_temperature += 3.0;
     let new = observe(&new)?;
     let estimated = estimator.drift(&new.readings)?;
+    let conditions = Conditions {
+        room: [288.0, 308.0],
+        power: [0.7, 1.3],
+        duration: 7200.0,
+        states: 3,
+    };
+    let other = random_device(&device, 1)?;
+    let other_model = LinearModel::new(&other, DATUM, &[])?;
+    let other_rig = RigModel::new(&other, other_model.response())?;
+    let other_thermometers = Thermometers::new(&other_rig, &nodes)?;
+    let other_pair = StereoPair::new(&other_rig, "left", "right", MeasurementFrame::Datum)?;
+    for run in Run::draw(&device, &Event::all(&device), &conditions, 1, 1)? {
+        let states = run.observe(&other_model, &other_thermometers)?;
+        let judgement = Judgement::new(&other_pair, &estimator, &states, &scene, 0.1)?;
+        for part in [judgement.before, judgement.after, judgement.from_noise] {
+            lines.add("judgement", part.iter());
+        }
+    }
     for bias in pairs[0].1.remaining_bias(&new.drifts, &estimated, &scene)? {
         lines.add("remaining_bias", bias.position.iter());
         lines.add("remaining_bias.epipolar", &[bias.epipolar_error]);

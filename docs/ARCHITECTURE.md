@@ -59,7 +59,7 @@ order; validation uses the same table. A sample is a new `Device` with its own r
 the two methods differ. Failed samples are counted. `BudgetUncertainty` does this at the worst point of the nominal budget.
 
 A **compensation** estimates the `CameraDrift` of each camera, not the error of points: `DriftEstimator` holds a drift per kelvin of each thermometer. It is fitted to `ObservedState`s, which come from the nominal
-model or from another device that plays the real one. The noise of the thermometers is its regularisation. `StereoPair::remaining_bias` gives what is left.
+model or from another device that plays the real one. The noise of the thermometers is its regularisation. `StereoPair::remaining_bias` gives what is left. A fit is judged by a `Judgement` over `Run`s with another seed, on a `random_device`; loads in a `Run` are absolute, so the same day happens to every device.
 
 **Public types.** Results and errors are `#[non_exhaustive]`, so they can grow. Inputs are not: users write them out, and a new variant must break every `match`, because
 a wildcard would ignore it silently. `ThermalResponse` counts as an input, since each tier fills it.

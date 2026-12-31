@@ -1,0 +1,277 @@
+use nalgebra::{Point3, Vector3};
+use serde::Serialize;
+use thermo_vision_device::Device;
+use thermo_vision_graph::{LinearModel, LoadPoint, Loads};
+
+use crate::random::Generator;
+use crate::{
+    CompensationError, DriftEstimator, ObservedState, StereoPair, StudyError, Thermometers,
+};
+
+/// What a device may meet in use. All ranges are uniform.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conditions {
+    /// Lowest and highest temperature of the room in kelvin.
+    pub room: [f64; 2],
+    /// Smallest and largest power of a heat source that is on, above zero and relative to its power in the reference state of the device for which
+    /// the runs are drawn.
+    pub power: [f64; 2],
+    /// How long a run is watched, in seconds.
+    pub duration: f64,
+    /// How many states of a run are looked at, at least 2. The first is the settled one before the event, the last is at the end. The state
+    /// `i`, counted from 0, is at the part `(i / (states - 1))²` of the duration, so that the fast beginning gets more of them.
+    pub states: u32,
+}
+
+/// What happens at the beginning of a [`Run`]. Before it, the device has settled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    /// All heat sources go on together.
+    WarmUp,
+    /// The room gets another temperature at once.
+    RoomStep,
+    /// The room gets another temperature, evenly over the whole run.
+    RoomRamp,
+    /// A single heat source goes on or off, while the others stay on.
+    Switched {
+        /// Its id.
+        source: String,
+    },
+}
+
+impl Event {
+    /// Every kind, and a switch for each heat source of the device that is on in its reference state.
+    pub fn all(device: &Device) -> Vec<Self> {
+        let sources = device.manifest().thermal.sources.iter();
+        let switched = sources
+            .filter(|source| source.reference_power.value > 0.0)
+            .map(|source| Self::Switched {
+                source: source.id.clone(),
+            });
+        [Self::WarmUp, Self::RoomStep, Self::RoomRamp]
+            .into_iter()
+            .chain(switched)
+            .collect()
+    }
+}
+
+/// Loads over time that a device may meet, in absolute values. The same run can happen to two devices that differ only in their numbers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    /// What happens at its beginning.
+    pub event: Event,
+    /// The loads. The device has settled under the first ones.
+    pub history: Vec<LoadPoint>,
+    /// The times of the states in seconds after the event. The state at time 0 is still the one before it.
+    pub times: Vec<f64>,
+}
+
+impl Run {
+    /// Draws `count` runs of each event. The same seed gives the same runs, bit by bit, on every platform. Runs from two seeds are
+    /// drawn independently, so one can serve for a fit and the other to judge it. Few runs can be alike or leave out a case by
+    /// chance, for example that a source goes off.
+    ///
+    /// # Errors
+    ///
+    /// [`CompensationError::InvalidConditions`], also if the room cannot change although an event wants it to;
+    /// [`CompensationError::UnknownSource`]; and [`CompensationError::SourceIsOff`] for a switch of a source without power in the
+    /// reference state.
+    pub fn draw(
+        device: &Device,
+        events: &[Event],
+        conditions: &Conditions,
+        count: u32,
+        seed: u64,
+    ) -> Result<Vec<Self>, CompensationError> {
+        conditions.check()?;
+        let mut generator = Generator::new(seed);
+        let mut runs = Vec::new();
+        for event in events {
+            let switched = match event {
+                Event::Switched { source } => {
+                    let mut sources = device.manifest().thermal.sources.iter();
+                    let found = sources.position(|known| known.id == *source);
+                    let source_id = source.clone();
+                    let Some(found) = found else {
+                        return Err(CompensationError::UnknownSource { source_id });
+                    };
+                    let power = &device.manifest().thermal.sources[found].reference_power;
+                    if power.value == 0.0 {
+                        return Err(CompensationError::SourceIsOff { source_id });
+                    }
+                    Some(found)
+                }
+                Event::RoomStep | Event::RoomRamp if conditions.room[0] == conditions.room[1] => {
+                    return Err(CompensationError::InvalidConditions { field: "room" });
+                }
+                _ => None,
+            };
+            for _ in 0..count {
+                runs.push(Self::one(
+                    device,
+                    event,
+                    switched,
+                    conditions,
+                    &mut generator,
+                ));
+            }
+        }
+        Ok(runs)
+    }
+
+    fn one(
+        device: &Device,
+        event: &Event,
+        switched: Option<usize>,
+        conditions: &Conditions,
+        generator: &mut Generator,
+    ) -> Self {
+        let mut within = |[low, high]: [f64; 2]| low + (high - low) * generator.probability();
+        let mut after = Loads::reference(device);
+        after.ambient_temperature = within(conditions.room);
+        for power in &mut after.source_powers {
+            *power *= within(conditions.power);
+        }
+        let mut before = after.clone();
+        match event {
+            Event::WarmUp => before.source_powers.fill(0.0),
+            Event::RoomStep | Event::RoomRamp => {
+                before.ambient_temperature = within(conditions.room);
+            }
+            Event::Switched { .. } => {}
+        }
+        if let Some(source) = switched {
+            let goes_on = within([0.0, 1.0]) < 0.5;
+            let off = if goes_on { &mut before } else { &mut after };
+            off.source_powers[source] = 0.0;
+        }
+        let point = |time: f64, loads: Loads| LoadPoint { time, loads };
+        let end = if *event == Event::RoomRamp {
+            conditions.duration
+        } else {
+            0.0
+        };
+        let last = conditions.states - 1;
+        let times = (0..=last).map(|i| {
+            let part = f64::from(i) / f64::from(last);
+            conditions.duration * part * part
+        });
+        Self {
+            event: event.clone(),
+            history: vec![point(0.0, before), point(end, after)],
+            times: times.collect(),
+        }
+    }
+
+    /// The states of a device during the run, by the full model.
+    ///
+    /// # Errors
+    ///
+    /// Whatever prevents the temperatures or the drifts, as [`CompensationError::Study`].
+    pub fn observe(
+        &self,
+        model: &LinearModel<'_>,
+        thermometers: &Thermometers<'_, '_>,
+    ) -> Result<Vec<ObservedState>, CompensationError> {
+        let course = model
+            .full_over_time(&self.history, &self.times)
+            .map_err(StudyError::from)?;
+        let states = course.temperatures.iter().zip(&course.motions);
+        states
+            .map(|(temperatures, motions)| thermometers.observe(temperatures, motions))
+            .collect()
+    }
+}
+
+impl Conditions {
+    fn check(&self) -> Result<(), CompensationError> {
+        let range =
+            |[low, high]: [f64; 2]| low.is_finite() && high.is_finite() && 0.0 < low && low <= high;
+        for (valid, field) in [
+            (range(self.room), "room"),
+            (range(self.power), "power"),
+            (self.duration.is_finite() && self.duration > 0.0, "duration"),
+            (self.states > 1, "states"),
+        ] {
+            if !valid {
+                return Err(CompensationError::InvalidConditions { field });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// How good a correction is: the error of the measured position over some states and points, without it and with it. All numbers are
+/// the root of the mean square along x, y and z, in metres.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Judgement {
+    /// Without a correction.
+    pub before: Vector3<f64>,
+    /// With the correction and exact readings.
+    pub after: Vector3<f64>,
+    /// What the noise of the thermometers adds. It is independent of the rest, so the squares add up.
+    pub from_noise: Vector3<f64>,
+}
+
+impl Judgement {
+    /// The error with the correction and noisy readings.
+    ///
+    /// What does not repeat, for example slipping joints, comes on top: no correction from temperatures removes it.
+    pub fn remaining(&self) -> Vector3<f64> {
+        self.after.zip_map(&self.from_noise, |after, noise| {
+            (after * after + noise * noise).sqrt()
+        })
+    }
+
+    /// Judges an estimator by `states`, which should not be those of its fit. `noise` is the standard deviation of the
+    /// readings in kelvin; its effect is computed to first order in the drift. `points` are in the frame of the pair.
+    ///
+    /// # Errors
+    ///
+    /// [`CompensationError::NoStates`], [`CompensationError::NoPoints`], [`CompensationError::InvalidNoise`], and what
+    /// [`DriftEstimator::drift`], [`StereoPair::bias`] and [`StereoPair::remaining_bias`] refuse.
+    pub fn new(
+        pair: &StereoPair<'_, '_>,
+        estimator: &DriftEstimator,
+        states: &[ObservedState],
+        points: &[Point3<f64>],
+        noise: f64,
+    ) -> Result<Self, CompensationError> {
+        if states.is_empty() {
+            return Err(CompensationError::NoStates);
+        }
+        if points.is_empty() {
+            return Err(CompensationError::NoPoints);
+        }
+        if !(noise.is_finite() && noise >= 0.0) {
+            return Err(CompensationError::InvalidNoise { noise });
+        }
+        let squares = |bias: Vec<crate::StereoBias>| -> Vector3<f64> {
+            let squares = bias
+                .iter()
+                .map(|bias| bias.position.component_mul(&bias.position));
+            squares.sum()
+        };
+        let (mut before, mut after, mut from_noise) =
+            (Vector3::zeros(), Vector3::zeros(), Vector3::zeros());
+        for state in states {
+            let estimated = estimator.drift(&state.readings)?;
+            before += squares(pair.bias(&state.drifts, points)?);
+            after += squares(pair.remaining_bias(&state.drifts, &estimated, points)?);
+        }
+        for per_kelvin in estimator.per_kelvin() {
+            // A drift per kelvin need not be small, but its product with the noise is.
+            let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
+            from_noise += squares(pair.linear_bias(&drifts, points)?.total);
+        }
+        let points = points.len() as f64;
+        let all = points * states.len() as f64;
+        Ok(Self {
+            before: (before / all).map(f64::sqrt),
+            after: (after / all).map(f64::sqrt),
+            from_noise: (from_noise / points).map(f64::sqrt),
+        })
+    }
+}

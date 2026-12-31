@@ -185,6 +185,42 @@ struct Input {
     limits: [f64; 2],
 }
 
+/// Another device of the same design: each quantity whose range has a width is drawn from its [distribution](Quantity::quantile) and
+/// then taken as exact. The same seed gives the same device on every platform. It is independent of [runs](crate::Run::draw) with this seed.
+///
+/// # Errors
+///
+/// The drawn numbers can contradict each other: [`DocumentError`].
+pub fn random_device(device: &Device, seed: u64) -> Result<Device, DocumentError> {
+    let manifest = device.manifest();
+    // Not the stream of other draws with the same seed. The number is arbitrary.
+    let mut generator = Generator::new(seed ^ 0x7265_616c_2064_6576);
+    let changes = draw(&uncertain_inputs(manifest), &mut generator);
+    with_values(manifest, &changes)
+}
+
+/// Values for all inputs, with the positions of these.
+fn draw(inputs: &[Input], generator: &mut Generator) -> Vec<(usize, f64)> {
+    let one = |input: &Input| {
+        let probability = generator.probability();
+        let value = input.quantity.quantile(probability, input.limits);
+        let value = value.expect("the generator gives numbers between 0 and 1");
+        (input.index, value)
+    };
+    inputs.iter().map(one).collect()
+}
+
+/// The device in which some quantities, given by their positions, have another value, taken as exact.
+fn with_values(manifest: &Manifest, changes: &[(usize, f64)]) -> Result<Device, DocumentError> {
+    let mut manifest = manifest.clone();
+    let mut quantities = manifest.quantities_mut();
+    for &(index, value) in changes {
+        let quantity = &mut *quantities[index];
+        (quantity.value, quantity.range) = (value, [value; 2]);
+    }
+    Device::new(manifest)
+}
+
 /// Computes how uncertain numbers are that follow from a device, given the ranges of its quantities.
 ///
 /// `numbers` computes them from a device: always the same ones in the same order. Every quantity of the manifest whose range has a
@@ -237,15 +273,8 @@ pub fn propagate<E: fmt::Display>(
     let expected = Some(nominal.len());
     let manifest = device.manifest();
     let inputs = uncertain_inputs(manifest);
-    // The numbers for a device in which some inputs, given by their positions, have another value, taken as exact.
     let changed = |changes: &[(usize, f64)]| {
-        let mut manifest = manifest.clone();
-        let mut quantities = manifest.quantities_mut();
-        for &(index, value) in changes {
-            let quantity = &mut *quantities[index];
-            (quantity.value, quantity.range) = (value, [value; 2]);
-        }
-        let device = Device::new(manifest).map_err(Failure::Device)?;
+        let device = with_values(manifest, changes).map_err(Failure::Device)?;
         computed(&numbers, &device, expected)
     };
 
@@ -268,14 +297,7 @@ pub fn propagate<E: fmt::Display>(
     let (mut failed, mut first) = (0, None);
     for _ in 0..samples {
         // Drawn before anything can fail, so that a failure does not change the samples after it.
-        let drawn = |input: &Input| {
-            let value = input
-                .quantity
-                .quantile(generator.probability(), input.limits);
-            let value = value.expect("the generator gives numbers between 0 and 1");
-            (input.index, value)
-        };
-        let changes: Vec<_> = inputs.iter().map(drawn).collect();
+        let changes = draw(&inputs, &mut generator);
         match changed(&changes) {
             Ok(numbers) => {
                 for (column, number) in columns.iter_mut().zip(numbers) {
