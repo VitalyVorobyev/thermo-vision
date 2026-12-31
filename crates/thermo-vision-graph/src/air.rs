@@ -1,0 +1,139 @@
+//! Heat transfer from a surface to still air and by radiation.
+
+/// Stefan-Boltzmann constant in W/(m² K⁴), exact in the SI to the digits given.
+const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
+
+/// Standard gravity in m/s².
+const GRAVITY: f64 = 9.806_65;
+
+/// Up to this Rayleigh number, the flow along a vertical wall is laminar and the correlation holds.
+pub(crate) const LARGEST_RAYLEIGH: f64 = 1e9;
+
+/// A coefficient `h` in W/(m² K), such that the heat flux from the surface is `h (T − T_ambient)`, and
+/// the derivative of that flux with respect to the surface temperature `T`.
+///
+/// The two agree only for a constant coefficient. The first describes the state, the second how the
+/// state reacts to a small change.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Coefficient {
+    pub(crate) secant: f64,
+    pub(crate) tangent: f64,
+}
+
+/// Radiation of a grey surface to large surroundings at the ambient temperature.
+pub(crate) fn radiation(emissivity: f64, surface: f64, ambient: f64) -> Coefficient {
+    let factor = emissivity * STEFAN_BOLTZMANN;
+    Coefficient {
+        secant: factor * (surface * surface + ambient * ambient) * (surface + ambient),
+        tangent: 4.0 * factor * surface * surface * surface,
+    }
+}
+
+/// Dry air at 1 atm and temperature `t`: a value and its relative change per kelvin.
+struct Air {
+    conductivity: f64,
+    conductivity_slope: f64,
+    /// Dynamic viscosity, Sutherland's law.
+    viscosity: f64,
+    viscosity_slope: f64,
+    density: f64,
+}
+
+impl Air {
+    const SPECIFIC_HEAT: f64 = 1006.0;
+
+    fn at(t: f64) -> Self {
+        Self {
+            conductivity: 0.02624 * libm::pow(t / 300.0, 0.8646),
+            conductivity_slope: 0.8646 / t,
+            viscosity: 1.458e-6 * t * t.sqrt() / (t + 110.4),
+            viscosity_slope: 1.5 / t - 1.0 / (t + 110.4),
+            density: 101_325.0 / (287.05 * t),
+        }
+    }
+}
+
+/// Rayleigh number of a vertical wall of the given height.
+pub(crate) fn rayleigh(height: f64, surface: f64, ambient: f64) -> f64 {
+    let film = 0.5 * (surface + ambient);
+    let air = Air::at(film);
+    GRAVITY / film
+        * (surface - ambient).abs()
+        * height.powi(3)
+        * air.density
+        * air.density
+        * Air::SPECIFIC_HEAT
+        / (air.viscosity * air.conductivity)
+}
+
+/// Natural convection on a vertical wall in air at 1 atm: the laminar correlation of Churchill and Chu,
+/// with properties at the mean of the two temperatures. Holds for a warmer and for a colder wall.
+pub(crate) fn natural_convection(height: f64, surface: f64, ambient: f64) -> Coefficient {
+    let film = 0.5 * (surface + ambient);
+    let air = Air::at(film);
+    let prandtl = air.viscosity * Air::SPECIFIC_HEAT / air.conductivity;
+    let s = libm::pow(0.492 / prandtl, 9.0 / 16.0);
+    let shape = libm::pow(1.0 + s, -4.0 / 9.0);
+    // The fourth root through square roots, which are exact to rounding everywhere.
+    let root = rayleigh(height, surface, ambient).sqrt().sqrt();
+    let flow = 0.670 * shape * root;
+    let scale = air.conductivity / height;
+    let secant = scale * (0.68 + flow);
+
+    // Relative change of `flow` with the film temperature, at a fixed temperature difference.
+    let shape_slope = 0.25 * s / (1.0 + s) * (air.viscosity_slope - air.conductivity_slope);
+    let root_slope = 0.25 * (-3.0 / film - air.viscosity_slope - air.conductivity_slope);
+    let film_slope = secant * air.conductivity_slope + scale * flow * (shape_slope + root_slope);
+    // The film warms by half of the change of the surface; `flow` grows with the fourth root of the
+    // difference.
+    let tangent = secant + 0.25 * scale * flow + 0.5 * (surface - ambient) * film_slope;
+    Coefficient { secant, tangent }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Evidence A: Example 8.1 of Lienhard & Lienhard (2024), p. 421, a wall of 0.3 m at 50 °C in air at
+    /// 20 °C. The book prints 4.22 W/(m² K) and takes the air data from its own table, hence 0.5 %.
+    #[test]
+    fn textbook_wall() {
+        let h = natural_convection(0.3, 323.15, 293.15).secant;
+        assert!((h / 4.22 - 1.0).abs() < 5e-3, "{h}");
+    }
+
+    /// Without a temperature difference only conduction remains, Nu = 0.68. The flux has a finite slope
+    /// there although the coefficient has none.
+    #[test]
+    fn no_difference() {
+        let h = natural_convection(0.03, 300.0, 300.0);
+        assert!((h.secant - 0.68 * 0.02624 / 0.03).abs() < 1e-12);
+        assert_eq!(h.secant, h.tangent);
+    }
+
+    /// The error of a central difference falls with the square of the step until rounding takes over, so
+    /// the smallest error over several steps is the one that counts.
+    #[test]
+    fn tangents_agree_with_central_differences() {
+        let ambient = 296.15;
+        for surface in [250.0, 290.0, 296.65, 300.0, 320.0, 380.0] {
+            type Law = fn(f64, f64) -> Coefficient;
+            let laws: [Law; 2] = [
+                |t, a| natural_convection(0.03, t, a),
+                |t, a| radiation(0.9, t, a),
+            ];
+            for law in laws {
+                let flux = |t: f64| law(t, ambient).secant * (t - ambient);
+                let tangent = law(surface, ambient).tangent;
+                let error = [1e-1, 1e-2, 1e-3, 1e-4]
+                    .map(|d| {
+                        let slope = (flux(surface + d) - flux(surface - d)) / (2.0 * d);
+                        (slope / tangent - 1.0).abs()
+                    })
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min);
+                assert!(error < 1e-8, "{surface}: {error:e}");
+            }
+        }
+    }
+}

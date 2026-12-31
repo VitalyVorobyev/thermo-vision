@@ -1,0 +1,19 @@
+[package]
+name = "thermo-vision-graph"
+description = "Temperatures of a camera device from a network of thermal nodes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+libm = { workspace = true }
+nalgebra = { workspace = true }
+thermo-vision-device = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

@@ -15,7 +15,7 @@ gate_doc() { RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --n
 gate_text() { cargo xtask check-docs; }
 gate_schema() { cargo xtask schemas --check; }
 # The crates that run in a browser.
-gate_wasm() { cargo check --locked --target wasm32-unknown-unknown -p thermo-vision-device; }
+gate_wasm() { cargo check --locked --target wasm32-unknown-unknown -p thermo-vision-device -p thermo-vision-graph; }
 gate_deny() { cargo deny --locked check; }
 gate_book() { mdbook build book; }
 
