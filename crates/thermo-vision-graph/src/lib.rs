@@ -44,6 +44,8 @@
 //! Units are SI and temperatures are in kelvin. Lists of nodes, couplings and sources have the order of
 //! the manifest.
 
+#![warn(clippy::disallowed_methods)]
+
 mod air;
 mod network;
 mod response;

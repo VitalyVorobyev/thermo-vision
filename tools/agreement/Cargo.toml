@@ -1,0 +1,23 @@
+[package]
+name = "agreement"
+description = "Writes the results for the example device, to compare a native build with one for browsers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+thermo-vision-device = { workspace = true }
+thermo-vision-graph = { workspace = true }
+
+# As in the workspace, but the functions that JavaScript calls need `no_mangle`, which counts as unsafe.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"

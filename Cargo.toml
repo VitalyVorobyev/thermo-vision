@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+members = ["crates/*", "tools/*", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 thermo-vision-device = { path = "crates/thermo-vision-device" }
+thermo-vision-graph = { path = "crates/thermo-vision-graph" }
 thiserror = "2"
 
 [workspace.lints.rust]
@@ -31,3 +32,5 @@ missing_docs = "warn"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
+# Library crates turn it on: results have the same bits on every platform.
+disallowed_methods = "allow"

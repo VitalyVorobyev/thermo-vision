@@ -79,4 +79,5 @@ subtract.
    are reported.
 4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
    moves for a scene scaled alike.
-5. Native and wasm agree to rounding, with the tolerance stated in the test.
+5. Native and wasm give the same bits. The gate `wasm` compares all results for the example; clippy refuses the functions of the system,
+   such as `f64::exp`, in library crates.
