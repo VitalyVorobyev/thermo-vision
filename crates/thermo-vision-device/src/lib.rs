@@ -6,14 +6,14 @@
 //! should accept.
 //!
 //! ```
-//! use thermo_vision_device::{Device, ManifestError};
+//! use thermo_vision_device::{Device, DocumentError};
 //!
 //! let text = r#"{ "version": 1, "name": "empty", "thermal": {
 //!     "ambient": { "reference_temperature": {
 //!         "value": 296.15, "range": [295.15, 297.15], "distribution": "normal",
 //!         "source": { "kind": "assumed", "reference": "" } } },
 //!     "nodes": [], "couplings": [], "sources": [] } }"#;
-//! let Err(ManifestError::Invalid(violations)) = Device::from_json(text) else { panic!() };
+//! let Err(DocumentError::Invalid(violations)) = Device::from_json(text) else { panic!() };
 //! assert_eq!(violations[0].to_string(), "thermal.nodes: at least one entry is required");
 //! ```
 //!
@@ -22,6 +22,7 @@
 #![warn(clippy::disallowed_methods)]
 
 mod device;
+mod document;
 mod error;
 mod manifest;
 mod materials;
@@ -29,7 +30,8 @@ mod quantity;
 mod validate;
 
 pub use device::Device;
-pub use error::{ManifestError, Problem, Violation};
+pub use document::read_document;
+pub use error::{DocumentError, Problem, Violation};
 pub use manifest::{
     AMBIENT, AMBIENT_RANGE, Ambient, Camera, Coupling, Film, Frame, Gradient, HeatSource, Joint,
     Layer, Lens, Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose, Sensor,

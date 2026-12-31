@@ -63,7 +63,7 @@ pub struct Influence {
     pub motions: DMatrix<f64>,
 }
 
-/// Temperatures and motions for some loads.
+/// Temperatures and motions for some loads, linear or by the full model.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Prediction {
@@ -274,28 +274,47 @@ impl<'a> LinearModel<'a> {
         })
     }
 
-    /// The error of [`Self::predict`] for some loads, from a solution of the full model.
+    /// The settled temperatures and motions for some loads by the full model, in which convection and radiation are not
+    /// linear.
     ///
     /// # Errors
     ///
-    /// Those of [`Self::predict`], and loads for which the full model has no solution.
-    pub fn linearisation_error(&self, loads: &Loads) -> Result<LinearisationError, ResponseError> {
+    /// Loads that do not fit the device or are not possible, or for which the model has no solution.
+    pub fn full(&self, loads: &Loads) -> Result<Prediction, ResponseError> {
         let response = &self.response;
+        let state = self.network.steady(loads)?;
+        let changes = difference(&state.temperatures, &response.reference_temperatures);
+        let mut warnings = state.warnings;
+        warnings.extend(limits(
+            &self.network,
+            &self.tree,
+            false,
+            &state.temperatures,
+        ));
+        Ok(Prediction {
+            motions: self.tree.motions(&changes, &response.datum)?,
+            temperatures: state.temperatures,
+            warnings,
+        })
+    }
+
+    /// The error of [`Self::predict`] for some loads: its result minus that of [`Self::full`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::predict`] and [`Self::full`].
+    pub fn linearisation_error(&self, loads: &Loads) -> Result<LinearisationError, ResponseError> {
         let linear = self.predict(loads)?;
-        let full = self.network.steady(loads)?;
-        let changes = difference(&full.temperatures, &response.reference_temperatures);
-        let motions = self.tree.motions(&changes, &response.datum)?;
-        let mut warnings = full.warnings;
-        warnings.extend(limits(&self.network, &self.tree, false, &full.temperatures));
+        let full = self.full(loads)?;
         Ok(LinearisationError {
             temperatures: difference(&linear.temperatures, &full.temperatures),
             motions: linear
                 .motions
                 .iter()
-                .zip(&motions)
+                .zip(&full.motions)
                 .map(|(linear, full)| linear - full)
                 .collect(),
-            warnings,
+            warnings: full.warnings,
         })
     }
 }

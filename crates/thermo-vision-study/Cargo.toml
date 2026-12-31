@@ -9,16 +9,21 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# JSON Schema of the scenario types.
+schemars = ["dep:schemars", "thermo-vision-device/schemars"]
+
 [dependencies]
-nalgebra = { workspace = true }
+nalgebra = { workspace = true, features = ["serde-serialize"] }
+schemars = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thermo-vision-device = { workspace = true }
+thermo-vision-graph = { workspace = true }
 thermo-vision-optics = { workspace = true }
 thiserror = { workspace = true }
 vision-calibration-core = { workspace = true }
 vision-geometry = { workspace = true }
-
-[dev-dependencies]
-thermo-vision-device = { workspace = true }
-thermo-vision-graph = { workspace = true }
 
 [lints]
 workspace = true

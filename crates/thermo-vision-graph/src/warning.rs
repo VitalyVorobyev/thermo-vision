@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
 use std::fmt;
+
+use serde::Serialize;
 
 use crate::air::AIR_RANGE;
 
@@ -26,7 +29,8 @@ pub struct NodeCheck {
 }
 
 /// A reason to trust a result less. The numbers are still those of the model.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Warning {
     /// The temperature varies across the part: [`NodeCheck::across`] is too large.
@@ -96,6 +100,15 @@ pub enum Warning {
 }
 
 impl Warning {
+    /// Joins the warnings of several states of one device: of those on the same subject, the one with the largest number
+    /// stays. The result is ordered by kind and element.
+    #[must_use]
+    pub fn worst(warnings: impl IntoIterator<Item = Self>) -> Vec<Self> {
+        let mut worst = Worst::default();
+        worst.extend(warnings);
+        worst.into_list()
+    }
+
     /// Kind, element and quantity of the warning, and the number that tells how bad it is.
     pub(crate) fn subject(&self) -> ((usize, String, &'static str), f64) {
         let outside = |t: f64, low: f64, high: f64| (low - t).max(t - high);
@@ -125,6 +138,33 @@ impl Warning {
             } => (7, node, "", outside(*temperature, *low, *high)),
         };
         ((kind, id.clone(), quantity), size)
+    }
+}
+
+/// Of all warnings with the same subject the worst.
+#[derive(Default)]
+pub(crate) struct Worst(BTreeMap<(usize, String, &'static str), (f64, Warning)>);
+
+impl Worst {
+    pub(crate) fn add(&mut self, warning: Warning) {
+        let (key, size) = warning.subject();
+        match self.0.get_mut(&key) {
+            Some(entry) if entry.0 >= size => {}
+            Some(entry) => *entry = (size, warning),
+            None => {
+                self.0.insert(key, (size, warning));
+            }
+        }
+    }
+
+    pub(crate) fn extend(&mut self, warnings: impl IntoIterator<Item = Warning>) {
+        for warning in warnings {
+            self.add(warning);
+        }
+    }
+
+    pub(crate) fn into_list(self) -> Vec<Warning> {
+        self.0.into_values().map(|(_, warning)| warning).collect()
     }
 }
 

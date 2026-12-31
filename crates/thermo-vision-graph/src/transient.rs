@@ -1,9 +1,8 @@
-use std::collections::BTreeMap;
-
 use nalgebra::DVector;
 use thermo_vision_device::{AMBIENT_RANGE, Material, NodeBody, Quantity};
 
 use crate::network::{Loads, ROUNDING_STEP, ThermalError, ThermalNetwork, narrow};
+use crate::warning::Worst;
 use crate::{Transient, Warning};
 
 /// Largest estimated error of one step in kelvin.
@@ -403,33 +402,6 @@ fn ordered(start: f64, times: impl Iterator<Item = f64>) -> Result<(), ThermalEr
 fn volumetric_capacity(material: &Material) -> Option<f64> {
     let value = |quantity: &Option<Quantity>| quantity.as_ref().map(|quantity| quantity.value);
     Some(value(&material.density)? * value(&material.specific_heat)?)
-}
-
-/// Of all warnings with the same subject the worst.
-#[derive(Default)]
-struct Worst(BTreeMap<(usize, String, &'static str), (f64, Warning)>);
-
-impl Worst {
-    fn add(&mut self, warning: Warning) {
-        let (key, size) = warning.subject();
-        match self.0.get_mut(&key) {
-            Some(entry) if entry.0 >= size => {}
-            Some(entry) => *entry = (size, warning),
-            None => {
-                self.0.insert(key, (size, warning));
-            }
-        }
-    }
-
-    fn extend(&mut self, warnings: Vec<Warning>) {
-        for warning in warnings {
-            self.add(warning);
-        }
-    }
-
-    fn into_list(self) -> Vec<Warning> {
-        self.0.into_values().map(|(_, warning)| warning).collect()
-    }
 }
 
 #[cfg(test)]

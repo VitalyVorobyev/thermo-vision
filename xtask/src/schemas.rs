@@ -7,10 +7,13 @@ use serde_json::Value;
 
 /// Every schema: file name and text.
 fn schemas() -> Vec<(&'static str, String)> {
-    vec![(
-        "device-manifest.json",
-        render::<thermo_vision_device::Manifest>(),
-    )]
+    vec![
+        (
+            "device-manifest.json",
+            render::<thermo_vision_device::Manifest>(),
+        ),
+        ("scenario.json", render::<thermo_vision_study::Scenario>()),
+    ]
 }
 
 fn render<T: JsonSchema>() -> String {
@@ -21,13 +24,19 @@ fn render<T: JsonSchema>() -> String {
     text
 }
 
-/// Removes `format` entries such as `double` and `uint32`. JSON Schema does not define them, and strict
+/// Removes what only a reader of the Rust types needs: examples in descriptions, and `format` entries such as `double` and `uint32`. JSON Schema does not define them, and strict
 /// validators refuse a schema that has them.
 fn remove_rust_formats(value: &mut Value) {
     match value {
         Value::Object(map) => {
             if map.get("format").is_some_and(Value::is_string) {
                 map.remove("format");
+            }
+            // An example in Rust is for the readers of the library.
+            if let Some(Value::String(text)) = map.get_mut("description")
+                && let Some(end) = text.find("\n\n```")
+            {
+                text.truncate(end);
             }
             map.values_mut().for_each(remove_rust_formats);
         }

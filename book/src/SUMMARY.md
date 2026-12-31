@@ -20,6 +20,7 @@
 
 # Using the result
 
+- [Asking a question](scenario.md)
 - [Uncertainty and error budget](uncertainty.md)
 - [Compensation](compensation.md)
 

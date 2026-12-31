@@ -4,7 +4,7 @@ use nalgebra::{Matrix2x3, Matrix3, Point3, UnitQuaternion, Vector2, Vector3, Vec
 use thermo_vision_device::{Device, Manifest, Quantity};
 use thermo_vision_graph::{LinearModel, ThermalResponse};
 use thermo_vision_optics::{CameraDrift, RigModel};
-use thermo_vision_study::{MeasurementFrame, StereoBias, StereoPair, StudyError};
+use thermo_vision_study::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
 
 const EXAMPLE: &str = include_str!("../../../examples/stereo-rig.json");
 
@@ -319,6 +319,186 @@ fn the_full_computation_against_first_order() {
     }
 }
 
+/// The parts of a linear bias.
+fn parts(bias: &LinearBias<Vec<StereoBias>>) -> [&Vec<StereoBias>; 5] {
+    [
+        &bias.rotation,
+        &bias.translation,
+        &bias.focal_length,
+        &bias.principal_point,
+        &bias.tilt,
+    ]
+}
+
+/// Each part is the first-order bias of its part of the drift, which is computed on another way.
+#[test]
+fn the_linear_bias_and_its_parts() {
+    let device = response(converging(), "rig");
+    let rig = rig(&device);
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::Datum).unwrap();
+    let points = scene();
+    let whole = drifts(1.0);
+    let linear = pair.linear_bias(&whole, &points).unwrap();
+    let only = |copy: fn(&mut CameraDrift, &CameraDrift)| {
+        whole.map(|of_camera| drift(|part| copy(part, &of_camera)))
+    };
+    let split = [
+        only(|part, all| {
+            part.motion
+                .fixed_rows_mut::<3>(0)
+                .copy_from(&all.motion.fixed_rows::<3>(0))
+        }),
+        only(|part, all| {
+            part.motion
+                .fixed_rows_mut::<3>(3)
+                .copy_from(&all.motion.fixed_rows::<3>(3))
+        }),
+        only(|part, all| part.focal_length = all.focal_length),
+        only(|part, all| part.principal_point = all.principal_point),
+        only(|part, all| part.tilt = all.tilt),
+    ];
+    let cases = parts(&linear).into_iter().zip(&split);
+    for (found, drifts) in cases.chain([(&linear.total, &whole)]) {
+        assert_eq!(found.len(), points.len());
+        for (found, point) in found.iter().zip(&points) {
+            let (position, epipolar) = first_order(&rig, drifts, point);
+            // Neglected is a few times the square of the step of 1e-5 times Z / B, here up to 4: about 4e-9. Rounding in the
+            // triangulation, some 1e-14 m for such points, is divided by the step: 1e-9 m for a drift of size 1, whose bias
+            // is some 0.1 m or more. That makes up to 1e-8.
+            let error = (found.position - position).norm();
+            assert!(error < 5e-8 * position.norm(), "{found:?} {position}");
+            let error = (found.epipolar_error - epipolar).abs();
+            assert!(error < 1e-9, "{found:?} {epipolar}");
+        }
+    }
+}
+
+/// The linear bias is proportional to the drift, and the full one differs from it by the square of the drift.
+#[test]
+fn the_linear_bias_against_the_full_one() {
+    let device = response(converging(), "rig");
+    let rig = rig(&device);
+    for frame in [MeasurementFrame::Datum, MeasurementFrame::FirstCamera] {
+        let pair = StereoPair::new(&rig, "left", "right", frame).unwrap();
+        let points: Vec<_> = scene()
+            .iter()
+            .map(|point| match frame {
+                MeasurementFrame::Datum => *point,
+                MeasurementFrame::FirstCamera => {
+                    rig.pose(0).unwrap().inverse_transform_point(point)
+                }
+            })
+            .collect();
+        let one = pair.linear_bias(&drifts(1.0), &points).unwrap().total;
+        let error = |size: f64| {
+            let drifts = drifts(size);
+            let linear = pair.linear_bias(&drifts, &points).unwrap().total;
+            let full = pair.bias(&drifts, &points).unwrap();
+            let mut worst = [0.0_f64; 2];
+            for ((linear, full), one) in linear.iter().zip(&full).zip(&one) {
+                let scaled = one.position * size;
+                assert!((linear.position - scaled).norm() < 1e-8 * scaled.norm());
+                worst[0] = worst[0].max((linear.position - full.position).norm());
+                worst[1] = worst[1].max((linear.epipolar_error - full.epipolar_error).abs());
+            }
+            worst
+        };
+        let errors = [1.0, 0.5, 0.25, 0.125].map(error);
+        println!("{frame:?}: {errors:?}");
+        for pair in errors.windows(2) {
+            for number in [0, 1] {
+                let ratio = pair[0][number] / pair[1][number];
+                assert!((ratio - 4.0).abs() < 0.2, "{frame:?}: {ratio}");
+            }
+        }
+    }
+}
+
+/// In the frame of the first camera, only relative motion counts, for each part. A longer way between the cameras scales
+/// all coordinates.
+#[test]
+fn the_parts_in_the_frame_of_the_first_camera() {
+    let device = response(example(), "rig");
+    let rig = rig(&device);
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    let points = [[0.12, 0.0, 0.6], [0.05, -0.1, 1.0]].map(Point3::from);
+    // The cameras of the example are parallel, so this is one motion of both.
+    let together = drift(|d| d.motion = Vector6::new(0.0, 0.0, 0.0, 3e-6, -2e-6, 5e-6));
+    let ppm = 1e-6;
+    let mut apart = together;
+    apart.motion[3] += 0.24 * ppm;
+    let still = pair.linear_bias(&[together; 2], &points).unwrap();
+    let longer = pair.linear_bias(&[together, apart], &points).unwrap();
+    for (index, point) in points.iter().enumerate() {
+        for part in parts(&still) {
+            assert!(part[index].position.norm() < 1e-14, "{still:?}");
+        }
+        let expected = -point.coords * ppm;
+        assert!((longer.translation[index].position - expected).norm() < 1e-13);
+        assert!(longer.rotation[index].position.norm() < 1e-14);
+    }
+    // A rotation of both about the first camera moves the second one against the datum, but not against the first.
+    let angle = 1e-5;
+    let turned = |x: f64| drift(|d| d.motion = Vector6::new(0.0, 0.0, angle, 0.0, x * angle, 0.0));
+    let still = pair
+        .linear_bias(&[turned(0.0), turned(0.24)], &points)
+        .unwrap();
+    for part in parts(&still) {
+        assert!(part.iter().all(|bias| bias.position.norm() < 1e-14));
+    }
+}
+
+/// One kelvin more in the room, for the point midway between the cameras. By hand: the baseline of 240 mm grows by
+/// 5.12 µm and the focal length by 8.5 ppm, and a depth of 0.6 m becomes smaller by these fractions.
+#[test]
+fn the_parts_of_one_kelvin() {
+    let device = response(example(), "rig");
+    let rig = rig(&device);
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    let point = Point3::new(0.12, 0.0, 0.6);
+    let per_kelvin = &rig.drift_per_load().steady[0];
+    let bias = pair.linear_bias(per_kelvin, &[point]).unwrap();
+    let depth = |bias: &[StereoBias]| 1e6 * bias[0].position.z;
+    assert!((depth(&bias.total) + 17.9).abs() < 0.05, "{bias:?}");
+    assert!((depth(&bias.translation) + 5.12 / 0.24 * 0.6).abs() < 0.02);
+    assert!((depth(&bias.focal_length) + 8.53 * 0.6).abs() < 0.02);
+    for rest in [&bias.rotation, &bias.principal_point, &bias.tilt] {
+        assert!(depth(rest).abs() < 1e-3, "{bias:?}");
+    }
+}
+
+/// The linear bias refuses what the full one refuses.
+#[test]
+fn what_the_linear_bias_refuses() {
+    let device = response(example(), "rig");
+    let rig = rig(&device);
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::Datum).unwrap();
+    let none = CameraDrift::default();
+    let good = Point3::new(0.0, 0.0, 0.7);
+    let refused = |drifts: &[CameraDrift], point| {
+        let error = pair.linear_bias(drifts, &[good, point]).unwrap_err();
+        assert_eq!(error, pair.bias(drifts, &[good, point]).unwrap_err());
+        error
+    };
+    assert!(matches!(
+        refused(&[none; 3], good),
+        StudyError::WrongNumberOfDrifts { .. }
+    ));
+    for change in [f64::NAN, 1000.0] {
+        assert!(matches!(
+            refused(&[none, drift(|d| d.focal_length = change)], good),
+            StudyError::DriftNotSmall { .. }
+        ));
+    }
+    let behind = Point3::new(0.0, 0.0, -0.6);
+    assert!(matches!(
+        refused(&[none; 2], behind),
+        StudyError::NotInFront { point: 1, .. }
+    ));
+    let zero = pair.linear_bias(&[none; 2], &[good]).unwrap();
+    assert_eq!(zero.total[0].position, Vector3::zeros());
+}
+
 /// Two cameras that move together measure their own surroundings correctly. Seen from the datum, the scene has moved
 /// the other way.
 #[test]
@@ -485,12 +665,10 @@ fn what_is_refused() {
         [f64::NAN, 0.0, 0.6],
         [0.0, 0.0, f64::INFINITY],
     ] {
-        assert_eq!(
-            refused(&[none; 2], Point3::from(point)),
-            StudyError::NotInFront {
-                point: 1,
-                camera: camera("left")
-            }
+        let error = refused(&[none; 2], Point3::from(point));
+        assert!(
+            matches!(&error, StudyError::NotInFront { point: 1, camera, .. } if camera == "left"),
+            "{error}"
         );
     }
     let far = refused(&[none; 2], Point3::new(0.0, 0.0, 1e17));
@@ -532,11 +710,15 @@ fn cameras_without_a_baseline() {
         for shift in [0.0, 0.1, -0.1] {
             let shifted = drift(|d| d.principal_point.x = shift);
             let point = Point3::new(0.0, 0.0, 0.6);
-            let bias = pair.bias(&[CameraDrift::default(), shifted], &[point]);
-            assert!(
-                matches!(bias, Err(StudyError::NoIntersection { point: 0, .. })),
-                "{bias:?}"
-            );
+            let drifts = [CameraDrift::default(), shifted];
+            let bias = pair.bias(&drifts, &[point]).unwrap_err();
+            let linear = pair.linear_bias(&drifts, &[point]).unwrap_err();
+            for error in [bias, linear] {
+                assert!(
+                    matches!(error, StudyError::NoIntersection { point: 0, .. }),
+                    "{error:?}"
+                );
+            }
         }
     }
 }

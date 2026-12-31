@@ -2,10 +2,10 @@ use std::fmt;
 
 use thiserror::Error;
 
-/// Why a manifest was refused.
+/// Why a document, such as a manifest, was refused.
 #[derive(Debug, Clone, PartialEq, Error)]
 #[non_exhaustive]
-pub enum ManifestError {
+pub enum DocumentError {
     /// The text is not JSON, or a field is missing, unknown or of the wrong type.
     #[error("{path}: {message}")]
     Syntax {
@@ -14,17 +14,19 @@ pub enum ManifestError {
         /// What is wrong there.
         message: String,
     },
-    /// The document has a version that this crate cannot read.
-    #[error("manifest version {found} is not supported, this library reads versions 1 to {newest}")]
+    /// The document has a version that this library cannot read.
+    #[error(
+        "version {found} of this document is not supported, this library reads versions 1 to {newest}"
+    )]
     UnsupportedVersion {
         /// Version of the document.
         found: u64,
         /// Newest version that can be read.
         newest: u32,
     },
-    /// The document has the right form but does not describe a device. Never empty.
+    /// The document has the right form but breaks rules. Never empty.
     ///
-    /// The size of regions and the thermal and mechanical graph are examined only when every element is
+    /// In a manifest, the size of regions and the thermal and mechanical graph are examined only when every element is
     /// valid.
     #[error("{}", list(.0))]
     Invalid(Vec<Violation>),
@@ -56,7 +58,7 @@ impl fmt::Display for Violation {
     }
 }
 
-/// A rule that a manifest can break.
+/// A rule that a document can break.
 #[derive(Debug, Clone, PartialEq, Error)]
 #[non_exhaustive]
 pub enum Problem {
@@ -78,7 +80,7 @@ pub enum Problem {
     /// A reference to an element that does not exist.
     #[error("there is no {kind} `{id}`")]
     UnknownReference {
-        /// What was looked for: `node`, `part`, `material` or `frame`.
+        /// What was looked for, for example `node`, `part` or `frame`.
         kind: &'static str,
         /// The id that was not found.
         id: String,
@@ -111,6 +113,12 @@ pub enum Problem {
     SameEnds {
         /// The common end.
         end: String,
+    },
+    /// A stereo pair has the same camera twice.
+    #[error("a stereo pair needs two cameras, both are `{camera}`")]
+    SameCamera {
+        /// The common camera.
+        camera: String,
     },
     /// The sensor and the lens of a camera have the same frame, so that nothing could move between them.
     #[error("sensor and lens need two frames, both have `{frame}`")]
