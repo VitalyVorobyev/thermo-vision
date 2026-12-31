@@ -6,7 +6,7 @@ What this project takes from the sibling repositories and what they still lack. 
 
 | Upstream | Pin | Note |
 |---|---|---|
-| `vision-calibration-core`, `vision-geometry` | crates.io 1.9, when a crate first needs them | nalgebra 0.34. In published 1.9.0, a custom residual fails in wasm; fixed on its main branch |
+| `vision-calibration-core`, `vision-geometry` | crates.io 1.9 | nalgebra 0.34. In published 1.9.0, a custom residual fails in wasm; fixed on its main branch |
 | `etendue-optics` | git tag `v0.5.1` | not on crates.io. Issue 189: its far focus loses digits, without effect below 10 m |
 | `@vitavision/*` | npm, with the studio | React 19, Tailwind 4 |
 
@@ -15,6 +15,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | Repository | Missing | Needed for | State |
 |---|---|---|---|
 | calibration-rs | essential and fundamental matrix from known poses; public SE(3) and SO(3) exponential and logarithm | phase 3 | [calibration-rs issue](https://github.com/VitalyVorobyev/calibration-rs/issues/608) |
+| calibration-rs | distance from an epipolar line with a sign, and without a solver: `epipolar_line_distance` of `vision-mvg` has neither, so `study` has its own three lines | phase 3 | not requested |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
 | thermo-fem | several load cases per solve; integration points and weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
 | lab-ui | signed contribution chart (tornado) | phase 5 | not requested |

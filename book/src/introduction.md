@@ -23,8 +23,8 @@ does to a stereo camera, read [What heat does to a camera](mechanisms.md) and [M
 ## State of the project
 
 The library is at an early stage. It computes the temperatures of a device, the motions of its cameras, the drift of each
-camera's calibration and that of the pose between two cameras. The chapters from the measurement error onwards describe models
-that are not in it yet. Three things should be clear from the start.
+camera's calibration and that of the pose between two cameras, and the error of a point that two cameras measure. The chapters
+from the error budget onwards describe models that are not in it yet. Three things should be clear from the start.
 
 - **The aim is sensitivity, not prophecy.** A model from drawings and datasheets can say which part of a device causes the
   largest error and how that changes with the design. It cannot say how many micrometres one particular device will drift.

@@ -186,6 +186,14 @@ impl<'r> RigModel<'r> {
         }
     }
 
+    /// Pose `datum_se3_projection` of the projection frame of a camera in the reference state. The camera is given by its
+    /// position in [`Self::cameras`]; `None` if there is no such camera.
+    #[must_use]
+    pub fn pose(&self, camera: usize) -> Option<&Isometry3<f64>> {
+        let camera = self.cameras.get(camera)?;
+        Some(&camera.datum_se3_projection)
+    }
+
     /// Pose of the projection frame of camera `b` in that of camera `a` in the reference state: what a stereo
     /// calibration finds. Cameras are given by their position in [`Self::cameras`]; `None` if there is no such camera.
     #[must_use]

@@ -1,0 +1,24 @@
+[package]
+name = "thermo-vision-study"
+description = "What the thermal drift of cameras does to a measurement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+nalgebra = { workspace = true }
+thermo-vision-optics = { workspace = true }
+thiserror = { workspace = true }
+vision-calibration-core = { workspace = true }
+vision-geometry = { workspace = true }
+
+[dev-dependencies]
+thermo-vision-device = { workspace = true }
+thermo-vision-graph = { workspace = true }
+
+[lints]
+workspace = true
