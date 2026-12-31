@@ -271,6 +271,66 @@ fn a_long_bar_passes_across_and_fails_along() {
     assert_close(*biot, 1.0, 1e-12);
 }
 
+/// A bar of 0.5 × 0.02 × 0.02 m, k = 167, h = 10, with (m L)² = 2.994 for its whole length.
+fn along(nodes: &[(&str, f64)], inside: Vec<Coupling>) -> Vec<f64> {
+    let total: f64 = nodes.iter().map(|(_, weight)| weight).sum();
+    let mut couplings = inside;
+    for (id, weight) in nodes {
+        let area = 0.5 * 0.08 * weight / total;
+        couplings.push(surface(id, area, given(10.0), 0.0));
+    }
+    let nodes = nodes
+        .iter()
+        .map(|&(id, weight)| Node {
+            id: id.into(),
+            body: NodeBody::Part {
+                part: "bar".into(),
+                weight,
+            },
+        })
+        .collect();
+    let bar = Some((167.0, [0.5, 0.02, 0.02]));
+    let state = solve(&device(nodes, couplings, 1.0, bar));
+    state.checks.iter().map(|check| check.along).collect()
+}
+
+/// Front and back nodes divide the bar for bending. Each is still as long as the bar.
+#[test]
+fn a_division_across_does_not_hide_the_length() {
+    let whole = 10.0 * 0.08 * 0.25 / (167.0 * 4e-4);
+    let across = |a, b, length| conduction(a, b, 0.01, length * 0.02);
+    for found in along(
+        &[("back", 1.0), ("front", 1.0)],
+        vec![across("back", "front", 0.5)],
+    ) {
+        assert_close(found, whole, 1e-12);
+    }
+    // Divided into two halves as well: each is a quarter of the whole by its square.
+    let nodes = [("lb", 1.0), ("lf", 1.0), ("rb", 1.0), ("rf", 1.0)];
+    let couplings = vec![
+        across("lb", "lf", 0.25),
+        across("rb", "rf", 0.25),
+        conduction("lb", "rb", 0.25, 2e-4),
+        conduction("lf", "rf", 0.25, 2e-4),
+    ];
+    for found in along(&nodes, couplings) {
+        assert_close(found, whole / 4.0, 1e-12);
+    }
+}
+
+#[test]
+fn unequal_nodes_are_measured_by_their_own_length() {
+    let whole = 10.0 * 0.08 * 0.25 / (167.0 * 4e-4);
+    let couplings = vec![conduction("long", "short", 0.25, 4e-4)];
+    let found = along(&[("long", 98.0), ("short", 2.0)], couplings);
+    assert_close(found[0], whole * 0.98 * 0.98, 1e-12);
+    assert_close(found[1], whole * 0.02 * 0.02, 1e-12);
+    // Nodes without conduction between them cannot be placed; the length of the part is the safe guess.
+    for found in along(&[("a", 1.0), ("b", 1.0)], vec![]) {
+        assert_close(found, 2.0 * whole / 2.0, 1e-12);
+    }
+}
+
 /// Radiation alone: `T⁴ = T_a⁴ + P / (ε σ A)`.
 #[test]
 fn a_body_that_only_radiates() {
@@ -291,9 +351,9 @@ fn a_body_that_only_radiates() {
 fn a_camera_box_in_still_air() {
     for (power, emissivity, rise) in [
         (1.0, 0.9, 9.716),
-        (2.5, 0.9, 21.477),
-        (4.0, 0.9, 31.965),
-        (2.5, 0.05, 33.403),
+        (2.5, 0.9, 21.475),
+        (4.0, 0.9, 31.959),
+        (2.5, 0.05, 33.392),
     ] {
         let film = Film::Natural {
             height: 0.029,
@@ -308,7 +368,8 @@ fn a_camera_box_in_still_air() {
 /// Evidence P: the camera of Zhou, Zhu et al. (2020), Eq. 3 with Table 1, conductances per watt. The first
 /// check is against the solution of the printed equations, the second against the plateaus read from
 /// Fig. 7, for which 0.6 K cover the reading and the authors' own residuals. The authors fitted the
-/// coefficients to the same camera, so agreement says nothing about a prediction from geometry.
+/// coefficients to the same camera, so agreement says nothing about a prediction from geometry, and with a
+/// rise below 1 K the lens is hardly tested.
 #[test]
 fn a_published_camera() {
     let nodes = ["board", "case", "mount", "lens"].map(lump).to_vec();
@@ -387,17 +448,68 @@ fn no_load_no_rise() {
     assert!(state.temperatures.iter().all(|&t| t == 310.0));
 }
 
-/// Conductances 13 decades apart: the good conductor carries 1 W without a visible difference.
+/// Conductances six decades apart leave ten digits. Nine decades would leave noise, which is refused.
 #[test]
 fn very_different_conductances() {
+    let pair = |good: f64, bad: f64| {
+        let couplings = vec![
+            conductance("a", "b", good),
+            conductance("b", "ambient", bad),
+        ];
+        let device = device(vec![lump("a"), lump("b")], couplings, 100.0 * bad, None);
+        ThermalNetwork::new(&device).steady(&Loads::reference(&device))
+    };
+    let state = pair(1e4, 1e-2).unwrap();
+    assert_close(state.temperatures[1] - AMBIENT, 100.0, 1e-10);
+    let error = pair(1e8, 1e-2).unwrap_err();
+    let node = "b".to_owned();
+    assert_eq!(error, ThermalError::TooDifferentConductances { node });
+
+    // Two nodes that hang on the rest by next to nothing. Without the check they stay at ambient
+    // temperature instead of 100 K above it.
     let couplings = vec![
-        conductance("a", "b", 1e9),
-        conductance("b", "ambient", 1e-4),
+        conductance("hot", "ambient", 1.0),
+        conductance("hot", "b", 7.45e-16),
+        conductance("b", "c", 4.25e8),
     ];
-    let nodes = vec![lump("a"), lump("b")];
-    let rises = rises(&solve(&device(nodes, couplings, 0.01, None)));
-    assert_close(rises[0], 100.0, 1e-6);
-    assert_close(rises[1], 100.0, 1e-6);
+    let device = device(
+        vec![lump("hot"), lump("b"), lump("c")],
+        couplings,
+        100.0,
+        None,
+    );
+    let result = ThermalNetwork::new(&device).steady(&Loads::reference(&device));
+    assert!(
+        matches!(result, Err(ThermalError::TooDifferentConductances { .. })),
+        "{result:?}"
+    );
+}
+
+/// Twice the factor on the film is the same as twice the area, if nothing radiates.
+#[test]
+fn the_film_factor_scales_the_coefficient() {
+    let rise = |area: f64, factor: f64| {
+        let film = Film::Natural {
+            height: 0.05,
+            factor: exact(factor),
+        };
+        let couplings = vec![surface("body", area, film, 0.0)];
+        solve(&device(vec![lump("body")], couplings, 1.0, None)).temperatures[0] - AMBIENT
+    };
+    assert_close(rise(0.01, 2.0), rise(0.02, 1.0), 1e-12);
+    assert!(rise(0.01, 2.0) < 0.7 * rise(0.01, 1.0));
+}
+
+#[test]
+fn sources_in_one_node_add_up() {
+    let couplings = vec![conductance("a", "ambient", 0.5)];
+    let mut manifest = device(vec![lump("a")], couplings, 1.0, None).into_manifest();
+    let mut second = manifest.thermal.sources[0].clone();
+    second.id = "second".into();
+    second.reference_power = exact(2.0);
+    manifest.thermal.sources.push(second);
+    let state = solve(&Device::new(manifest).unwrap());
+    assert_close(state.temperatures[0] - AMBIENT, 6.0, 1e-12);
 }
 
 #[test]
@@ -483,7 +595,7 @@ fn values_outside_their_temperatures_are_reported() {
 }
 
 #[test]
-fn turbulent_air_is_reported() {
+fn turbulent_and_hot_air_are_reported() {
     let wall = |height| {
         let film = Film::Natural {
             height,
@@ -493,6 +605,17 @@ fn turbulent_air_is_reported() {
         solve(&device(vec![lump("wall")], couplings, 200.0 * height, None)).warnings
     };
     assert!(wall(0.3).is_empty());
+    // The data on air end long before the solver does.
+    let film = Film::Natural {
+        height: 0.03,
+        factor: exact(1.0),
+    };
+    let couplings = vec![surface("wall", 0.01, film, 0.9)];
+    let warnings = solve(&device(vec![lump("wall")], couplings, 100.0, None)).warnings;
+    assert!(
+        matches!(warnings[..], [Warning::UnusualAir { temperature, .. }] if temperature > 400.0),
+        "{warnings:?}"
+    );
     assert!(matches!(wall(2.0)[..], [Warning::TurbulentAir { .. }]));
 }
 
@@ -516,9 +639,9 @@ fn a_part_without_conductivity_is_reported_as_not_checked() {
 #[test]
 fn the_example_as_printed_in_the_book() {
     let state = solve(&example());
-    let printed = [16.3, 16.2, 13.9, 13.9, 17.9, 16.1, 17.3];
+    let printed = [16.2, 16.2, 13.9, 13.9, 17.9, 16.1, 17.3];
     for (rise, printed) in rises(&state).iter().zip(printed) {
-        assert!((rise - printed).abs() < 0.0501, "{rise} against {printed}");
+        assert!((rise - printed).abs() <= 0.05, "{rise} against {printed}");
     }
     let long: Vec<&str> = state
         .warnings

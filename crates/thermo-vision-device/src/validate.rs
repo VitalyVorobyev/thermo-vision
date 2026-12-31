@@ -3,19 +3,13 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AMBIENT, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics, NodeBody,
-    Problem, Quantity, Shape, SourceKind, Thermal, Violation,
+    AMBIENT, AMBIENT_RANGE, Coupling, Distribution, Film, LinkBody, Manifest, Material, Mechanics,
+    NodeBody, Problem, Quantity, Shape, SourceKind, Thermal, Violation,
 };
 
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
 /// digits pass, a wrong component does not.
 const UNIT_TOLERANCE: f64 = 1e-6;
-
-/// Air condenses near 80 K, and every device here is surrounded by air. A lower number is most likely in °C.
-const LOWEST_AMBIENT: f64 = 100.0;
-
-/// No camera works near this temperature.
-const HIGHEST_AMBIENT: f64 = 1000.0;
 
 /// Ten times more than soft rubber. A larger number is most likely in ppm/K.
 const LARGEST_EXPANSION: f64 = 1e-2;
@@ -37,7 +31,7 @@ const FINITE: Rule = (
     "it must be finite, at most 1e30 in magnitude",
 );
 const TEMPERATURE: Rule = (
-    |x| (LOWEST_AMBIENT..=HIGHEST_AMBIENT).contains(&x),
+    |x| AMBIENT_RANGE.contains(&x),
     "an ambient temperature is in kelvin, from 100 to 1000",
 );
 const EXPANSION: Rule = (

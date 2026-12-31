@@ -5,7 +5,8 @@ use std::fmt;
 pub const SMALL_RATIO: f64 = 0.1;
 
 /// How well one temperature describes the region of a node. Both numbers compare the heat that leaves
-/// through the surfaces with the conduction inside.
+/// through the surfaces with the conduction inside. They do not see gradients from heat that crosses the
+/// part between two joints.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct NodeCheck {
@@ -13,11 +14,11 @@ pub struct NodeCheck {
     pub node: usize,
     /// Across the part: Biot number `h × thickness / k` of its worst surface.
     pub across: f64,
-    /// Along the part: `(m l)²`, the conductance of the surfaces over the conductance to the next node of
-    /// the part. For a part with a single node, `l` is the length of the part.
+    /// Along the part: `(m l)²`, the conductance of the surfaces over the conductance along the region of
+    /// the node, whose length `l` is estimated from the distances between the nodes of the part.
     ///
-    /// A sixth of this number is the relative error of the heat flow in a part that is divided along its
-    /// length. For a single node it is a third.
+    /// If it is small, the heat flow in a part divided along its length is too low by a fraction between an
+    /// eighth and a sixth of this number. In a part with a single node it is too high by a third.
     pub along: f64,
 }
 
@@ -57,6 +58,13 @@ pub enum Warning {
         /// The temperatures for which the value is meant.
         valid: [f64; 2],
     },
+    /// The air at a wall is colder or warmer than the data on air are meant for.
+    UnusualAir {
+        /// Id of the coupling.
+        coupling: String,
+        /// Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.
+        temperature: f64,
+    },
     /// The air along a wall is turbulent, where the correlation for natural convection does not hold.
     TurbulentAir {
         /// Id of the coupling.
@@ -93,6 +101,14 @@ impl fmt::Display for Warning {
                 f,
                 "coupling `{coupling}`: its {quantity} is meant for {low} to {high} K and used at \
                  {temperature:.1} K"
+            ),
+            Self::UnusualAir {
+                coupling,
+                temperature,
+            } => write!(
+                f,
+                "coupling `{coupling}`: the data on air are meant for 200 to 400 K, here it has \
+                 {temperature:.0} K"
             ),
             Self::TurbulentAir { coupling, rayleigh } => write!(
                 f,

@@ -60,9 +60,11 @@ Air in a gap of a few millimetres does not circulate. It conducts, and a gap of 
 ## Solving the network
 
 The steady state is found with Newton's method: the network is linearised at the current temperatures, solved, and linearised again, until the temperatures change by less than a billionth of a
-kelvin. The linearisation uses the exact derivatives of convection and radiation. A step that makes the heat balance worse is shortened. Constant conductances need one step.
+kelvin, or by less than a millionth if rounding prevents a better balance. The linearisation uses the exact derivatives of convection and radiation. A step that makes the heat balance worse is shortened. Constant conductances need one step. A node that is connected to a neighbour ten million times better than to the
+surroundings is refused, because rounding would decide its temperature. Such nodes are one body and should be merged.
 
-**Natural convection** is the correlation of Churchill and Chu for laminar flow along a vertical wall, with the properties of dry air at 1 atm and the mean of wall and air temperature:
+**Natural convection** is the correlation of Churchill and Chu for laminar flow along a vertical wall, with the properties of dry air at 1 atm and the mean of wall and air temperature. Viscosity
+and conductivity of air are those of the [U.S. Standard Atmosphere (1976)](references.md#ussa-1976), used without a warning from 200 to 400 K:
 
 $$h = \frac{k_\text{air}}{H}\left(0.68 + \frac{0.670\, Ra^{1/4}}{\left[1 + (0.492/Pr)^{9/16}\right]^{4/9}}\right), \qquad Ra = \frac{g\,|T - T_\infty|\,H^3}{T_f\,\nu\,a} .$$
 
@@ -76,7 +78,7 @@ and its orientation is often unknown. The range of the `factor` in the [manifest
 |---|---|
 | left camera | 17.9 K |
 | board, behind the left half of the bar | 17.3 K |
-| bar, left half, back and front | 16.3 and 16.2 K |
+| bar, left half, back and front | 16.2 and 16.2 K |
 | right camera | 16.1 K |
 | bar, right half, back and front | 13.9 and 13.9 K |
 
@@ -111,11 +113,15 @@ of the heat flow quadratically. For a fin with $mL = 0.68$ (*computed here*):
 | Error of the heat flow | −6.6 % | −1.8 % | −0.4 % | −0.1 % |
 
 The error can be estimated without a second calculation. Let $l$ be the length of one element. Then $(ml)^2$ is the conductance of its surface divided by the conductance to the next
-element, and the heat flow is too small by a fraction between $(ml)^2/8$ for a long fin and $(ml)^2/6$ for a short one (*derived here* from the difference equations). A part described by a single
-temperature loses too much heat instead, by $(mL)^2/3$ if it is short.
+element, and if it is small, the heat flow is too small by a fraction between $(ml)^2/8$ for a long fin and $(ml)^2/6$ for a short one (*derived here* from the difference equations). A part
+described by a single temperature loses too much heat instead, by about $(mL)^2/3$.
 
-**The library checks both** for every node that belongs to a part and has a surface: the Biot number with the thickness of the part, and $(ml)^2$. Above 0.1 it warns. The error of the heat flow is
-then up to 2 % for a divided part and about 3 % for a single node. A board or another lump has no dimensions and is not checked.
+**The library checks both** for every node that belongs to a part and has a surface: the Biot number with the thickness of the part, and $(ml)^2$. Above 0.1 it warns. Below, the error of the heat flow is
+at most 2 % for a divided part and about 3 % for a single node. The length $l$ of a node is estimated from the distances between the nodes of the part. A bar that is divided only into a front and a
+back side, as bending requires, is still as long as before, and is reported.
+
+Three things are not checked: a board or another lump, which has no dimensions; a part that is cooled only through its joints; and heat that enters a part at one end and leaves it at the other,
+which needs several nodes even if the surface plays no role.
 
 **For bending**, one node per section is never enough. A part that can bend needs nodes on both sides, see [The linear thermal
 response](response.md#what-a-layer-of-constant-temperature-loses).

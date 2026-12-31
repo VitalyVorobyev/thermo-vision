@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
-use nalgebra::{DMatrix, DVector};
-use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Material, NodeBody, Part, Quantity};
+use nalgebra::{Cholesky, DMatrix, DVector, Dyn};
+use thermo_vision_device::{
+    AMBIENT, AMBIENT_RANGE, Coupling, Device, Film, Material, NodeBody, Part, Quantity,
+};
 use thiserror::Error;
 
-use crate::air::{self, Coefficient, LARGEST_RAYLEIGH};
+use crate::air::{self, AIR_RANGE, Coefficient, LARGEST_RAYLEIGH};
 use crate::{NodeCheck, SMALL_RATIO, Warning};
 
 /// A Newton step below this size in kelvin ends the iteration. The step after it would be of the order of
@@ -17,8 +19,13 @@ const ROUNDING_STEP: f64 = 1e-6;
 
 const MOST_ITERATIONS: usize = 100;
 
-/// Ambient temperatures for which the air data are used, in kelvin.
-const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
+/// A node whose way to the surroundings is worse than its other paths by more than this factor is
+/// refused. Up to there, rounding leaves about nine of sixteen digits.
+const WORST_RATIO: f64 = 1e-7;
+
+/// Conduction runs along a part if its cross-section is not much larger than the mean section of the part,
+/// volume over length. Conduction from one layer to the next has a much larger one.
+const ALONG_SECTION: f64 = 1.5;
 
 /// The physical loads of a device.
 #[derive(Debug, Clone, PartialEq)]
@@ -71,10 +78,21 @@ pub enum ThermalError {
         /// The temperature.
         value: f64,
     },
-    /// No temperatures balance the heat. A cooler that takes more heat than can flow in has no steady
-    /// state.
+    /// The way from a node to the surroundings is so much worse than its other paths that rounding would
+    /// decide its temperature.
     #[error(
-        "no steady state found; the heat of the worst node is out of balance by {imbalance:e} W"
+        "node `{node}` is connected to its neighbours more than ten million times better than to the \
+         surroundings, too much to compute its temperature; merge it with a neighbour"
+    )]
+    TooDifferentConductances {
+        /// Id of one of the nodes.
+        node: String,
+    },
+    /// The iteration did not arrive at a balance of heat. Usually there is none, because a cooler takes
+    /// more heat than can flow in.
+    #[error(
+        "no steady state found, the worst node is out of balance by {imbalance:.1e} W; does a cooler \
+         take more heat than can flow in?"
     )]
     NoSteadyState {
         /// Largest imbalance of a node in watts.
@@ -174,9 +192,11 @@ impl<'d> ThermalNetwork<'d> {
             let no_steady_state = ThermalError::NoSteadyState {
                 imbalance: residual.amax(),
             };
-            let Some(factor) = self.slope(&rise, ambient).cholesky() else {
+            let slope = self.slope(&rise, ambient);
+            if slope.iter().any(|entry| !entry.is_finite()) {
                 return Err(no_steady_state);
-            };
+            }
+            let factor = self.factor(slope)?;
             let step = factor.solve(&residual);
             let size = step.amax();
             if size <= SMALL_STEP {
@@ -326,6 +346,31 @@ impl<'d> ThermalNetwork<'d> {
         slope
     }
 
+    /// Cholesky factor of [`Self::slope`], refused if rounding decides one of its pivots.
+    ///
+    /// The square of a pivot is a difference from the diagonal: what is left of the conductances of a node
+    /// when all earlier nodes are free to follow it. It is positive, so a factor that does not exist has
+    /// lost it as well.
+    fn factor(&self, slope: DMatrix<f64>) -> Result<Cholesky<f64, Dyn>, ThermalError> {
+        let diagonal = slope.diagonal();
+        let is_lost = |factor: &Cholesky<f64, Dyn>, node: usize| {
+            factor.l_dirty()[(node, node)].powi(2) < WORST_RATIO * diagonal[node]
+        };
+        let leading = |count: usize| slope.view((0, 0), (count, count)).into_owned().cholesky();
+        let lost = match slope.clone().cholesky() {
+            Some(factor) => match (0..self.node_count()).find(|&node| is_lost(&factor, node)) {
+                None => return Ok(factor),
+                Some(node) => node,
+            },
+            None => (0..self.node_count())
+                .find(|&node| leading(node + 1).is_none())
+                .unwrap_or_default(),
+        };
+        Err(ThermalError::TooDifferentConductances {
+            node: self.device.manifest().thermal.nodes[lost].id.clone(),
+        })
+    }
+
     fn state(&self, rise: &DVector<f64>, ambient: f64) -> SteadyState {
         let mut warnings = Vec::new();
         let checks = self.node_checks(rise, ambient, &mut warnings);
@@ -346,14 +391,10 @@ impl<'d> ThermalNetwork<'d> {
         warnings: &mut Vec<Warning>,
     ) -> Vec<NodeCheck> {
         let nodes = &self.device.manifest().thermal.nodes;
-        let part_of = |node: Option<usize>| match &nodes[node?].body {
-            NodeBody::Part { part, .. } => Some(part.as_str()),
-            NodeBody::Lump { .. } => None,
-        };
         let paths: Vec<_> = self.paths(rise, ambient).collect();
         let mut checks = Vec::new();
         for (node, entry) in nodes.iter().enumerate() {
-            let Some(id) = part_of(Some(node)) else {
+            let NodeBody::Part { part: id, .. } = &entry.body else {
                 continue;
             };
             let mut surfaces = 0.0;
@@ -369,7 +410,7 @@ impl<'d> ThermalNetwork<'d> {
             if surfaces == 0.0 {
                 continue;
             }
-            let (part, material) = self.parts[id];
+            let (part, material) = self.parts[id.as_str()];
             let Some(conductivity) = &material.conductivity else {
                 warnings.push(Warning::NotChecked {
                     node: entry.id.clone(),
@@ -377,27 +418,11 @@ impl<'d> ThermalNetwork<'d> {
                 });
                 continue;
             };
-            // The weakest conduction to another node of the same part.
-            let inside = self
-                .couplings()
-                .iter()
-                .zip(&paths)
-                .filter(|(coupling, (a, b, _))| {
-                    matches!(coupling, Coupling::Conduction { .. })
-                        && (*a == Some(node) || *b == Some(node))
-                        && part_of(*a) == Some(id)
-                        && part_of(*b) == Some(id)
-                })
-                .map(|(_, (_, _, conductance))| conductance.secant)
-                .reduce(f64::min)
-                .unwrap_or_else(|| {
-                    let length = part.shape.length();
-                    conductivity.value * part.shape.volume() / (length * length)
-                });
+            let (extent, volume) = self.region(node, part);
             let check = NodeCheck {
                 node,
                 across: largest_coefficient * part.shape.thickness() / conductivity.value,
-                along: surfaces / inside,
+                along: surfaces * extent * extent / (conductivity.value * volume),
             };
             if check.across > SMALL_RATIO {
                 warnings.push(Warning::ThickNode {
@@ -414,6 +439,52 @@ impl<'d> ThermalNetwork<'d> {
             checks.push(check);
         }
         checks
+    }
+
+    /// Extent of a node along its part in metres, estimated, and its volume in m³.
+    ///
+    /// The manifest does not say where a node lies, only how far apart nodes are. In a part that is divided
+    /// along its length, the way between the two outermost nodes is the length of the part without half of
+    /// each of them. This gives the ratio of extent to weight, also for unequal nodes. Two nodes on both
+    /// sides of a bar have no conduction *along* it between them, so each gets the whole length.
+    fn region(&self, node: usize, part: &Part) -> (f64, f64) {
+        // The weights of the nodes of this part.
+        let weights: Vec<Option<f64>> = self
+            .device
+            .manifest()
+            .thermal
+            .nodes
+            .iter()
+            .map(|node| match &node.body {
+                NodeBody::Part { part: id, weight } if *id == part.id => Some(*weight),
+                _ => None,
+            })
+            .collect();
+        let length = part.shape.length();
+        let section = part.shape.volume() / length;
+        let mut neighbours = vec![Vec::new(); weights.len()];
+        for (coupling, &ends) in self.couplings().iter().zip(&self.ends) {
+            if let Coupling::Conduction {
+                length: step, area, ..
+            } = coupling
+                && let (Some(a), Some(b)) = ends
+                && weights[a].is_some()
+                && weights[b].is_some()
+                && *area <= ALONG_SECTION * section
+            {
+                neighbours[a].push((b, *step));
+                neighbours[b].push((a, *step));
+            }
+        }
+        // In a chain, the node furthest from any node is one end, and the node furthest from there the other.
+        let (first, _) = furthest(&neighbours, node);
+        let (last, way) = furthest(&neighbours, first);
+        let weight = |node: usize| weights[node].expect("only nodes of the part have neighbours");
+        let share = weight(node) / weights.iter().flatten().sum::<f64>();
+        let ratio = 2.0 * (length - way) / (weight(first) + weight(last));
+        // A node is at least as long as its share of a part that is divided along its length only.
+        let extent = (ratio * weight(node)).max(share * length).min(length);
+        (extent, share * part.shape.volume())
     }
 
     /// Is every value used at temperatures for which it is meant?
@@ -445,10 +516,16 @@ impl<'d> ThermalNetwork<'d> {
                 film: Film::Natural { height, .. },
                 ..
             } = coupling
+                && let Some(node) = ends().next()
             {
-                let rayleigh = ends()
-                    .map(|node| air::rayleigh(*height, node, ambient))
-                    .fold(0.0, f64::max);
+                let temperature = 0.5 * (node + ambient);
+                if !AIR_RANGE.contains(&temperature) {
+                    warnings.push(Warning::UnusualAir {
+                        coupling: coupling.id().to_owned(),
+                        temperature,
+                    });
+                }
+                let rayleigh = air::rayleigh(*height, node, ambient);
                 if rayleigh > LARGEST_RAYLEIGH {
                     warnings.push(Warning::TurbulentAir {
                         coupling: coupling.id().to_owned(),
@@ -485,4 +562,27 @@ fn conductivity(material: &Material) -> &Quantity {
         .conductivity
         .as_ref()
         .expect("a valid device has the conductivity of every part that conducts")
+}
+
+/// The vertex with the longest of the shortest ways from `start`, and that way.
+fn furthest(neighbours: &[Vec<(usize, f64)>], start: usize) -> (usize, f64) {
+    let mut ways = vec![f64::INFINITY; neighbours.len()];
+    ways[start] = 0.0;
+    let mut pending = vec![start];
+    while let Some(vertex) = pending.pop() {
+        for &(next, step) in &neighbours[vertex] {
+            let way = ways[vertex] + step;
+            if way < ways[next] {
+                ways[next] = way;
+                pending.push(next);
+            }
+        }
+    }
+    let mut furthest = (start, 0.0);
+    for (vertex, way) in ways.into_iter().enumerate() {
+        if way.is_finite() && way > furthest.1 {
+            furthest = (vertex, way);
+        }
+    }
+    furthest
 }

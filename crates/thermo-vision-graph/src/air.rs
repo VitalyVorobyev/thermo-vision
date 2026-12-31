@@ -29,26 +29,38 @@ pub(crate) fn radiation(emissivity: f64, surface: f64, ambient: f64) -> Coeffici
     }
 }
 
-/// Dry air at 1 atm and temperature `t`: a value and its relative change per kelvin.
+/// Film temperatures in kelvin for which the air data are used without a warning. The source says only that
+/// its formulas fail at "very high and very low temperatures"; these limits are our judgement.
+pub(crate) const AIR_RANGE: std::ops::RangeInclusive<f64> = 200.0..=400.0;
+
+/// Dry air at 1 atm: properties at one temperature, and the relative change of two of them per kelvin.
+///
+/// Viscosity and conductivity are Eqs. 51 and 53 of the U.S. Standard Atmosphere, 1976.
 struct Air {
     conductivity: f64,
     conductivity_slope: f64,
-    /// Dynamic viscosity, Sutherland's law.
+    /// Dynamic viscosity.
     viscosity: f64,
     viscosity_slope: f64,
     density: f64,
 }
 
 impl Air {
-    const SPECIFIC_HEAT: f64 = 1006.0;
+    const GAS_CONSTANT: f64 = 287.053;
+
+    /// Of an ideal gas of two-atomic molecules.
+    const SPECIFIC_HEAT: f64 = 3.5 * Self::GAS_CONSTANT;
 
     fn at(t: f64) -> Self {
+        let root = t * t.sqrt();
+        let s = 245.4 * libm::exp10(-12.0 / t);
+        let s_slope = s * std::f64::consts::LN_10 * 12.0 / (t * t);
         Self {
-            conductivity: 0.02624 * libm::pow(t / 300.0, 0.8646),
-            conductivity_slope: 0.8646 / t,
-            viscosity: 1.458e-6 * t * t.sqrt() / (t + 110.4),
+            conductivity: 2.646_38e-3 * root / (t + s),
+            conductivity_slope: 1.5 / t - (1.0 + s_slope) / (t + s),
+            viscosity: 1.458e-6 * root / (t + 110.4),
             viscosity_slope: 1.5 / t - 1.0 / (t + 110.4),
-            density: 101_325.0 / (287.05 * t),
+            density: 101_325.0 / (Self::GAS_CONSTANT * t),
         }
     }
 }
@@ -94,6 +106,20 @@ pub(crate) fn natural_convection(height: f64, surface: f64, ambient: f64) -> Coe
 mod tests {
     use super::*;
 
+    /// Sea level values printed in Table 10 of the U.S. Standard Atmosphere, 1976.
+    #[test]
+    fn air_at_sea_level() {
+        let air = Air::at(288.15);
+        for (found, printed) in [
+            (air.conductivity, 2.5326e-2),
+            (air.viscosity, 1.7894e-5),
+            (air.density, 1.2250),
+            (air.viscosity / air.density, 1.4607e-5),
+        ] {
+            assert!((found / printed - 1.0).abs() < 3e-5, "{found} {printed}");
+        }
+    }
+
     /// Evidence A: Example 8.1 of Lienhard & Lienhard (2024), p. 421, a wall of 0.3 m at 50 °C in air at
     /// 20 °C. The book prints 4.22 W/(m² K) and takes the air data from its own table, hence 0.5 %.
     #[test]
@@ -107,8 +133,17 @@ mod tests {
     #[test]
     fn no_difference() {
         let h = natural_convection(0.03, 300.0, 300.0);
-        assert!((h.secant - 0.68 * 0.02624 / 0.03).abs() < 1e-12);
+        assert!((h.secant - 0.68 * Air::at(300.0).conductivity / 0.03).abs() < 1e-12);
         assert_eq!(h.secant, h.tangent);
+    }
+
+    /// Air rising along a warm wall and sinking along a cold one are mirror images at the same film
+    /// temperature.
+    #[test]
+    fn a_cold_wall_mirrors_a_warm_one() {
+        let warm = natural_convection(0.03, 310.0, 290.0).secant;
+        let cold = natural_convection(0.03, 290.0, 310.0).secant;
+        assert_eq!(warm, cold);
     }
 
     /// The error of a central difference falls with the square of the step until rounding takes over, so

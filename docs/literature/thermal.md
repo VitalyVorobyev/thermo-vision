@@ -77,6 +77,12 @@ parametric convective boundary conditions: focus on machine tools", *Computation
 - Crank-Nicolson: second order and unconditionally stable, but the amplification factor can approach unity in
   magnitude, which can cause difficulties (p. 19).
 
+**ussa-1976.** NOAA, NASA, USAF, *U.S. Standard Atmosphere, 1976*, NOAA-S/T 76-1562, Washington DC, 1976. Open (NTRS 19770009539). Access: partial
+(pp. 19-20 and the errata sheet).
+- Dry air: `mu = 1.458e-6 T^1.5/(T + 110.4)` (Eq. 51), `k = 2.64638e-3 T^1.5/(T + 245.4 x 10^(-12/T))` (Eq. 53), p. 19. At 288.15 K 1.7894e-5
+  kg/(m s) and 2.5326e-2 W/mK (Table 10, p. 20). Table 2 prints 110 for the constant 110.4 (errata).
+- Limitation: no temperature range is given, only that Eq. 51 fails at very high and very low temperatures.
+
 ### 1.2 Contact conductance
 
 **yovanovich-2005.** M. M. Yovanovich, "Four decades of research on thermal contact, gap, and joint resistance in
@@ -248,17 +254,17 @@ Checked by an independent Runge-Kutta run (agreement 1e-11 at 300 s). Forward Eu
 
 **T5. Camera box with convection and radiation (non-linear).** `P = A [h_c(dT) dT + eps sigma (T^4 - Ta^4)]`, h_c from Churchill-Chu
 Eq. 8.13a with H = 29 mm on all faces (an approximation: horizontal faces and the mount are treated as vertical plates).
-Box 60.3 x 29 x 29 mm, A = 8.6768e-3 m2, Ta = 296.15 K, air by Sutherland's law.
+Box 60.3 x 29 x 29 mm, A = 8.6768e-3 m2, Ta = 296.15 K, air by ussa-1976.
 
 | P, W | eps | dT, K | h_c | h_r, W/m2K | dT/P, K/W |
 |---|---|---|---|---|---|
 | 1 | 0.9 | 9.716 | | | 9.72 |
-| 2.5 | 0.9 | 21.477 | 7.508 | 5.907 | 8.59 |
-| 4 | 0.9 | 31.965 | | | 7.99 |
-| 2.5 | 0.05 | 33.403 | 8.277 | 0.348 | 13.36 |
+| 2.5 | 0.9 | 21.475 | 7.510 | 5.907 | 8.59 |
+| 4 | 0.9 | 31.959 | | | 7.99 |
+| 2.5 | 0.05 | 33.392 | 8.280 | 0.348 | 13.36 |
 
 The resistance falls with power, and bare metal instead of paint adds 55 %. Compare within 1 %, since it depends on
-air property formulas. Our correlation code gives 4.227 against 4.22 W/m2K in the textbook's Example 8.1 (p. 421).
+air property formulas. Our correlation code gives 4.228 against 4.22 W/m2K in the textbook's Example 8.1 (p. 421).
 
 **T6. Radiation linearisation.** `h_r = 4 eps sigma Tm^3` with Tm the mean of the two temperatures: error -0.007, -0.107, -0.40 % at
 dT = 5, 20, 40 K. With the ambient temperature instead of the mean: -2.5, -9.6, -18.1 %.
@@ -310,7 +316,7 @@ brackets); S = swyt-1994 Table 1 (range over handbooks) unless noted. A dash mea
 | h, free convection, vertical plate 30 mm, dT 5-30 K | 5.4-8.0 W/m2K | derived here, Eq. 8.13a |
 | h, same, 100 mm / 300 mm | 3.7-5.7 / 2.8-4.2 W/m2K | derived here |
 | h, radiation, black, 20-60 C surfaces | 6.0-7.2 W/m2K, times emissivity | derived here |
-| Air gap 2 / 5 / 10 mm (dT 20 K) | 13.3 / 5.3 / 2.7 W/m2K, conduction only | derived here (Ra 14 / 218 / 1741) |
+| Air gap 2 / 5 / 10 mm (dT 20 K) | 13.3 / 5.3 / 2.7 W/m2K, conduction only | derived here (Ra 14 / 217 / 1737) |
 | Contact, Al-Al, 1-10 atm, in air | 2200-12 000 W/m2K | lienhard-2024 Table 2.1 |
 | Contact, steel-steel, in air | 2000-3700 W/m2K | same |
 | Contact, Al-Al, low pressure, vacuum | 100-400 W/m2K | same |

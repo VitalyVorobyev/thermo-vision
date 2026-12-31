@@ -8,6 +8,10 @@ pub const VERSION: u32 = 1;
 /// The name that stands for the surroundings where a coupling expects a node.
 pub const AMBIENT: &str = "ambient";
 
+/// Possible ambient temperatures in kelvin. Below, air condenses, and a lower number is most likely in °C.
+/// Above, no camera works.
+pub const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
+
 /// Description of a device. All numbers are in SI units, temperatures in kelvin.
 ///
 /// Elements are lists with an `id` that is unique within its list. An id consists of ASCII letters, digits, `_` and
