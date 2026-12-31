@@ -1,0 +1,52 @@
+# Material and boundary data
+
+**Question.** Which numbers go in, and how well are they known?
+
+## Metals, glass and silicon near 20 °C
+
+| Material | Conductivity, W/(m K) | Heat capacity, J/(kg K) | Expansion, ppm/K | Source |
+|---|---|---|---|---|
+| Aluminium 6061-T6 | 154 to 167 | 896 to 943 | 22.0 to 23.4 | L, N, S |
+| Aluminium, alloy unknown | 130 to 237 | 841 to 905 | 22.4 to 25 | L, S |
+| Carbon steel | 54 to 64 | 434 to 465 | 10.7 to 15.2 | L, S |
+| Stainless steel 304 | 13.8 to 15.1 | 400 to 471 | 14.7 to 17.3 | L, N, S |
+| Stainless steel, type unknown | – | – | 10.6 to 17.8 | S |
+| Invar 36 | 13.8 | – | 0.13 to 2.0 | N, S |
+| Ti-6Al-4V | 7.1 to 7.4 | 580 | 7.7 | L, N |
+| Glass N-BK7 | 1.11 | 858 | 7.1 | D |
+| Silicon | 153 | 705 | 2.56 | L, W |
+
+L: [Lienhard & Lienhard (2024)](references.md#lienhard-2024). N: [NIST](references.md#nist-materials) fits, evaluated by us at 293 K. S: [Swyt
+(1994)](references.md#swyt-1994), a range over handbooks. D: [Schott datasheet](references.md#schott-datasheets). W: [Swenson (1983)](references.md#swenson-1983).
+
+## What the ranges mean
+
+**"Steel" is not a material.** According to [Swyt (1994)](references.md#swyt-1994), a part known only as carbon steel, stainless steel or cast iron has an expansion coefficient uncertain by
+5 to more than 10 ppm/K. If the composition is known, 6 to 9 % remain. A measurement on the part itself reaches 0.3 %.
+
+**Invar is not zero.** Its expansion ranges from 0.13 to 2.0 ppm/K depending on how it was processed. It can become negative after cold working and changes with time.
+
+**Circuit boards are two materials.** Along the board, copper carries the heat; through it, the resin decides. For a 1.6 mm board with 70 µm of copper in total, layer formulas give 17.3 W/(m K) in the
+plane and 0.26 through the thickness (*computed here*). Data sheets often do not say which direction they mean. [Lechleiter & Jannot](references.md#lechleiter-jannot)
+measured a laminate whose sheet value was 20 to 40 % too high. Open sources disagree by 60 % about the heat capacity.
+
+**Plastics follow their filler and the temperature.** [Rae (2024)](references.md#rae-2024) measured eleven polymers and found 59 ppm/K for polycarbonate and 74 for acrylic near room temperature. Glass fibres
+reduce such values strongly, and differently in different directions. Values for filled plastics and adhesives must come from the supplier. We have no
+source for them that is good enough for a default.
+
+## Boundary values
+
+| Quantity | Value | Source |
+|---|---|---|
+| Natural convection, wall of 30 mm, 5 to 30 K | 5.4 to 8.0 W/(m²K) | computed here |
+| The same, 300 mm | 2.8 to 4.2 W/(m²K) | computed here |
+| Radiation, surface at 20 to 60 °C, surroundings at 20 °C | 5.7 to 7.0 W/(m²K) × emissivity | computed here |
+| Aluminium on aluminium, 1 to 10 bar, in air | 2 200 to 12 000 W/(m²K) | Lienhard & Lienhard |
+| Steel on steel, in air | 2 000 to 3 700 W/(m²K) | Lienhard & Lienhard |
+| One small screw at 1.1 N m | about 1 W/K (nickel-plated, vacuum) | [Hasselström & Nilsson (2012)](references.md#hasselstrom-2012) |
+
+## Rules for the library
+
+- Every value has a source, a range and the temperature for which it holds.
+- A value without a source is marked as assumed, and stays marked in every result that depends on it.
+- For Invar, laminates, adhesives and filled plastics there is no silent default.

@@ -1,0 +1,14 @@
+# Decisions
+
+One page per decision that had a real alternative. Edit the page when the decision changes; git keeps the old text.
+
+| Id | Decision |
+|---|---|
+| [D-001](001-drift-is-a-function-of-state.md) | Drift is a function of the thermal state, not of one temperature |
+| [D-002](002-thermal-response.md) | Both tiers produce one linear `ThermalResponse` |
+| [D-003](003-network-and-tree.md) | Heat uses a network, mechanics a tree |
+| [D-004](004-scale-and-focus.md) | Image scale and focus are separate effects of a lens |
+| [D-005](005-dependencies.md) | What may be depended on, and how it is pinned |
+| [D-006](006-fem-boundary.md) | thermo-fem owns the field format and solver parity |
+| [D-007](007-budget-terms.md) | The budget separates repeatable, uncertain and non-repeatable drift |
+| [D-008](008-manifest-semantics.md) | Meaning of ranges, reference state and version in the manifest |

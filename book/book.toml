@@ -1,0 +1,19 @@
+[book]
+title = "thermo-vision: How Temperature Changes a Camera Measurement"
+description = "Models, algorithms and literature behind thermo-vision."
+authors = ["Vitaly Vorobyev"]
+language = "en"
+src = "src"
+
+[build]
+create-missing = false
+
+# Renders $...$ and $$...$$ to KaTeX HTML at build time.
+[preprocessor.katex]
+after = ["links"]
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/VitalyVorobyev/thermo-vision"
+site-url = "/thermo-vision/"
