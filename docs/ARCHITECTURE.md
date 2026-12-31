@@ -1,22 +1,79 @@
-# Architecture — `thermo-vision`
+# Architecture
 
-## Workspace Layout
-- `crates/thermo-graph` (Rust + WASM): Tier 1 kinematic-thermal tree. Computes perturbed extrinsics $\Delta R(T), \Delta t(T)$ and intrinsics $\Delta K(T)$ in real time.
-- `crates/fem-bridge` (Rust): Tier 2 adapter. Talks to external solvers (CalculiX, `thermo-fem`) via the shared solver-agnostic I/O contract. Extracts rigid 6-DoF pose deltas for camera/lens mounting faces from nodal displacement fields using SVD (Kabsch algorithm) and fits temperature-interpolation curves.
-- `crates/optics-drift` (Rust): Connects mechanical/thermal perturbations to the existing Vision Metrology & Calibration libraries (epipolar error, 3D triangulation error maps, compensation LUT/polynomial fitting).
-- `crates/cad-prep` (CLI / Python-or-Rust wrapper): Preprocesses `STEP` assemblies (via OpenCASCADE/Gmsh) into:
-  1. `glTF/GLB` with preserved part/face IDs for the web UI.
-  2. `.msh` with matching physical groups for FEM.
-  3. A compact assembly summary JSON for agent-assisted scene setup.
-- `web/` (React + TypeScript + Three.js / R3F): Interactive engineering UI.
+## The chain
 
-## Core Data Flow
-1. **Import & Setup:** `STEP` → `cad-prep` → `glTF` + `.msh` + assembly JSON → Agent generates draft **Device Manifest** (materials, heat loads, BCs, optical mount faces) → User verifies/edits in React UI.
-2. **Simulate:**
-   - *Tier 1:* Runs directly in-browser via WASM as the user drags temperature / power sliders.
-   - *Tier 2:* Runs headless FEM across a temperature sweep, then `fem-bridge` extracts 6-DoF mount poses and feeds them into the exact same `optics-drift` pipeline.
-3. **Analyze & Export:**
-   - Interactive 3D deformation & temperature overlay.
-   - **Sensitivity (Tornado) Chart:** Ranks which component/effect causes the largest measurement error.
-   - **Sim-vs-Lab Overlay:** Import real climate-chamber CSV logs to compare against simulation and calibrate effective parameters.
-   - **Compensation Export:** Generate polynomial/LUT models for $\Delta K(T), \Delta R(T), \Delta t(T)$ ready for the calibration library.
+```text
+Device Manifest ──► tier 1: thermal network + mechanical tree ─┐
+ (JSON, SI)                                                     ├─► ThermalResponse ──► camera drift ──► measurement error
+STEP ─► mesh ─────► tier 2: FEM fields from thermo-fem ────────┘    (one contract)      K, pose, blur    budget, compensation
+```
+
+Everything right of `ThermalResponse` is the same for both tiers. That is the main structural rule.
+
+## Crates
+
+A crate is created when a task needs it, not before. Arrows of dependency point only upwards in this table.
+
+| Crate (`thermo-vision-…`) | Holds | Exists |
+|---|---|---|
+| `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | no |
+| `graph` | thermal network, mechanical tree, `ThermalResponse` | no |
+| `optics` | thermal laws of lens, barrel and sensor; drifted `CameraParams` and `CalibratedRig` | no |
+| `study` | measurement error, error budget, uncertainty, compensation | no |
+| `cli` | the program `thermo-vision` | no |
+| `wasm`, then `web/` | browser kernel, React studio | no |
+| `fem` | thermo-fem fields → `ThermalResponse` | no |
+| `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
+| `xtask` | repository tasks | yes |
+
+`device`, `graph` and `optics` compile to wasm and do no I/O. The files are read by the CLI or the host page.
+
+## Shared types
+
+**Device Manifest.** One versioned JSON document: parts and materials, thermal nodes and couplings, heat sources, the
+mechanical tree, cameras with their optics, the reference state. Unknown fields are errors. Every physical value has
+`value`, `range` and `source`, where the source is `measured`, `datasheet`, `literature` or `assumed`.
+
+**`ThermalResponse`.** The reference state, the operating point of the linearisation, an ordered list of named loads
+(ambient temperature, each heat source), and per unit load: the small motion of every named frame (6 numbers) and the
+temperature change of every named node. Steady state gives one matrix; a transient gives one per time sample. It also states its
+range of validity and contact assumptions ([D-002](decisions/002-thermal-response.md)). Tier 2 adds, per frame, the residual of the rigid fit.
+
+**Drift.** For a load vector: per camera the change of intrinsics, of focus and of the camera pose in the rig. Never a
+function of one temperature ([D-001](decisions/001-drift-is-a-function-of-state.md)). Scale and focus are separate
+([D-004](decisions/004-scale-and-focus.md)).
+
+**Budget.** Repeatable drift per cause, its uncertainty, and a non-repeatable term, kept apart
+([D-007](decisions/007-budget-terms.md)).
+
+## Two structures inside tier 1
+
+- The **thermal network** is a general graph: nodes with heat capacity, conductances between them, convection and radiation
+  to ambient, sources. Loops are normal.
+- The **mechanical tree** has one path from the rig's base to each camera frame. A link expands with its mean temperature
+  and bends with its through-thickness gradient, both read from network nodes. A part held at several places is not a tree:
+  it is refused with an error that names the part ([D-003](decisions/003-network-and-tree.md)).
+
+## Reused libraries
+
+| From | Used for |
+|---|---|
+| `vision-calibration` 1.9 (crates.io) | `CameraParams`, `CalibratedRig`, `mvg::triangulation::triangulate`, `mvg::metrology`, `mvg::rectification::rectify`, `mvg::residuals::sampson_distance`, `analysis::projection_difference`, `optim::problem` for least-squares fits with covariance |
+| `etendue-optics` (git tag) | `Lens`, `CameraOptics`, defocus and `blur_budget` |
+| `@vitavision/*` (npm, from lab-ui) | the studio's components, charts and 3D scene |
+| thermo-fem | problem and result documents, load cases, solver parity |
+
+Gaps and their state are in [`upstream.md`](upstream.md).
+
+**Measurement error** needs no new geometry: project points through the drifted rig, triangulate with the calibrated rig,
+subtract.
+
+## Invariants
+
+1. Superposition: for a fixed operating point, the response to a sum of loads is the sum of the responses. Tested.
+2. Energy balance: at steady state, the heat entering equals the heat leaving. Tested.
+3. Results do not depend on the choice of the mechanical root: only relative poses between cameras, or to a named datum,
+   are reported.
+4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
+   moves for a scene scaled alike.
+5. Native and wasm give the same numbers.

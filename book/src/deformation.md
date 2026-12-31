@@ -1,0 +1,115 @@
+# Deformation
+
+**Question.** Given the temperatures in a device, how do its camera mounts move?
+
+## Heat moves parts, motion does not heat them
+
+Expansion follows temperature, but the work of deformation changes the temperature by a negligible amount, and the motion is so
+slow that inertia plays no role. Temperature can be solved first and deformation afterwards. [Hernández-Becerro et al.
+(2020)](references.md#hernandez-becerro-2020) and [Naumann et al. (2016)](references.md#naumann-2016) justify this **one-way
+coupling** for machine tools. Cameras deform just as slowly.
+
+## Three cases that explain most of it
+
+### Uniform temperature: a body only grows
+
+A body of one material that is free to expand changes its size and keeps its shape. Two points at a distance $L$ move apart by
+
+$$\Delta L = \alpha\, L\, \Delta T .$$
+
+All angles stay the same. 50 mm of aluminium grow by 12 µm for 10 K.
+
+### Temperature gradient: a body bends
+
+Let the temperature vary linearly through the thickness, $T = G z$. The displacement
+
+$$u = \alpha G \left( xz,\; yz,\; \tfrac12\left(z^2 - x^2 - y^2\right) \right)$$
+
+has equal expansion in all directions at every point and no shear, so it causes no stress. It is therefore the exact solution for a
+free body of *any* shape (*derived here*). A plate of thickness $h$ with the temperature difference $\Delta T_h$ between its faces takes
+the curvature
+
+$$\kappa = \frac{\alpha\, \Delta T_h}{h},$$
+
+and its ends turn against each other by $\kappa L$. With 2 K across 5 mm of aluminium and a length of 60 mm, that is 576 µrad,
+and the middle rises by 17 µm.
+
+This case is also a strict test for a finite element model. Its displacement is a quadratic polynomial, so quadratic elements must
+give it without error on any mesh.
+
+### Two materials: a bonded pair bends without any gradient
+
+[Timoshenko (1925)](references.md#timoshenko-1925) gave the curvature of two bonded strips with thicknesses $t_1, t_2$, moduli $E_1, E_2$
+and expansion coefficients $\alpha_1, \alpha_2$. With $m = t_1/t_2$, $n = E_1/E_2$ and $h = t_1 + t_2$:
+
+$$\kappa = \frac{6\,(\alpha_2 - \alpha_1)\,\Delta T\,(1+m)^2}{h\left[\,3(1+m)^2 + (1 + mn)\left(m^2 + \dfrac{1}{mn}\right)\right]} .$$
+
+One millimetre of steel on one millimetre of aluminium, 10 K warmer, bends to a radius of 12 m. The silicon die of an image sensor on
+its package is such a pair, and so is a circuit board glued to a metal block.
+
+## Approaches
+
+| Approach | Exact for | Fails for |
+|---|---|---|
+| **Tree of links**: each part expands and bends, poses are chained | parts held without redundancy, with a uniform or linear temperature | closed loops, bonded layers, over-constrained mounts |
+| **Beam or plate models** with stiffness | frames and thin plates, also in loops | compact parts, local heat sources |
+| **Finite elements** | any geometry | joints whose state is unknown |
+
+A **tree** has one path from the base to each camera. No part pushes against another, so stiffness does not matter and neither does the modulus of
+elasticity. Only expansion coefficients and temperatures enter. Within its assumptions, the tree is not an approximation: both
+cases above are exact.
+
+As soon as there is a second path, the parts share a force. Two posts of different temperature that hold the same stiff plate
+settle at an average weighted by their stiffness. A tree cannot produce this value; it would return the motion of whichever
+post was listed.
+
+**Our choice.** The fast model is a tree and refuses anything else. A device with a closed loop is reported as such and belongs in a finite
+element model. A precise number from the wrong model is worse than none.
+
+## How the parts are held
+
+Two identical cameras on identical plates move differently if one is held in three radial grooves and the other in a cone, a groove
+and a flat. With three grooves the centre stays in place. With a cone, everything grows away from the cone: 40 mm from it, a
+difference of 12 ppm/K and 10 K give a shift of 4.8 µm (*derived here*). The type of mount is therefore part of the model.
+
+The most common mount in industrial cameras is the worst one for this purpose: a circuit board on four screws. It has more
+constraints than needed. The board wants to grow less than the metal behind it. Friction prevents this until the force is
+too large, and then the board slips. A simple estimate for the temperature change at which this happens is
+
+$$\Delta T_{\text{slip}} = \frac{\mu N}{E A\, |\Delta\alpha|}$$
+
+with friction coefficient $\mu$, clamping force $N$, and modulus $E$ and cross-section $A$ of the board (*derived here*, for a rigid
+block and stiff clamps). With FR-4 data from [Marsavina et al. (2020)](references.md#marsavina-2020), a section of 20 mm × 1.6 mm, and
+the assumed values $\mu = 0.2$ and $N = 200$ N, the result is 7 K, well inside a normal warm-up.
+
+[Adamczyk & Nimura (2024)](references.md#adamczyk-2024) blame this effect for the camera that did not return to its state. They
+inferred the slip and did not observe it. When they replaced the screws by flexures, the horizontal scatter halved and the
+vertical one did not improve, so the explanation is not complete.
+
+Joints also decide how well a finite element model can do. [Eliot et al. (2010)](references.md#eliot-2010) reached agreement within 10 %
+with holographic measurements of bolted and glued samples, but only after choosing the right contact: for one bolted sample, a model
+with sliding washers matched and one with fixed washers did not.
+
+## Finite elements: use quadratic ones
+
+Linear tetrahedra are too stiff in bending. In the exact gradient case above, with a bar of 100 × 10 × 5 mm, we obtained these end rotations relative
+to the exact value (*computed here*):
+
+| Element | Nodes × 3 | Rotation |
+|---|---|---|
+| Linear, one layer through the thickness | 378 | 47 % |
+| Linear, four layers | 3 075 | 80 % |
+| Linear, four finer layers | 10 935 | 88 % |
+| Quadratic, one layer | 243 | 100 % |
+
+Independent comparisons agree: [Schneider et al. (2022)](references.md#schneider-2022) find linear tetrahedra clearly worse in
+beam bending, and [Klimchik et al. (2013)](references.md#klimchik-2013) report a 12 % error for a linear and 0.1 % for a coarser quadratic mesh of a
+cantilever. A camera rotation from a mesh of linear tetrahedra is too small, and nothing in the result says so.
+
+## Limits
+
+- **Polymers change within the working range.** A sensor encapsulant measured by [Liu et al. (2025)](references.md#liu-2025) softens above 48 °C, and its
+  expansion coefficient triples there. A model with constant properties needs a stated temperature range.
+- **Local heat sources on a board** make the temperature field nonlinear in the plane. The board is then no longer free of
+  stress, and the simple formulas do not apply.
+- **Creep, moisture and ageing** are not modelled.

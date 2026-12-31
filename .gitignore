@@ -1,0 +1,8 @@
+/target
+/book/book
+node_modules/
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/
+# Papers are read locally and never redistributed.
+/papers/

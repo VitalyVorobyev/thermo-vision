@@ -1,0 +1,73 @@
+# Validation
+
+**Question.** Why should anyone believe the numbers?
+
+## Three kinds of evidence, one missing
+
+A model can be wrong in two ways. The equations may be solved wrongly, or they may be the wrong equations. Closed-form solutions and comparisons between
+solvers find the first kind of error. Only measurements find the second.
+
+**We have no measurements of our own.** Published ones replace them in part. Their weakness is always the same: the paper reports the drift, but not all
+the inputs that a prediction needs, such as the power, the materials or the distance to the object. Such a comparison is a check of plausibility. It can refute
+the model, but a match does not confirm it.
+
+## Closed-form solutions (A)
+
+| Case | What it tests |
+|---|---|
+| Conduction in series and parallel, cooling fin | steady heat network |
+| Warm-up of one body, two coupled bodies | transient heat network |
+| Heat entering equals heat leaving | assembly of the network |
+| Free expansion | growth without rotation |
+| Linear gradient in a free body | bending; exact for any shape |
+| Bimetal strip | bending of bonded parts |
+| Uniform camera, uniform temperature | no pixel moves if the scene grows alike |
+| Change of the focal length alone with $m_p = 1$ | focus changes, scale does not |
+| Sum of loads | superposition |
+
+## Published measurements (P)
+
+In order of usefulness:
+
+**Warm-up of a camera with a 105 mm lens** ([Zhou et al., 2020](references.md#zhou-2020)). The paper gives a network of four temperatures with all its coefficients, the
+measured expansion of each part per kelvin, and the measured drift. With these numbers we compute 152 ppm of scale drift from the change of
+the image distance after 100 minutes. The change of the distance to the object adds to this. The plateau of the measurement is at about 180 µε (read from a figure).
+The units of the coefficients and the object distance are not stated; we assumed minutes and kelvin. The coefficients were measured on the same camera, so this case tests an
+implementation and not the ability to predict.
+
+**Strain error of a stereo system** ([Yu & Lubineau, 2019](references.md#yu-2019)). Given are the geometry and the displacement of lens and sensor per kelvin. The expected
+value is about 32 µε/K (*our calculation*), which lies in the range of 30 to 50 µε/K that [Pan et al. (2015)](references.md#pan-2015) measured on another system. The
+published correction of the paper has to be used: a sign was wrong in the original.
+
+**Base of a scanner** ([Adamczyk et al., 2020](references.md#adamczyk-2020)). The computed change of 0.531 mm between the mounts at +25 K is the free expansion of aluminium. The measured
+length error of the scanner was about 44 ppm/K, twice as large as the expansion of the base alone. The cameras and the projector, which the paper treats as rigid,
+probably contribute the rest.
+
+**Drift of the principal distance.** A prediction for a camera with a metal barrel and a glass lens should fall into the band of these values:
+
+| Camera | Drift | Source |
+|---|---|---|
+| 28 mm lens, single-lens reflex | about 35 ppm/K | [Smith & Cope (2010)](references.md#smith-2010) |
+| 35 mm lens, airborne | about 14 ppm/K | [Daakir et al. (2019)](references.md#daakir-2019), as used by [Zhou, Rupnik et al. (2020)](references.md#zhou-uav-2020) |
+| space camera, 78 mm | 15.7 ppm/K | [Burmeister et al. (2018)](references.md#burmeister-2018) |
+| the same camera, another filter and method | −46 ppm/K | the same |
+| space camera, 549 mm | 19.5 ppm/K | the same |
+
+The value with the opposite sign belongs in the table. The authors call it puzzling. It warns against reading too much into the agreement of the others.
+
+**Star cameras on a common bench** ([Herceg et al., 2017](references.md#herceg-2017)). Years of data from three satellites follow a linear relation between a few temperatures
+and the angles between the cameras. This supports the linear model for a structure without slipping joints.
+
+**Tilt that turns round during warm-up** ([Robson et al., 2016](references.md#robson-2016)). The qualitative test: can a mount that is heated on one side first show a drift that changes its
+direction within half an hour?
+
+**Open data.** The only raw data set that we found belongs to a depth camera at controlled temperatures ([Heindl et al., 2018](references.md#heindl-2018)). We have not evaluated it.
+
+## What the evidence does not cover
+
+- Baseline and relative rotation of a stereo rig against temperature: no published measurement that we could read.
+- Any machine vision lens: no published $df/dT$.
+- Repeatability: one careful study of one camera model.
+
+A measurement that would help most is simple to describe: a stereo rig that looks at a stable target, thermometers on board, housing, mount and lens, and
+repeated warm-ups *and* changes of the ambient temperature that return to the starting point.

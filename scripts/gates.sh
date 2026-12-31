@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The checks a pull request must pass. CI runs this file, so a local pass is a CI pass.
+#
+#   scripts/gates.sh            every gate
+#   scripts/gates.sh fmt test   some of them
+#
+# Every requested gate runs, also after a failure; the last line names those that failed.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+gate_fmt() { cargo fmt --all --check; }
+gate_clippy() { cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; }
+gate_test() { cargo test --workspace --all-features --locked --quiet; }
+gate_doc() { RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked --quiet; }
+gate_text() { cargo xtask check-docs; }
+gate_deny() { cargo deny --locked check; }
+gate_book() { mdbook build book; }
+
+all=(fmt clippy test doc text deny book)
+[ $# -gt 0 ] || set -- "${all[@]}"
+
+failed=()
+for gate in "$@"; do
+    if ! declare -F "gate_$gate" >/dev/null; then
+        echo "unknown gate '$gate'; known: ${all[*]}" >&2
+        exit 2
+    fi
+    echo "== $gate"
+    "gate_$gate" || failed+=("$gate")
+done
+
+if [ ${#failed[@]} -gt 0 ]; then
+    echo "FAILED at $(git rev-parse --short HEAD): ${failed[*]}"
+    exit 1
+fi
+echo "PASSED at $(git rev-parse --short HEAD): $*"

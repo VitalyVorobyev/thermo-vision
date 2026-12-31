@@ -1,0 +1,21 @@
+name: Book tools
+description: Pinned mdbook and mdbook-katex, cached under ~/.book-tools
+
+runs:
+  using: composite
+  steps:
+    - name: Cache book tools
+      id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/.book-tools
+        key: book-tools-${{ runner.os }}-mdbook-0.4.52-katex-0.9.4
+    - name: Install book tools
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo install mdbook --version 0.4.52 --locked --root "$HOME/.book-tools"
+        cargo install mdbook-katex --version 0.9.4 --locked --root "$HOME/.book-tools"
+    - name: Put book tools on PATH
+      shell: bash
+      run: echo "$HOME/.book-tools/bin" >> "$GITHUB_PATH"
