@@ -6,7 +6,7 @@ What this project takes from the sibling repositories and what they still lack. 
 
 | Upstream | Pin | Note |
 |---|---|---|
-| `vision-calibration` | crates.io 1.9, when a crate first needs it | nalgebra 0.34. In published 1.9.0, a custom residual fails in wasm; fixed on its main branch |
+| `vision-calibration-core`, `vision-geometry` | crates.io 1.9, when a crate first needs them | nalgebra 0.34. In published 1.9.0, a custom residual fails in wasm; fixed on its main branch |
 | `etendue-optics` | git tag `v0.5.1` | not on crates.io. Issue 189: its far focus loses digits, without effect below 10 m |
 | `@vitavision/*` | npm, with the studio | React 19, Tailwind 4 |
 
