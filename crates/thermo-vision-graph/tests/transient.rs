@@ -1,7 +1,7 @@
 //! Temperatures over time against closed forms (evidence A).
 
 use nalgebra::{DMatrix, DVector};
-use thermo_vision_device::{Device, Film};
+use thermo_vision_device::{Coupling, Device, Film};
 use thermo_vision_graph::{LoadPoint, Loads, ThermalError, ThermalNetwork, Transient, Warning};
 
 mod common;
@@ -294,6 +294,121 @@ fn a_short_overload_is_reported() {
     assert!((temperature - 0.5 * (hottest + AMBIENT)).abs() < allowed(hottest - AMBIENT));
 }
 
+/// The loads that count are those that last: before and after a sudden change, but not one that has no duration.
+#[test]
+fn warnings_follow_sudden_changes() {
+    let device = |capacity: f64, height: f64| {
+        let film = Film::Natural {
+            height,
+            factor: exact(1.0),
+        };
+        let couplings = vec![surface("body", 0.01, film, 0.9)];
+        device(vec![heavy("body", capacity)], couplings, 0.0, None)
+    };
+    let warnings = |device: &Device, start: f64, history: &[LoadPoint]| {
+        run(device, &[start], history, &[1e5]).unwrap().warnings
+    };
+
+    // A wall whose air is turbulent only at the first moment after the change.
+    let wall = device(81.0, 0.712);
+    let sudden = [at(0.0, 340.0, 0.0), at(0.0, 300.0, 0.0)];
+    let found = warnings(&wall, 340.0, &sudden);
+    assert!(
+        matches!(found[..], [Warning::TurbulentAir { .. }]),
+        "{found:?}"
+    );
+    assert_eq!(found, warnings(&wall, 340.0, &sudden[1..]));
+    let later = [
+        at(0.0, 340.0, 0.0),
+        at(50.0, 340.0, 0.0),
+        at(50.0, 300.0, 0.0),
+    ];
+    assert_eq!(found, warnings(&wall, 340.0, &later));
+
+    let body = device(81.0, 0.03);
+    let no_duration = [at(0.0, 900.0, 0.0), at(0.0, 300.0, 0.0)];
+    assert_eq!(warnings(&body, 300.0, &no_duration), []);
+
+    // Hot or cold at the start only. The mean of 700 or 100 K and 296.15 K.
+    for (start, expected) in [(700.0, 498.075), (100.0, 198.075)] {
+        let found = warnings(&body, start, &[at(0.0, AMBIENT, 0.0)]);
+        let [Warning::UnusualAir { temperature, .. }] = found[..] else {
+            panic!("{found:?}")
+        };
+        assert_close(temperature, expected, 1e-12);
+    }
+}
+
+/// Two values of one coupling have a warning each, with the temperature that is furthest outside.
+#[test]
+fn every_value_has_its_own_warning() {
+    let couplings = vec![surface("body", 0.01, given(10.0), 0.9)];
+    let device = device(vec![heavy("body", 81.0)], couplings, 0.0, None);
+    let mut manifest = device.manifest().clone();
+    let Coupling::Surface {
+        film: Film::Given { coefficient },
+        emissivity,
+        ..
+    } = &mut manifest.thermal.couplings[0]
+    else {
+        panic!()
+    };
+    coefficient.valid = Some([290.0, 400.0]);
+    emissivity.valid = Some([280.0, 400.0]);
+    let device = Device::new(manifest).unwrap();
+    let found = run(&device, &[250.0], &[at(0.0, AMBIENT, 0.0)], &[1e5]).unwrap();
+    let mut names = Vec::new();
+    for warning in &found.warnings {
+        let Warning::OutsideValidity {
+            quantity,
+            temperature,
+            ..
+        } = warning
+        else {
+            panic!("{warning}")
+        };
+        assert_close(*temperature, 250.0, 1e-12);
+        names.push(*quantity);
+    }
+    assert_eq!(names, ["emissivity", "film coefficient"]);
+}
+
+/// Whether the computation succeeds does not depend on the outputs, however fast a node is.
+#[test]
+fn one_late_output_is_enough() {
+    for capacity in [1e-3, 1e-9, 1e-15] {
+        let nodes = vec![heavy("small", capacity), heavy("body", 50.0)];
+        let couplings = vec![
+            conductance("small", "body", 1.0),
+            conductance("body", "ambient", 0.1),
+        ];
+        let device = device(nodes, couplings, 1.0, None);
+        for times in [&[1e6][..], &[3e8], &[1.0, 1e6]] {
+            let found = rises(&device, &[at(0.0, AMBIENT, 1.0)], times);
+            let [small, body] = found[times.len() - 1][..] else {
+                panic!()
+            };
+            assert_close(small, 11.0, 1e-6);
+            assert_close(body, 10.0, 1e-6);
+        }
+    }
+
+    // Two bodies that are almost one: refused, as in the steady state.
+    let nodes = vec![heavy("first", 100.0), heavy("second", 100.0)];
+    let couplings = vec![
+        conductance("first", "second", 1e6),
+        conductance("second", "ambient", 0.05),
+    ];
+    let device = device(nodes, couplings, 1.0, None);
+    for times in [&[1.0][..], &[1e5]] {
+        let error = run(&device, &[AMBIENT; 2], &[at(0.0, AMBIENT, 1.0)], times).unwrap_err();
+        assert!(
+            matches!(error, ThermalError::TooDifferentConductances { .. }),
+            "{error}"
+        );
+    }
+}
+
 /// A part without a node, and one without the data for a heat capacity.
 #[test]
 fn missing_heat_capacities() {
@@ -386,6 +501,11 @@ fn impossible_inputs_are_refused() {
         let error = refuse(&[AMBIENT], &history, times);
         assert!(matches!(error, ThermalError::InvalidTime { .. }), "{error}");
     }
+    // Both times are finite, the time between them is not.
+    assert_eq!(
+        refuse(&[AMBIENT], &[at(-1e308, AMBIENT, 1.0)], &[1e308]),
+        ThermalError::InvalidTime { time: 1e308 }
+    );
     let mut swapped = history.clone();
     swapped.swap(0, 1);
     assert_eq!(

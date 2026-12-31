@@ -124,17 +124,20 @@ pub enum ThermalError {
     /// The history of the loads is empty.
     #[error("the history of the loads needs at least one point")]
     NoLoads,
-    /// A time is not finite, is earlier than the one before, or lies before the first point of the history.
-    #[error("the time {time} s is not finite, or earlier than the time before it")]
+    /// A time is not finite or out of order, or an output lies before the first point of the history.
+    #[error(
+        "the time {time} s is not possible; times are finite and in order, and outputs do not lie before \
+         the first load"
+    )]
     InvalidTime {
         /// The time in seconds.
         time: f64,
     },
-    /// The temperatures cannot be followed further. Usually a cooler takes more heat than can flow in, and
-    /// a node approaches absolute zero.
+    /// The temperatures cannot be followed further, even in the shortest steps. Either a cooler takes more heat
+    /// than can flow in and a node approaches absolute zero, or a power is far too large.
     #[error(
-        "the temperatures cannot be computed beyond {time} s; does a cooler take more heat than can \
-         flow in?"
+        "the temperatures cannot be computed beyond {time} s, because they approach absolute zero or \
+         change by too much; check the powers, above all those of coolers"
     )]
     NoTransient {
         /// The time in seconds.
@@ -463,7 +466,6 @@ impl<'d> ThermalNetwork<'d> {
         }
     }
 
-    /// Is one temperature per node enough?
     /// The checks of the nodes, and the reasons to trust these temperatures less.
     pub(crate) fn validity(
         &self,
@@ -476,6 +478,7 @@ impl<'d> ThermalNetwork<'d> {
         (checks, warnings)
     }
 
+    /// Is one temperature per node enough?
     fn node_checks(
         &self,
         rise: &DVector<f64>,

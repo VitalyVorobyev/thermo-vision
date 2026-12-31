@@ -9,9 +9,6 @@ use crate::{Transient, Warning};
 /// Largest estimated error of one step in kelvin.
 const STEP_ERROR: f64 = 1e-5;
 
-/// Shortest step, relative to the time to the next output or change of a load.
-const SHORTEST_STEP: f64 = 1e-12;
-
 const MOST_ITERATIONS: usize = 20;
 
 // One step of TR-BDF2: a trapezoidal stage up to `STAGE` of the step, then a backward difference to its end.
@@ -185,7 +182,8 @@ impl ThermalNetwork<'_> {
             warnings.add(warning);
         }
         let mut state = DVector::from_iterator(initial.len(), initial.iter().map(|t| t - zero));
-        warnings.extend(self.validity(&course.rise(&state, zero), zero).1);
+        // Refused for any choice of outputs, as in the steady state, and not only once the steps are long.
+        self.factor(self.slope(&course.rise(&state, zero), zero))?;
         let mut temperatures = Vec::with_capacity(times.len());
         let mut remaining = times.iter().copied().peekable();
         let mut record = |state: &DVector<f64>, now: f64| {
@@ -205,6 +203,10 @@ impl ThermalNetwork<'_> {
         for (from, to) in history.iter().zip(history[1..].iter().chain([&end])) {
             let (from_drive, to_drive) = (drive(&from.loads), drive(&to.loads));
             let span = to.time - from.time;
+            if span > 0.0 && next_output.is_some() {
+                let ambient = from_drive.ambient;
+                warnings.extend(self.validity(&course.rise(&state, ambient), ambient).1);
+            }
             let mut now = from.time;
             let mut now_drive = from_drive.clone();
             while now < to.time {
@@ -242,7 +244,7 @@ impl ThermalNetwork<'_> {
                     }
                     _ => {
                         proposal = growth * length;
-                        if proposal < SHORTEST_STEP * gap || now + proposal <= now {
+                        if now + proposal <= now {
                             return Err(ThermalError::NoTransient { time: now });
                         }
                     }
@@ -263,7 +265,7 @@ impl ThermalNetwork<'_> {
         let (Some(first), Some(last)) = (history.first(), history.last()) else {
             return Err(ThermalError::NoLoads);
         };
-        ordered(f64::NEG_INFINITY, history.iter().map(|point| point.time))?;
+        ordered(first.time, history.iter().map(|point| point.time))?;
         ordered(first.time, times.iter().copied())?;
         for point in history {
             self.check(&point.loads)?;
@@ -342,11 +344,11 @@ impl ThermalNetwork<'_> {
     }
 }
 
-/// Every time must be finite and not earlier than the one before.
+/// Every time must be at a finite distance from `start` and not earlier than the one before.
 fn ordered(start: f64, times: impl Iterator<Item = f64>) -> Result<(), ThermalError> {
     let mut before = start;
     for time in times {
-        if !time.is_finite() || time < before {
+        if !(time - start).is_finite() || time < before {
             return Err(ThermalError::InvalidTime { time });
         }
         before = time;
