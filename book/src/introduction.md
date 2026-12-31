@@ -22,7 +22,8 @@ does to a stereo camera, read [What heat does to a camera](mechanisms.md) and [M
 
 ## State of the project
 
-The library is at an early stage: this book describes the models it is being built on, not a finished tool. Three
+The library is at an early stage. It computes the temperatures of a device and the motions of its cameras; the chapters from the lens onwards describe models that are
+not in it yet. Three
 things should be clear from the start.
 
 - **The aim is sensitivity, not prophecy.** A model from drawings and datasheets can say which part of a device causes the

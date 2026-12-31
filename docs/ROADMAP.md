@@ -6,27 +6,23 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 1, thermal response
+## Now: phase 2, camera drift
 
-Crates `device` and `graph`: from a manifest to a `ThermalResponse`, steady and transient.
-
-**Gate** (evidence A): conduction in series and parallel, a cooling fin, lumped warm-up, free expansion, bending by a
-gradient, the bimetal strip; energy balance; superposition; native and wasm agree to rounding.
-
-## Next: phase 2, camera drift
-
-Crate `optics`: from node temperatures and frame motions to drifted intrinsics, focus and rig.
+Crate `optics`: from a `ThermalResponse` to drifted intrinsics, focus and rig, per load.
 
 **Gate** (A): a uniform camera that expands uniformly moves no pixel of a scene scaled alike; a change of focal length alone changes focus
 and not scale for pupil magnification 1, and reaches the scale with weight `1 − 1/m_p` otherwise; derivatives agree with
-finite differences of `etendue-optics`.
+finite differences of `etendue-optics`; the drift of the example has the same bits in wasm.
 
 ## Phase 3, error budget and CLI: release 0.1
 
 A stereo rig in a JSON file gives depth bias, epipolar error and a ranked list of contributions with uncertainty, and keeps the
 non-repeatable part apart (D-007).
 
-**Gate** (A, P): the linear budget agrees with the full recomputation and with Monte Carlo; the published cases of the
+The linear response is good for the ambient and poor for switching heat sources (example: 0.01 µm of 51 µm for 10 K, but 12 µm of 82 µm with
+all sources off). So a budget states the loads it covers and the error of the linearisation, and a warm-up uses the full model.
+
+**Gate** (A, P): the linear budget agrees with the full recomputation within that stated error, and with Monte Carlo; the published cases of the
 book's validation chapter run as tests, and each mismatch is explained or listed as open.
 
 ## Phase 4, compensation
