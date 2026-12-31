@@ -185,6 +185,15 @@ impl<T> LinearBias<T> {
     }
 }
 
+/// How the two cameras of a pair have drifted.
+#[derive(Default)]
+struct PairDrift {
+    /// Their motions against the measurement frame.
+    motions: [Vector6<f64>; 2],
+    /// Everything else. The motions in here do not count.
+    drifts: [CameraDrift; 2],
+}
+
 /// Two cameras of a rig that measure points together.
 #[derive(Debug, Clone)]
 pub struct StereoPair<'m, 'r> {
@@ -259,8 +268,27 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         drifts: &[CameraDrift],
         points: &[Point3<f64>],
     ) -> Result<Vec<StereoBias>, StudyError> {
-        let (motions, drifts) = self.of_the_pair(drifts)?;
-        self.measure(&motions, &drifts, points)
+        self.measure(&self.of_the_pair(drifts)?, &PairDrift::default(), points)
+    }
+
+    /// The error that remains if the measurement is corrected: the cameras have drifted by `drifts`, and the calibration is
+    /// updated by `estimated`, the drift that someone believes. If both are equal, nothing remains; without an estimate, it is
+    /// [`Self::bias`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::bias`], for both lists of drifts.
+    pub fn remaining_bias(
+        &self,
+        drifts: &[CameraDrift],
+        estimated: &[CameraDrift],
+        points: &[Point3<f64>],
+    ) -> Result<Vec<StereoBias>, StudyError> {
+        self.measure(
+            &self.of_the_pair(drifts)?,
+            &self.of_the_pair(estimated)?,
+            points,
+        )
     }
 
     /// The bias to first order: the derivative of [`Self::bias`] at zero drift, applied to `drifts`. It has a list with one
@@ -278,7 +306,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         drifts: &[CameraDrift],
         points: &[Point3<f64>],
     ) -> Result<LinearBias<Vec<StereoBias>>, StudyError> {
-        let (motions, drifts) = self.of_the_pair(drifts)?;
+        let PairDrift { motions, drifts } = self.of_the_pair(drifts)?;
         let at_rest = [Vector6::zeros(); 2];
         // Rows 0 to 2 are the rotation, 3 to 5 the translation.
         let of_motions_without = |rows: usize| {
@@ -347,8 +375,11 @@ impl<'m, 'r> StereoPair<'m, 'r> {
             }
         }
         let measure = |factor: f64| {
-            let motions = motions.map(|motion| motion * factor);
-            self.measure(&motions, &drifts.map(|drift| drift * factor), points)
+            let drift = PairDrift {
+                motions: motions.map(|motion| motion * factor),
+                drifts: drifts.map(|drift| drift * factor),
+            };
+            self.measure(&drift, &PairDrift::default(), points)
         };
         if size == 0.0 {
             return measure(0.0);
@@ -382,24 +413,26 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         Ok(points.iter().filter(both).copied().collect())
     }
 
-    /// The bias for drifts of the two cameras and their motions against the measurement frame. The motions in `drifts` do
-    /// not count.
+    /// The bias when the cameras have `drifted` and the calibration is that for the drift `assumed`.
     fn measure(
         &self,
-        motions: &[Vector6<f64>; 2],
-        drifts: &[CameraDrift; 2],
+        drifted: &PairDrift,
+        assumed: &PairDrift,
         points: &[Point3<f64>],
     ) -> Result<Vec<StereoBias>, StudyError> {
-        let camera_se3_frame = self.poses.map(|pose| pose.inverse());
-        let none = CameraDrift::default();
-        let calibrated = [self.projection(0, &none)?, self.projection(1, &none)?];
-        let drifted = [
-            self.projection(0, &drifts[0])?,
-            self.projection(1, &drifts[1])?,
+        let poses = |drift: &PairDrift| {
+            [0, 1].map(|camera| (self.poses[camera] * moved(&drift.motions[camera])).inverse())
+        };
+        let (drifted_se3_frame, camera_se3_frame) = (poses(drifted), poses(assumed));
+        let calibrated = [
+            self.projection(0, &assumed.drifts[0])?,
+            self.projection(1, &assumed.drifts[1])?,
         ];
-        let drifted_se3_frame =
-            [0, 1].map(|camera| (self.poses[camera] * moved(&motions[camera])).inverse());
-        let second_se3_first = camera_se3_frame[1] * self.poses[0];
+        let drifted = [
+            self.projection(0, &drifted.drifts[0])?,
+            self.projection(1, &drifted.drifts[1])?,
+        ];
+        let second_se3_first = camera_se3_frame[1] * camera_se3_frame[0].inverse();
 
         let bias = |(index, point): (usize, &Point3<f64>)| {
             let ray =
@@ -458,10 +491,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
     }
 
     /// The motion of each camera against the measurement frame, and its drift. The drifts are small.
-    fn of_the_pair(
-        &self,
-        drifts: &[CameraDrift],
-    ) -> Result<([Vector6<f64>; 2], [CameraDrift; 2]), StudyError> {
+    fn of_the_pair(&self, drifts: &[CameraDrift]) -> Result<PairDrift, StudyError> {
         let [a, b] = self.cameras;
         let wrong_number = || StudyError::WrongNumberOfDrifts {
             expected: self.rig.cameras().len(),
@@ -478,7 +508,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
             MeasurementFrame::Datum => drifts.map(|drift| drift.motion),
             MeasurementFrame::FirstCamera => [Vector6::zeros(), relative],
         };
-        Ok((motions, drifts))
+        Ok(PairDrift { motions, drifts })
     }
 
     fn not_small(&self, camera: usize) -> StudyError {

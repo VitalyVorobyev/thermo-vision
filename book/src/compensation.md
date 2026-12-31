@@ -39,6 +39,37 @@ Two other findings deserve attention:
 **Our choice.** A regularised linear model, with sensors placed by means of the thermal response. Their number follows from the error on new data. It is judged only by load histories that were not used for the fit, and these
 must include a warm-up *and* a change of the ambient temperature.
 
+## How the library estimates a drift
+
+[Motions](deformation.md) and intrinsics are linear in the *temperatures* of the parts, although not in the loads. So the estimate is a sum over the thermometers:
+
+$$\hat d = \sum_j g_j\, y_j$$
+
+$y_j$ is the change of a reading since the calibration, and $g_j$ the drift of each camera per kelvin of this reading: focal length, principal point, tilt, pose and focus. An offset of a thermometer that stays the same cancels in $y_j$.
+
+| What is estimated | For | Against |
+|---|---|---|
+| The error of a point | directly what one wants to remove | one fit for each point; not valid for another place |
+| **The drift of the cameras** | valid in the whole volume; the calibration is simply updated | the fit does not weigh what matters for the measurement |
+
+The $g_j$ come from observed states, each with its readings and its drift, by least squares. Two sources of such states exist: a **model** of the device, or **measurements** with a target in front of the cameras. The first costs nothing, but has
+the [uncertainty of the inputs](uncertainty.md). The second is right for this one device, but only for conditions like those of the measurement.
+
+**Where does the regularisation come from?** The usual ridge regression has a free parameter that must be tuned. Here it has a meaning. Thermometers with the noise $\sigma$ make the estimate wrong by $\sigma^2 \sum_j g_j^2$ on average. Added to the
+mean square error over the $m$ states, this is ridge regression with the parameter $m\sigma^2$:
+
+$$\min_g \; \sum_{i=1}^{m} \Big( d_i - \sum_j g_j\, y_{ij} \Big)^2 + m\,\sigma^2 \sum_j g_j^2 .$$
+
+So one states the noise of the thermometers, a number from the data sheet, and the result has the smallest mean square error for it. Two thermometers in the same body share the work: each gets nearly half of the drift. Without
+noise they could not be told apart, and the library refuses the fit. States that were *measured* have the noise in their readings already. Then the parameter is zero.
+
+**What one reading cannot know.** Take two bodies with $d = a\,T_1 + b\,T_2$ and a thermometer on the first one only. In one state the first body is warmer by 1 K, in another both are. The reading is the same. The best estimate for the two states is
+$a + b/2$, and it is wrong by $b/2$ in each. More states do not help, only a second thermometer or a memory.
+
+**What remains** is computed with the full geometry: the cameras have drifted, and the calibration is updated by the estimate. If the estimate is right, nothing remains, except for the part that does not repeat.
+
+Limits: the estimate has no memory. It is only as good as the variety of its states: a heat source that never changed in them is unknown to it. The library does not tell yet how large the remaining error is for new conditions.
+
 ## Warm-up is the hard case
 
 A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different
