@@ -1,6 +1,7 @@
 use std::ops::{Add, Mul};
 
 use nalgebra::{Point3, Vector2, Vector3, Vector6};
+use serde::Serialize;
 
 use crate::CameraModel;
 
@@ -21,7 +22,7 @@ pub struct CameraChange {
 /// [`CameraChange`]: the drifts of single causes add up.
 ///
 /// The coefficients of the distortion do not change.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[non_exhaustive]
 pub struct CameraDrift {
     /// Change of `fx` and of `fy` in pixels.

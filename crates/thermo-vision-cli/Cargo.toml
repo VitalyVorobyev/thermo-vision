@@ -1,0 +1,27 @@
+[package]
+name = "thermo-vision-cli"
+description = "The program thermo-vision: what heat does to the measurements of a camera device"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "thermo-vision"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+nalgebra = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thermo-vision-device = { workspace = true }
+thermo-vision-graph = { workspace = true }
+thermo-vision-optics = { workspace = true }
+thermo-vision-study = { workspace = true }
+
+[lints]
+workspace = true

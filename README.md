@@ -15,9 +15,60 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 > computes how the calibration of each camera and the pose between two cameras drift, and how wrong a point becomes that two
 > cameras measure. For a [question](examples/stereo-rig-warm-room.json), such as "the room is 10 K warmer", it gives this
 > error over a volume, split into its causes, and how it changes after the device is [switched on](examples/stereo-rig-switched-on.json).
-> The uncertainty of these numbers is not there yet, and neither is a program
-> to run. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains the physics, compares the published methods
+> The uncertainty of these numbers is not there yet. [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains the physics, compares the published methods
 > and says which of them the library is built on.
+
+## Quick start
+
+With [Rust](https://rustup.rs) 1.93 or newer, in a copy of this repository:
+
+```sh
+cargo install --locked --path crates/thermo-vision-cli
+```
+
+A stereo rig was calibrated at 23 °C with its electronics on. How wrong is it in a room that is 10 K warmer?
+
+```console
+$ thermo-vision budget examples/stereo-rig.json examples/stereo-rig-warm-room.json
+Stereo rig in a room that is 10 K warmer than during the calibration
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.200, -0.100, 1.000) m
+
+  load             change  rotation  translation  focal length  principal point  tilt     sum
+  ambient        +10.00 K       0.0       -213.4         -85.3              0.0   0.0  -298.6
+  board            0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
+  camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
+  camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0     0.0
+  linear total                  0.0       -213.4         -85.3              0.0   0.0  -298.6
+  full model                                                                           -298.5
+  linear − full                                                                          -0.1
+...
+```
+
+And how long does it take after it is switched on?
+
+```console
+$ thermo-vision warm-up examples/stereo-rig.json examples/stereo-rig-switched-on.json
+Stereo rig after it is switched on, in the room of the calibration
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.200, -0.100, 1.000) m
+
+  time      error  still to come  epipolar, px
+  0 s      +480.6         -480.6        -0.013
+  1 min    +467.0         -467.0        -0.012
+  5 min    +361.5         -361.5        -0.005
+  10 min   +273.0         -273.0        -0.001
+  20 min   +155.0         -155.0         0.000
+  30 min    +87.1          -87.1         0.000
+  1 h       +15.0          -15.0         0.000
+  2 h        +0.4           -0.4         0.000
+  4 h         0.0            0.0         0.000
+  settled     0.0            0.0         0.000
+...
+```
+
+`thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
+To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html).
 
 ## What it is for
 
