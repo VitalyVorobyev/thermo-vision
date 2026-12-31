@@ -10,7 +10,8 @@
 //! cameras measure, and where. A [`Budget`] is the answer: the bias over a volume, per load and altogether.
 //! A [`WarmUp`] is the bias over time until the device has settled. A [`BudgetUncertainty`] tells how sure a budget is, given
 //! the ranges of the quantities in the manifest, and which of them cause the uncertainty. [`propagate`] does the same for any
-//! other numbers that follow from a device.
+//! other numbers that follow from a device. A [`CompensationStudy`] tells how much of the bias a correction from a few thermometers
+//! can be expected to remove, and where they should sit.
 
 #![warn(clippy::disallowed_methods)]
 
@@ -18,6 +19,7 @@ mod budget;
 mod compensation;
 mod placement;
 mod propagation;
+mod prospect;
 mod question;
 mod random;
 mod scenario;
@@ -32,6 +34,9 @@ pub use placement::{Placement, PlacementStep};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
     random_device,
+};
+pub use prospect::{
+    BeyondRuns, CompensationPlan, CompensationStudy, EventError, RemainingError, Spread,
 };
 pub use scenario::{
     CameraPair, History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario,

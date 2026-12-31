@@ -154,6 +154,15 @@ fn a_source_that_is_off() {
     let device = Device::new(manifest).unwrap();
     assert!(!Event::all(&device).contains(&switched("camera_left")));
     assert_eq!(Event::all(&device).len(), 5);
+
+    // Without any source that is on, only the room can change.
+    let mut manifest = device.manifest().clone();
+    for source in &mut manifest.thermal.sources {
+        let power = &mut source.reference_power;
+        (power.value, power.range) = (0.0, [0.0; 2]);
+    }
+    let cold = Device::new(manifest).unwrap();
+    assert_eq!(Event::all(&cold), [Event::RoomStep, Event::RoomRamp]);
     let error = Run::draw(&device, &[switched("camera_left")], &conditions(), 1, 1).unwrap_err();
     assert!(matches!(error, CompensationError::SourceIsOff { .. }));
 }

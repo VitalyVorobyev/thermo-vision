@@ -439,7 +439,7 @@ impl UncertainNumber {
 
 /// The number below which a part `p` of the distribution lies, estimated from sorted samples. Of `n` samples, the one with
 /// the rank `k` has on average a part `k / (n + 1)` below it; between two ranks, the estimate is linear.
-fn quantile(sorted: &[f64], p: f64) -> f64 {
+pub(crate) fn quantile(sorted: &[f64], p: f64) -> f64 {
     let rank = p * (sorted.len() + 1) as f64;
     let below = (rank as usize).clamp(1, sorted.len() - 1);
     let (low, high) = (sorted[below - 1], sorted[below]);

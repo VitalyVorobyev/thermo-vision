@@ -5,6 +5,7 @@ file formats.
 
 ## Unreleased
 
+- Program: `compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit. Library: `CompensationStudy`.
 - Library: `DriftEstimator` estimates the drift of the cameras from thermometers, and `StereoPair::remaining_bias` gives the error that is left after such a correction.
 - Library: `Run::draw` makes random runs under stated conditions, `random_device` draws a device from the ranges of a manifest, and `Judgement` tells how good a correction is.
 - Library: `Placement::greedy` chooses the thermometers that are worth having, and `ObservedState::only` keeps some of them.

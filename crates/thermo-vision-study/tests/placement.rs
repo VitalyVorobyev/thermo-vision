@@ -82,7 +82,8 @@ fn a_known_answer() {
 
     assert_eq!(choose(2, 1e-6).unwrap().steps, placement.steps[..2]);
     assert_eq!(choose(0, 1e-6).unwrap().steps, []);
-    for noise in [0.0, -1.0, f64::NAN] {
+    assert_eq!(choose(1, 0.0), Err(CompensationError::NoNoise));
+    for noise in [-1.0, f64::NAN] {
         let error = choose(1, noise).unwrap_err();
         assert!(matches!(error, CompensationError::InvalidNoise { .. }));
     }

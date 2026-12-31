@@ -1,15 +1,16 @@
 use nalgebra::{Point3, Vector3};
 use serde::Serialize;
 use thermo_vision_device::Device;
-use thermo_vision_graph::{LinearModel, LoadPoint, Loads};
+use thermo_vision_graph::{LinearModel, LoadPoint, Loads, Warning};
 
 use crate::random::Generator;
 use crate::{
-    CompensationError, DriftEstimator, ObservedState, StereoPair, StudyError, Thermometers,
+    CompensationError, DriftEstimator, ObservedState, StereoBias, StereoPair, StudyError,
+    Thermometers,
 };
 
 /// What a device may meet in use. All ranges are uniform.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Conditions {
     /// Lowest and highest temperature of the room in kelvin.
     pub room: [f64; 2],
@@ -41,18 +42,19 @@ pub enum Event {
 }
 
 impl Event {
-    /// Every kind, and a switch for each heat source of the device that is on in its reference state.
+    /// Every kind, and a switch for each heat source of the device that is on in its reference state. If none is, nothing can warm up.
     pub fn all(device: &Device) -> Vec<Self> {
         let sources = device.manifest().thermal.sources.iter();
-        let switched = sources
+        let switched: Vec<_> = sources
             .filter(|source| source.reference_power.value > 0.0)
             .map(|source| Self::Switched {
                 source: source.id.clone(),
-            });
-        [Self::WarmUp, Self::RoomStep, Self::RoomRamp]
-            .into_iter()
-            .chain(switched)
-            .collect()
+            })
+            .collect();
+        let warm_up = (!switched.is_empty()).then_some(Self::WarmUp);
+        let of_the_room = [Self::RoomStep, Self::RoomRamp];
+        let events = warm_up.into_iter().chain(of_the_room).chain(switched);
+        events.collect()
     }
 }
 
@@ -174,14 +176,23 @@ impl Run {
         model: &LinearModel<'_>,
         thermometers: &Thermometers<'_, '_>,
     ) -> Result<Vec<ObservedState>, CompensationError> {
-        let course = model
-            .full_over_time(&self.history, &self.times)
-            .map_err(StudyError::from)?;
-        let states = course.temperatures.iter().zip(&course.motions);
-        states
-            .map(|(temperatures, motions)| thermometers.observe(temperatures, motions))
-            .collect()
+        let (states, _) = observe(model, thermometers, &self.history, &self.times)?;
+        Ok(states)
     }
+}
+
+/// The states of a device over time by the full model, and the warnings about them.
+pub(crate) fn observe(
+    model: &LinearModel<'_>,
+    thermometers: &Thermometers<'_, '_>,
+    history: &[LoadPoint],
+    times: &[f64],
+) -> Result<(Vec<ObservedState>, Vec<Warning>), CompensationError> {
+    let course = model.full_over_time(history, times);
+    let course = course.map_err(StudyError::from)?;
+    let states = course.temperatures.iter().zip(&course.motions);
+    let states = states.map(|(temperatures, motions)| thermometers.observe(temperatures, motions));
+    Ok((states.collect::<Result<_, _>>()?, course.warnings))
 }
 
 impl Conditions {
@@ -248,30 +259,54 @@ impl Judgement {
         if !(noise.is_finite() && noise >= 0.0) {
             return Err(CompensationError::InvalidNoise { noise });
         }
-        let squares = |bias: Vec<crate::StereoBias>| -> Vector3<f64> {
-            let squares = bias
-                .iter()
-                .map(|bias| bias.position.component_mul(&bias.position));
-            squares.sum()
-        };
-        let (mut before, mut after, mut from_noise) =
-            (Vector3::zeros(), Vector3::zeros(), Vector3::zeros());
-        for state in states {
-            let estimated = estimator.drift(&state.readings)?;
-            before += squares(pair.bias(&state.drifts, points)?);
-            after += squares(pair.remaining_bias(&state.drifts, &estimated, points)?);
-        }
-        for per_kelvin in estimator.per_kelvin() {
-            // A drift per kelvin need not be small, but its product with the noise is.
-            let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
-            from_noise += squares(pair.linear_bias(&drifts, points)?.total);
-        }
-        let points = points.len() as f64;
-        let all = points * states.len() as f64;
         Ok(Self {
-            before: (before / all).map(f64::sqrt),
-            after: (after / all).map(f64::sqrt),
-            from_noise: (from_noise / points).map(f64::sqrt),
+            before: position_error(pair, None, states, points)?,
+            after: position_error(pair, Some(estimator), states, points)?,
+            from_noise: error_from_noise(pair, estimator, points, noise)?,
         })
     }
+}
+
+/// Root of the mean square along each axis over all states and points, with the correction by an estimator if there is one.
+pub(crate) fn position_error(
+    pair: &StereoPair<'_, '_>,
+    estimator: Option<&DriftEstimator>,
+    states: &[ObservedState],
+    points: &[Point3<f64>],
+) -> Result<Vector3<f64>, CompensationError> {
+    let mut sum = Vector3::zeros();
+    for state in states {
+        sum += squares(&match estimator {
+            None => pair.bias(&state.drifts, points)?,
+            Some(estimator) => {
+                let estimated = estimator.drift(&state.readings)?;
+                pair.remaining_bias(&state.drifts, &estimated, points)?
+            }
+        });
+    }
+    let count = points.len() as f64 * states.len() as f64;
+    Ok((sum / count).map(f64::sqrt))
+}
+
+/// Root of the mean square over the points of what the noise of the thermometers adds. It is the same for all states.
+pub(crate) fn error_from_noise(
+    pair: &StereoPair<'_, '_>,
+    estimator: &DriftEstimator,
+    points: &[Point3<f64>],
+    noise: f64,
+) -> Result<Vector3<f64>, CompensationError> {
+    let mut sum = Vector3::zeros();
+    for per_kelvin in estimator.per_kelvin() {
+        // A drift per kelvin need not be small, but its product with the noise is.
+        let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
+        sum += squares(&pair.linear_bias(&drifts, points)?.total);
+    }
+    Ok((sum / points.len() as f64).map(f64::sqrt))
+}
+
+fn squares(bias: &[StereoBias]) -> Vector3<f64> {
+    let squares = bias
+        .iter()
+        .map(|bias| bias.position.component_mul(&bias.position));
+    squares.sum()
 }

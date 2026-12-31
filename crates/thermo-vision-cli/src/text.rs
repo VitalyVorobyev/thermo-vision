@@ -2,7 +2,8 @@ use std::fmt::Display;
 
 use thermo_vision_device::AMBIENT;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, NonRepeatable, UncertainBias, WarmUp,
+    BiasField, Budget, BudgetUncertainty, CompensationStudy, Event, NonRepeatable, RemainingError,
+    Spread, UncertainBias, WarmUp,
 };
 
 use crate::Axis;
@@ -202,6 +203,120 @@ pub(crate) fn warm_up(name: &str, warm_up: &WarmUp, axis: Axis) -> String {
         &warm_up.optical_warnings,
     );
     text
+}
+
+pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> String {
+    let plan = &study.plan;
+    let cell = |spread: &Spread| {
+        let [median, high] =
+            [spread.median, spread.one_in_ten].map(|error| error[axis as usize] * 1e6);
+        format!("{median:.1} ({high:.1})")
+    };
+    let counts = 1..=study.thermometers.len();
+    let mut header = vec!["event".to_owned(), "no correction".to_owned()];
+    header.extend(counts.map(|count| match count {
+        1 => "1 thermometer".to_owned(),
+        _ => count.to_string(),
+    }));
+    let header: Vec<&str> = header.iter().map(String::as_str).collect();
+
+    let mut cases = vec![("this scenario".to_owned(), &study.scenario)];
+    for found in &study.events {
+        let event = match &found.event {
+            Event::WarmUp => "all sources go on".to_owned(),
+            Event::RoomStep => "room changes at once".to_owned(),
+            Event::RoomRamp => "room changes slowly".to_owned(),
+            Event::Switched { source } => format!("{source} goes on or off"),
+        };
+        cases.push((event, &found.error));
+    }
+    cases.push(("all events".to_owned(), &study.all_events));
+    let of_fit = |fit: &dyn Fn(&RemainingError) -> &Vec<Spread>| {
+        let row = |name: &str, error: &RemainingError, change: &dyn Fn(&Spread) -> Spread| {
+            let spreads = std::iter::once(&error.before).chain(fit(error));
+            let cells = spreads.map(|spread| cell(&change(spread)));
+            std::iter::once(name.to_owned()).chain(cells).collect()
+        };
+        let mut rows: Vec<Vec<_>> = cases
+            .iter()
+            .map(|(name, error)| row(name, error, &|spread| *spread))
+            .collect();
+        if let Some(part) = &study.non_repeatable {
+            let name = "and what does not repeat";
+            let with_it = |spread: &Spread| spread.with_non_repeatable(part);
+            rows.push(row(name, &study.all_events, &with_it));
+        }
+        table(&header, &rows)
+    };
+
+    let axis_name = ["x", "y", "z"][axis as usize];
+    let (devices, points) = (
+        study.devices,
+        counted(study.points.len(), study.unseen_points),
+    );
+    let conditions = &plan.conditions;
+    let [cold, warm] = conditions.room.map(|value| short(value - 273.15));
+    let [weak, strong] = conditions.power.map(|value| short(value * 100.0));
+    let conditions = format!(
+        "In use: room from {cold} to {warm} °C, power of a source from {weak} to {strong} % of its reference, {} after each event\n\
+         Thermometers with {} K of noise, at most {} at {} possible places",
+        time(conditions.duration),
+        plan.noise,
+        plan.most,
+        plan.candidates.len()
+    );
+    let mut text = format!(
+        "{name}\n\nError along {axis_name} in µm, root of the mean square over the states looked at and the volume of {points}\n\
+         Median of {devices} random devices, in brackets what one in ten exceeds\n\n{conditions}\n\nThermometers, the most useful first\n\n"
+    );
+    for (index, node) in study.thermometers.iter().enumerate() {
+        text += &format!("  {}  {node}\n", index + 1);
+    }
+    let runs = plan.runs as usize * study.events.len();
+    text += &format!(
+        "\nCorrection fitted to {runs} runs of the device itself\n\n{}",
+        of_fit(&|error| &error.own_runs)
+    );
+    text += &format!(
+        "\nCorrection from the nominal model, without any measurement of the device\n\n{}",
+        of_fit(&|error| &error.nominal_model)
+    );
+    for beyond in &study.beyond_runs {
+        let show = |value: f64| match beyond.load.as_str() {
+            "ambient" => format!("{} °C", short(value - 273.15)),
+            _ => format!("{} W", short(value)),
+        };
+        text += &format!(
+            "\nCaution: {} is {} in this scenario, but between {} and {} in all runs. No correction has seen that, so the row\n\
+             \"this scenario\" is an extrapolation.\n",
+            beyond.load,
+            show(beyond.value),
+            show(beyond.range[0]),
+            show(beyond.range[1])
+        );
+    }
+    text += "\nA real device will do worse. The random devices obey the same equations as the model, their thermometers show exactly the\n\
+             temperature that counts, plus noise, and the runs of the fit have no errors of measurement.\n";
+    if let Some(reason) = &study.first_failure {
+        let more = match study.failed {
+            1 => "1 more random device has no result".to_owned(),
+            failed => format!("{failed} more random devices have no result"),
+        };
+        text += &format!("\n{more}, and may be among the worst. The first reason:\n  {reason}\n");
+    }
+    text += &non_repeatable(study.non_repeatable.as_ref());
+    text += "No correction from temperatures removes it.\n";
+    text += &assumptions(
+        &study.released_joints,
+        &study.thermal_warnings,
+        &study.optical_warnings,
+    );
+    text
+}
+
+/// At most two digits after the point. The conversion of a unit leaves more of them.
+fn short(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
 }
 
 /// Which inputs cause the width of the interval, and how the interval was made.

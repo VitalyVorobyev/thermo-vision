@@ -12,7 +12,10 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use thermo_vision_device::Device;
-use thermo_vision_study::{Budget, BudgetUncertainty, Sampling, Scenario, WarmUp};
+use thermo_vision_study::{
+    Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions, Sampling, Scenario,
+    WarmUp,
+};
 
 mod response;
 mod table;
@@ -59,6 +62,13 @@ enum Command {
     },
     /// The error over time, for a scenario with a history
     WarmUp(Question),
+    /// How much of the error a correction from a few thermometers could remove, and where they should sit
+    Compensate {
+        #[command(flatten)]
+        question: Question,
+        #[command(flatten)]
+        trial: Trial,
+    },
 }
 
 #[derive(Args)]
@@ -73,6 +83,85 @@ struct Question {
     /// Print JSON in SI units, image quantities in pixels, with all points and axes
     #[arg(long)]
     json: bool,
+}
+
+/// What the device may meet in use, and what the correction may cost.
+#[derive(Args)]
+struct Trial {
+    /// Lowest and highest temperature of the room in use, in °C
+    #[arg(long, value_name = "LOW,HIGH", value_parser = range, allow_hyphen_values = true)]
+    room_celsius: [f64; 2],
+    /// Smallest and largest power of a heat source in use, in percent of the reference power that the description gives
+    #[arg(long, value_name = "LOW,HIGH", value_parser = range)]
+    power_percent: [f64; 2],
+    /// How long the device is watched after each event, in hours
+    #[arg(long, value_parser = above_zero)]
+    hours: f64,
+    /// Standard deviation of the reading of a thermometer, in kelvin
+    #[arg(long, value_parser = above_zero)]
+    noise_kelvin: f64,
+    /// Nodes where a thermometer can sit, separated by commas [default: all nodes]
+    #[arg(long, value_delimiter = ',')]
+    nodes: Vec<String>,
+    /// The most thermometers to use
+    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..))]
+    most: u32,
+    /// Number of calibration runs for each kind of event
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    runs: u32,
+    /// Number of random devices that play the real one
+    #[arg(long, default_value_t = 40, value_parser = clap::value_parser!(u32).range(10..=10_000))]
+    devices: u32,
+}
+
+/// States that are looked at in each run.
+const STATES: u32 = 8;
+
+fn range(text: &str) -> std::result::Result<[f64; 2], String> {
+    let numbers: Vec<f64> = text
+        .split(',')
+        .filter_map(|n| n.trim().parse().ok())
+        .collect();
+    match numbers[..] {
+        [low, high] if text.split(',').count() == 2 => Ok([low, high]),
+        _ => Err("two numbers with a comma between them are expected".to_owned()),
+    }
+}
+
+fn above_zero(text: &str) -> std::result::Result<f64, String> {
+    match text.parse() {
+        Ok(value) if value > 0.0 && f64::is_finite(value) => Ok(value),
+        _ => Err("a number above zero is expected".to_owned()),
+    }
+}
+
+impl Trial {
+    fn plan(&self, device: &Device) -> Result<CompensationPlan> {
+        let mut candidates = self.nodes.clone();
+        if candidates.is_empty() {
+            let nodes = device.manifest().thermal.nodes.iter();
+            candidates.extend(nodes.map(|node| node.id.clone()));
+        }
+        for (index, node) in candidates.iter().enumerate() {
+            if candidates[..index].contains(node) {
+                return Err(format!("--nodes: `{node}` is there twice").into());
+            }
+        }
+        Ok(CompensationPlan {
+            candidates,
+            most: self.most as usize,
+            noise: self.noise_kelvin,
+            conditions: Conditions {
+                room: self.room_celsius.map(|value| value + 273.15),
+                power: self.power_percent.map(|value| value / 100.0),
+                duration: self.hours * 3600.0,
+                states: STATES,
+            },
+            runs: self.runs,
+            devices: self.devices,
+            seed: 0,
+        })
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -154,6 +243,16 @@ fn run(command: &Command) -> Result<String> {
                 to_json(&warm_up)
             } else {
                 Ok(text::warm_up(&scenario.name, &warm_up, question.axis))
+            }
+        }
+        Command::Compensate { question, trial } => {
+            let (device, scenario) = question.read()?;
+            let plan = trial.plan(&device)?;
+            let study = question.named(CompensationStudy::new(&device, &scenario, &plan))?;
+            if question.json {
+                to_json(&study)
+            } else {
+                Ok(text::compensate(&scenario.name, &study, question.axis))
             }
         }
     }

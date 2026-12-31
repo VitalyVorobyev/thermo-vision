@@ -35,7 +35,7 @@ impl Placement {
     ///
     /// # Errors
     ///
-    /// [`CompensationError::InvalidNoise`], and those of [`DriftEstimator::fit`] and [`Judgement::new`].
+    /// [`CompensationError::NoNoise`], [`CompensationError::InvalidNoise`], and those of [`DriftEstimator::fit`] and [`Judgement::new`].
     pub fn greedy(
         pair: &StereoPair<'_, '_>,
         fit: &[ObservedState],
@@ -44,6 +44,9 @@ impl Placement {
         noise: f64,
         most: usize,
     ) -> Result<Self, CompensationError> {
+        if noise == 0.0 {
+            return Err(CompensationError::NoNoise);
+        }
         if !(noise.is_finite() && noise > 0.0) {
             return Err(CompensationError::InvalidNoise { noise });
         }
