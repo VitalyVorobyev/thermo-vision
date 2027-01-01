@@ -7,7 +7,7 @@ use thermo_vision_device::{
 use thiserror::Error;
 
 use crate::air::{self, Coefficient};
-use crate::cavity::{CavityWall, exchange};
+use crate::cavity::{CavitySurface, cavity_exchange};
 use crate::factor::Factor;
 use crate::{NodeCheck, SMALL_RATIO, Warning};
 
@@ -117,7 +117,8 @@ pub enum ThermalError {
     /// decide its temperature.
     #[error(
         "node `{node}` is connected to its neighbours more than ten million times better than to the \
-         surroundings, too much to compute its temperature; merge it with a neighbour"
+         surroundings, too much to compute its temperature; merge it with a neighbour, or check \
+         the films if it is a cavity"
     )]
     TooDifferentConductances {
         /// Id of one of the nodes.
@@ -217,7 +218,7 @@ pub struct Transient {
 /// depend on both temperatures.
 ///
 /// The node of a cavity is its air, whose temperature takes the place of `T_ambient` for the films. Radiation passes the air: the walls of
-/// a cavity exchange it among each other, with the resistances of [`cavity_resistances`](crate::cavity_resistances). Natural convection uses
+/// a cavity exchange it among each other, as [`cavity_exchange`](crate::cavity_exchange) describes. Natural convection uses
 /// the same formula as in the open. That holds while air can circulate between the walls. In a gap narrower than about `2 k / h`, which is 10 mm
 /// for `h` = 5 W/(m² K), it conducts, and more than two films in a row: this needs a given film or a conductance.
 #[derive(Debug, Clone)]
@@ -642,32 +643,36 @@ impl<'d> ThermalNetwork<'d> {
 
 /// Radiation between the walls of every cavity.
 fn exchanges(couplings: &[Coupling], ends: &[(Option<usize>, Option<usize>)]) -> Vec<Exchange> {
-    // The surfaces of each cavity: position, node and wall.
-    let mut cavities: BTreeMap<usize, Vec<(usize, usize, CavityWall)>> = BTreeMap::new();
+    // The surfaces of each cavity, with their positions and nodes.
+    type Places<'a> = (Vec<(usize, usize)>, Vec<CavitySurface<'a>>);
+    let mut cavities: BTreeMap<usize, Places<'_>> = BTreeMap::new();
     for (position, (coupling, &ends)) in couplings.iter().zip(ends).enumerate() {
         if let Coupling::Surface {
-            area, emissivity, ..
+            area,
+            emissivity,
+            wall,
+            ..
         } = coupling
             && let (Some(node), Some(cavity)) = ends
         {
-            let wall = CavityWall {
+            let (places, surfaces) = cavities.entry(cavity).or_default();
+            places.push((position, node));
+            surfaces.push(CavitySurface {
                 area: *area,
                 emissivity: emissivity.value,
-            };
-            let walls = cavities.entry(cavity).or_default();
-            walls.push((position, node, wall));
+                wall: wall.as_deref(),
+            });
         }
     }
     let mut exchanges = Vec::new();
-    for surfaces in cavities.values() {
-        let walls: Vec<CavityWall> = surfaces.iter().map(|(_, _, wall)| *wall).collect();
-        for (pair, area) in exchange(&walls) {
-            let nodes = pair.map(|wall| surfaces[wall].1);
+    for (places, surfaces) in cavities.values() {
+        for (pair, area) in cavity_exchange(surfaces) {
+            let [(one, a), (other, b)] = pair.map(|surface| places[surface]);
             // Two surfaces of one node have the same temperature.
-            if nodes[0] != nodes[1] {
+            if a != b {
                 exchanges.push(Exchange {
-                    surfaces: pair.map(|wall| surfaces[wall].0),
-                    nodes,
+                    surfaces: [one, other],
+                    nodes: [a, b],
                     area,
                 });
             }

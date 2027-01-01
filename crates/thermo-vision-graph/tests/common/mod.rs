@@ -67,6 +67,7 @@ pub fn surface(node: &str, area: f64, film: Film, emissivity: f64) -> Coupling {
         id: format!("{node}-air"),
         node: node.into(),
         to: None,
+        wall: None,
         area,
         film,
         emissivity: exact(emissivity),

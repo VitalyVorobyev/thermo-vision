@@ -259,6 +259,10 @@ pub enum Coupling {
         /// Id of the cavity that the surface faces. Without it, the surface faces the surroundings.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to: Option<String>,
+        /// Name of the flat wall of the cavity of which this surface is a piece. Pieces with the same name do not see each other. Without it, the
+        /// surface is a wall of its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wall: Option<String>,
         /// Area in m².
         area: f64,
         /// Heat transfer to the air.

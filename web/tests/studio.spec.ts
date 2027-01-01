@@ -286,7 +286,7 @@ test("a cavity is computed and edited", async ({ page }) => {
     if (found?.kind !== "surface") throw new Error(id);
     return found;
   };
-  device.thermal.nodes.push({ id: "gap", body: { kind: "cavity", volume: 1e-4 } });
+  device.thermal.nodes.push({ id: "gap", body: { kind: "cavity", volume: 5e-5 } });
   surface("board_air").to = "gap";
   surface("bar_left_back_air").to = "gap";
   await open(page, "cavity.json", device);
@@ -309,12 +309,19 @@ test("a cavity is computed and edited", async ({ page }) => {
   await to.fill("");
   await expect(page.getByTestId("error")).toHaveText(error!);
   await to.fill("gap");
+  // With the other back, it is one wall, and then they do not see each other.
+  const apart = await page.getByTestId("error").textContent();
+  await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
+  await element("Couplings", "bar_left_back_air");
+  await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
+  await compare(page);
+  expect(await page.getByTestId("error").textContent()).not.toBe(apart);
 
   await element("Nodes", "gap");
   const volume = form.getByRole("spinbutton", { name: /volume/i });
   await volume.fill("-1");
   await expect(page.getByRole("treeitem", { name: /^gap/ })).toContainText("fault");
-  await volume.fill("0.0002");
+  await volume.fill("0.00006");
   await compare(page);
 });
 

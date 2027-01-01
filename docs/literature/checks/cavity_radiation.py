@@ -94,9 +94,24 @@ for dims in ((2,1,1.5),(4,1,3)):
         for _ in range(300):
             E=[r.uniform(0,.2) for _ in range(4)]+[1];w.append(abs(star(A,e,E,gaps(A))[4]/exact(A,V,e,E)[4]-1))
         print('  hot board, similar walls,',name+': heat of the board off by at most %.1f %%'%(100*max(w)))
-# rejected: one node for air and radiation. Board 0.02 m2, box 0.1 m2 in two halves, film 4, all near 300 K
+# temperatures: equal powers in any set of walls, a film, a way to the room, radiation linear near 300 K. Largest error over the largest rise
 k=4*5.670374419e-8*300**3
+def inverse(M):
+    n=len(M);return list(zip(*[solve(M,[float(i==j) for i in range(n)]) for j in range(n)]))
+for dims in ((1,1,1),(2,1.5,1),(6,4,1),(10,1,1)):
+    A,V=box(dims);e=[.9]*6;g=gaps(A);t=sum(A);unit=[[float(i==j) for i in range(6)] for j in range(6)];out=[]
+    Q=[[exact(A,V,e,u) for u in unit],[star(A,e,u,g) for u in unit]]
+    for film in (.5,1,4,8):
+        w=0
+        for way in (.5,2,5,10,50):
+            M=[inverse([[k*q[j][i]+(film+way)*A[i]*(i==j)-film*A[i]*A[j]/t for j in range(6)] for i in range(6)]) for q in Q]
+            for p in range(1,64):
+                x,y=[[sum(v for j,v in enumerate(row) if p>>j&1) for row in m] for m in M];w=max(w,max(abs(a-b) for a,b in zip(x,y))/max(x))
+        out.append('film %g: %.1f %%'%(film,100*w))
+    print(dims,'temperatures',out)
+# rejected: one node for air and radiation. Board 0.02 m2, box 0.1 m2 listed as 1, 2 or 6 equal surfaces, film 4, all near 300 K
 for own,finish in ((.9,.9),(.1,.9),(.9,.1)):
-    A=[.02,.05,.05];e=[own,finish,finish];g=[k*a/((1-y)/y+z) for a,y,z in zip(A,e,gaps(A))];f=[4*a for a in A]
-    row=lambda c:1/(1/c[0]+1/(c[1]+c[2]))
-    print('shared node, board %.1f box %.1f: %+.0f %% heat'%(own,finish,100*(row([x+y for x,y in zip(g,f)])/(row(g)+row(f))-1)))
+    for n in (1,2,6):
+        A=[.02]+[.1/n]*n;e=[own]+[finish]*n;G=[k*a/((1-y)/y+z+1e-12) for a,y,z in zip(A,e,gaps(A))];f=[4*a for a in A]
+        row=lambda c:1/(1/c[0]+1/sum(c[1:]))
+        print('shared node, board %.1f box %.1f in %d: %+.0f %% heat'%(own,finish,n,100*(row([x+y for x,y in zip(G,f)])/(row(G)+row(f))-1)))

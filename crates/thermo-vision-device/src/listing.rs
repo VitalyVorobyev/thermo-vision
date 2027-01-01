@@ -93,7 +93,7 @@ quantities!(Coupling, coupling => match coupling {
     Coupling::Conductance { id: _, a: _, b: _, conductance } => {
         vec![("conductance", conductance, POSITIVE)]
     }
-    Coupling::Surface { id: _, node: _, to: _, area: _, film, emissivity } => {
+    Coupling::Surface { id: _, node: _, to: _, wall: _, area: _, film, emissivity } => {
         let film = match film {
             Film::Given { coefficient } => ("film.coefficient", coefficient, POSITIVE),
             Film::Natural { height: _, factor } => ("film.factor", factor, POSITIVE),

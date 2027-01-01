@@ -2,10 +2,7 @@
 
 use nalgebra::{DMatrix, DVector};
 use thermo_vision_device::{AMBIENT as ROOM, Coupling, Device, Film};
-use thermo_vision_graph::{
-    CavityWall, LinearModel, LoadPoint, Loads, SteadyState, ThermalNetwork, Warning,
-    cavity_resistances,
-};
+use thermo_vision_graph::{LinearModel, LoadPoint, Loads, SteadyState, ThermalNetwork, Warning};
 
 mod common;
 use common::*;
@@ -100,8 +97,10 @@ fn nothing_jumps_at_equal_areas() {
     }
 }
 
-/// Evidence A: a board in a box, where the board or the box consists of two equal halves. Halves of the same temperature are one wall, so
-/// the heat is that between two walls. Painted parts in a box of bare metal are among them.
+/// Evidence A: a board in a box, where the board or the box consists of two equal halves of the same temperature. The heat is that between two
+/// walls, also if the halves see each other, as the halves of a box do: they have nothing to exchange. That holds because the other side is undivided.
+/// With both sides in pieces, the areas alone do not tell which pieces see each other, see [`plates_in_pieces`]. Painted parts in a box of bare
+/// metal are among the cases.
 #[test]
 fn halves_of_a_wall_are_one_wall() {
     let (power, film, board) = (1.0, 4.0, 0.02);
@@ -132,7 +131,7 @@ fn halves_of_a_wall_are_one_wall() {
             }
         }
         let nodes = names.iter().map(|name| lump(name));
-        let nodes = nodes.chain([cavity("box", 1e-3)]).collect();
+        let nodes = nodes.chain([cavity("box", 1e-4)]).collect();
         let mut manifest = device(nodes, couplings, power / f64::from(boards), None)
             .manifest()
             .clone();
@@ -268,62 +267,273 @@ fn the_view_factors_of_a_box() {
     }
 }
 
-/// The network against a reference of its own: the exact radiosity of a box with six walls, and the air apart from it. Each wall has a film,
-/// a way to the room and its own power. The air is exact, so the error is that of the view factors, which the network takes from the areas.
-/// Returns the largest error of a temperature over the largest rise, and the error of the radiation, as root mean square over the walls.
-fn against_radiosity(size: [f64; 3], emissivities: [f64; 6], powers: [f64; 6]) -> [f64; 2] {
-    let (film, out) = (4.0, 2.0);
-    let size = size.map(|edge| 0.1 * edge);
-    let (areas, views) = box_of(size);
-    let names = ["a", "b", "c", "d", "e", "f"];
-    let couplings = (0..6).flat_map(|i| {
-        [
-            inner(names[i], "box", areas[i], given(film), emissivities[i]),
-            conductance(names[i], "ambient", out * areas[i]),
-        ]
-    });
-    let nodes = names.map(lump).into_iter().chain([cavity("box", 1e-3)]);
-    let mut manifest = device(nodes.collect(), couplings.collect(), powers[0], None)
+/// Surfaces of a closed cavity, with the view factors between them.
+struct Enclosure {
+    /// Name of each surface, and the wall of which it is a piece.
+    names: Vec<(&'static str, Option<&'static str>)>,
+    areas: Vec<f64>,
+    views: DMatrix<f64>,
+}
+
+impl Enclosure {
+    fn of_box(size: [f64; 3]) -> Self {
+        let (areas, views) = box_of(size);
+        let names = ["a", "b", "c", "d", "e", "f"].map(|name| (name, None));
+        Self {
+            names: names.to_vec(),
+            areas,
+            views,
+        }
+    }
+
+    /// The network against a reference of its own: the exact radiosity, and the air apart from it. Each surface has a film, 2 W/(m² K) to the room
+    /// and its own power. The air is exact, so the error is that of the view factors, which the network takes from the areas.
+    /// Returns the temperatures of the reference and those of the network, and the error of the radiation at the temperatures of the network, as
+    /// root mean square over the surfaces.
+    fn compare(
+        &self,
+        film: f64,
+        emissivities: &[f64],
+        powers: &[f64],
+    ) -> (DVector<f64>, DVector<f64>, f64) {
+        let (out, areas, count) = (2.0, &self.areas, self.areas.len());
+        let couplings = (0..count).flat_map(|i| {
+            let (name, of) = self.names[i];
+            let mut surface = inner(name, "box", areas[i], given(film), emissivities[i]);
+            let Coupling::Surface { wall, .. } = &mut surface else {
+                unreachable!("it is a surface")
+            };
+            *wall = of.map(Into::into);
+            [surface, conductance(name, "ambient", out * areas[i])]
+        });
+        let nodes = self.names.iter().map(|(name, _)| lump(name));
+        let nodes = nodes.chain([cavity("box", 1e-6)]).collect();
+        let mut manifest = device(nodes, couplings.collect(), powers[0], None)
+            .manifest()
+            .clone();
+        for i in 1..count {
+            let mut source = manifest.thermal.sources[0].clone();
+            (source.id, source.node) = (format!("heat{i}"), self.names[i].0.into());
+            source.reference_power = exact(powers[i]);
+            manifest.thermal.sources.push(source);
+        }
+        let state = solve(&valid(manifest));
+
+        let exchange = SIGMA * radiosity(areas, &self.views, emissivities);
+        let total: f64 = areas.iter().sum();
+        let mut walls = DVector::from_element(count, AMBIENT);
+        let radiation = |walls: &DVector<f64>| &exchange * walls.map(|t| t.powi(4));
+        for _ in 0..30 {
+            let air = (0..count).map(|i| areas[i] * walls[i]).sum::<f64>() / total;
+            let radiation = radiation(&walls);
+            let residual = DVector::from_fn(count, |i, _| {
+                powers[i]
+                    - radiation[i]
+                    - areas[i] * (film * (walls[i] - air) + out * (walls[i] - AMBIENT))
+            });
+            let slope = DMatrix::from_fn(count, count, |i, j| {
+                let own = if i == j { areas[i] * (film + out) } else { 0.0 };
+                own - film * areas[i] * areas[j] / total + exchange[(i, j)] * 4.0 * walls[j].powi(3)
+            });
+            walls += slope.lu().solve(&residual).expect("there is a way out");
+        }
+        let found = DVector::from_column_slice(&state.temperatures[..count]);
+        let air = state.temperatures[count];
+        let exact = radiation(&found);
+        let ours = DVector::from_fn(count, |i, _| {
+            state.heat_flows[2 * i] - film * areas[i] * (found[i] - air)
+        });
+        let error = (ours - &exact).norm() / exact.norm();
+        (
+            walls.add_scalar(-AMBIENT),
+            found.add_scalar(-AMBIENT),
+            error,
+        )
+    }
+
+    /// The largest error of a temperature over the largest rise, and the error of the radiation.
+    fn errors(&self, film: f64, emissivities: &[f64], powers: &[f64]) -> [f64; 2] {
+        let (exact, found, radiation) = self.compare(film, emissivities, powers);
+        [(found - &exact).amax() / exact.amax(), radiation]
+    }
+}
+
+/// `A₁ F₁₂` of two parallel rectangles at a distance, in closed form. Each is given by its limits along two axes.
+fn facing(a: [[f64; 2]; 2], b: [[f64; 2]; 2], distance: f64) -> f64 {
+    let mut sum = 0.0;
+    for corner in 0..16_usize {
+        let bit = |place: usize| (corner >> place) & 1;
+        let (u, v) = (a[0][bit(0)] - b[0][bit(1)], a[1][bit(2)] - b[1][bit(3)]);
+        let (p, q) = (u.hypot(distance), v.hypot(distance));
+        let square = distance * distance;
+        let value = v * p * (v / p).atan() + u * q * (u / q).atan()
+            - 0.5 * square * (u * u + v * v + square).ln();
+        sum += if corner.count_ones() % 2 == 0 {
+            value
+        } else {
+            -value
+        };
+    }
+    sum / (2.0 * std::f64::consts::PI)
+}
+
+/// The same for two rectangles at a right angle. The first limits are distances from the line where their planes meet, the others lie along it.
+fn at_right_angle(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> f64 {
+    let mut sum = 0.0;
+    for corner in 0..16_usize {
+        let bit = |place: usize| (corner >> place) & 1;
+        let square = a[0][bit(0)].powi(2) + b[0][bit(1)].powi(2);
+        let (v, p) = (a[1][bit(2)] - b[1][bit(3)], square.sqrt());
+        let mut value = if p > 0.0 { v * p * (v / p).atan() } else { 0.0 };
+        if square + v * v > 0.0 {
+            value -= 0.25 * (square - v * v) * (square + v * v).ln();
+        }
+        sum += if corner.count_ones() % 2 == 0 {
+            value
+        } else {
+            -value
+        };
+    }
+    sum / (2.0 * std::f64::consts::PI)
+}
+
+/// A flat box of 1 x 0.5 x 0.05 m, whose lid and floor are divided into halves along the first edge.
+fn halved_box(named: bool) -> Enclosure {
+    let [x, y, z] = [1.0, 0.5, 0.05];
+    let half = 0.5 * x;
+    let (near, far) = ([0.0, half], [half, x]);
+    let (wide, high) = ([0.0, y], [0.0, z]);
+    let wall = |name| named.then_some(name);
+    let names = vec![
+        ("lid1", wall("lid")),
+        ("lid2", wall("lid")),
+        ("floor1", wall("floor")),
+        ("floor2", wall("floor")),
+        ("x1", None),
+        ("x2", None),
+        ("y1", None),
+        ("y2", None),
+    ];
+    let areas = [[half * y; 4].as_slice(), &[y * z; 2], &[x * z; 2]].concat();
+    let mut exchange = DMatrix::zeros(8, 8);
+    let mut put = |i: usize, j: usize, value: f64| {
+        (exchange[(i, j)], exchange[(j, i)]) = (value, value);
+    };
+    let along = [near, far, near, far];
+    for i in 0..4 {
+        for j in 2..4 {
+            if i < 2 {
+                put(i, j, facing([along[i], wide], [along[j], wide], z));
+            }
+        }
+        // From the other end, the halves change their places.
+        put(i, 4, at_right_angle([along[i], wide], [high, wide]));
+        put(i, 5, at_right_angle([along[i ^ 1], wide], [high, wide]));
+        for j in 6..8 {
+            put(i, j, at_right_angle([wide, along[i]], [high, [0.0, x]]));
+        }
+    }
+    put(4, 5, facing([wide, high], [wide, high], x));
+    put(6, 7, facing([[0.0, x], high], [[0.0, x], high], y));
+    for i in 4..6 {
+        for j in 6..8 {
+            put(i, j, at_right_angle([wide, high], [[0.0, x], high]));
+        }
+    }
+    let views = DMatrix::from_fn(8, 8, |i, j| exchange[(i, j)] / areas[i]);
+    for row in views.row_iter() {
+        assert!((row.sum() - 1.0).abs() < 1e-12, "not closed: {}", row.sum());
+    }
+    Enclosure {
+        names,
+        areas,
+        views,
+    }
+}
+
+/// A plate of 0.04 m² and 4 W over another one, both in some pieces that each have their share of everything. The rise of the warm one.
+fn plates_in(pieces: u32, named: bool, emissivity: f64) -> f64 {
+    let share = 1.0 / f64::from(pieces);
+    let (mut nodes, mut couplings) = (Vec::new(), Vec::new());
+    for plate in ["warm", "cold"] {
+        for i in 0..pieces {
+            let name = format!("{plate}{i}");
+            let mut surface = inner(&name, "gap", 0.04 * share, given(5.0), emissivity);
+            if let Coupling::Surface { wall, .. } = &mut surface
+                && named
+            {
+                *wall = Some(plate.into());
+            }
+            couplings.push(surface);
+            if plate == "cold" {
+                couplings.push(conductance(&name, "ambient", 1e3 * share));
+            }
+            nodes.push(lump(&name));
+        }
+    }
+    nodes.push(cavity("gap", 1e-4));
+    let mut manifest = device(nodes, couplings, 4.0 * share, None)
         .manifest()
         .clone();
-    for i in 1..6 {
+    for i in 1..pieces {
         let mut source = manifest.thermal.sources[0].clone();
-        (source.id, source.node) = (format!("heat{i}"), names[i].into());
-        source.reference_power = exact(powers[i]);
+        (source.id, source.node) = (format!("heat{i}"), format!("warm{i}"));
         manifest.thermal.sources.push(source);
     }
-    let state = solve(&valid(manifest));
+    solve(&valid(manifest)).temperatures[0] - AMBIENT
+}
 
-    let exchange = SIGMA * radiosity(&areas, &views, &emissivities);
-    let total: f64 = areas.iter().sum();
-    let mut walls = DVector::from_element(6, AMBIENT);
-    let radiation = |walls: &DVector<f64>| &exchange * walls.map(|t| t.powi(4));
-    for _ in 0..30 {
-        let air = (0..6).map(|i| areas[i] * walls[i]).sum::<f64>() / total;
-        let radiation = radiation(&walls);
-        let residual = DVector::from_fn(6, |i, _| {
-            powers[i]
-                - radiation[i]
-                - areas[i] * (film * (walls[i] - air) + out * (walls[i] - AMBIENT))
-        });
-        let slope = DMatrix::from_fn(6, 6, |i, j| {
-            let own = if i == j { areas[i] * (film + out) } else { 0.0 };
-            own - film * areas[i] * areas[j] / total + exchange[(i, j)] * 4.0 * walls[j].powi(3)
-        });
-        walls += slope.lu().solve(&residual).expect("there is a way out");
+/// Evidence A: pieces of one temperature give the undivided result, if they have a common `wall`. Without it, they count as walls that see each
+/// other, and too little heat reaches the other plate.
+#[test]
+fn plates_in_pieces() {
+    for emissivity in [0.1, 0.9, 1.0] {
+        let whole = plates_in(1, false, emissivity);
+        for pieces in [1, 2, 4, 8] {
+            assert_close(plates_in(pieces, true, emissivity), whole, 1e-11);
+        }
     }
-    let found = DVector::from_column_slice(&state.temperatures[..6]);
-    let rise = walls.add_scalar(-AMBIENT).amax();
-    // The radiation at the temperatures of the network.
-    let air = state.temperatures[6];
-    let exact = radiation(&found);
-    let ours = DVector::from_fn(6, |i, _| {
-        state.heat_flows[2 * i] - film * areas[i] * (found[i] - air)
-    });
-    [
-        (&found - walls).amax() / rise,
-        (ours - &exact).norm() / exact.norm(),
-    ]
+    let rises = [1, 2, 4].map(|pieces| plates_in(pieces, false, 0.9));
+    assert!(rises[0] < rises[1] && rises[1] < rises[2]);
+}
+
+/// The limits are printed in the book's chapter on heat transfer. Halves of the same temperature are right. If they differ, the radiation in
+/// so flat a box stays near its half, while the network spreads it over the whole floor.
+#[test]
+fn a_flat_box_in_halves() {
+    let enclosure = halved_box(true);
+    // Powers of the halves of the lid, and limits for the temperatures and for the radiation.
+    for (powers, limits) in [
+        ([6.0, 6.0], [0.005, 0.01]),
+        ([9.0, 3.0], [0.07, 0.35]),
+        ([12.0, 0.0], [0.11, 0.5]),
+    ] {
+        let powers = [powers[0], powers[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let found = enclosure.errors(4.0, &[0.9; 8], &powers);
+        assert!(
+            found[0] < limits[0] && found[1] < limits[1],
+            "{powers:?}: {found:?}"
+        );
+    }
+    // Without the common names, the halves see each other, and even the equal ones are wrong.
+    let powers = [6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let found = halved_box(false).errors(4.0, &[0.9; 8], &powers);
+    assert!(found[0] > 0.02 && found[1] > 0.2, "{found:?}");
+}
+
+/// The largest errors of a temperature in an undivided box, as printed in the book: an independent program tried equal powers in all sets of walls and
+/// found at most 2.0 % of the largest rise with a film of 4 W/(m² K), and 2.7 % with 1 W/(m² K), for two small walls that face each other.
+#[test]
+fn heat_in_the_small_walls_of_a_flat_box() {
+    let enclosure = Enclosure::of_box([0.6, 0.4, 0.1]);
+    for first in [0, 2] {
+        let mut powers = [0.0; 6];
+        (powers[first], powers[first + 1]) = (3.0, 3.0);
+        for (film, limit) in [(4.0, 0.02), (1.0, 0.03)] {
+            let found = enclosure.errors(film, &[0.9; 6], &powers);
+            assert!(found[0] < limit, "{first} {film}: {found:?}");
+        }
+    }
 }
 
 /// The limits are printed in the book's chapter on heat transfer. They are those of Carroll's factors, which know only the areas of the walls:
@@ -350,25 +560,14 @@ fn a_box_against_its_radiosity() {
                 // One hot wall and a warm one beside it.
                 let mut powers = [0.0; 6];
                 (powers[hot], powers[(hot + 2) % 6]) = (3.0, 1.0);
-                let found = against_radiosity(size, finish, powers);
+                let enclosure = Enclosure::of_box(size.map(|edge| 0.1 * edge));
+                let found = enclosure.errors(4.0, &finish, &powers);
                 assert!(
                     found[0] < limits[0] && found[1] < limits[1],
                     "{size:?} {finish:?} {hot}: {found:?}"
                 );
             }
         }
-    }
-}
-
-/// The resistances of the public function give the heat of a cube: by symmetry, `1 / F` is 5/6.
-#[test]
-fn the_resistances_of_a_cube() {
-    let wall = CavityWall {
-        area: 0.3,
-        emissivity: 0.8,
-    };
-    for resistance in cavity_resistances(&[wall; 6]) {
-        assert_close(resistance, 0.25 + 5.0 / 6.0, 1e-14);
     }
 }
 
@@ -440,8 +639,8 @@ fn a_warm_up_through_a_cavity() {
 #[test]
 fn the_air_of_a_cavity_stores_heat() {
     let couplings = vec![
-        inner("warm", "gap", 2.0, given(5.0), 0.0),
-        inner("cold", "gap", 3.0, given(5.0), 0.0),
+        inner("warm", "gap", 4.0, given(5.0), 0.0),
+        inner("cold", "gap", 6.0, given(5.0), 0.0),
         conductance("cold", "ambient", 1.0),
     ];
     let nodes = vec![heavy("warm", 1e12), heavy("cold", 1e12), cavity("gap", 2.0)];
@@ -449,12 +648,12 @@ fn the_air_of_a_cavity_stores_heat() {
     let loads = Loads::reference(&device);
     let history = [LoadPoint { time: 0.0, loads }];
     let (warm, cold, start) = (320.0, 300.0, 290.0);
-    let times = [20.0, 95.0, 300.0];
+    let times = [10.0, 48.0, 150.0];
     let found = ThermalNetwork::new(&device)
         .transient(&[warm, cold, start], &history, &times)
         .unwrap();
-    let end = (2.0 * warm + 3.0 * cold) / 5.0;
-    let constant = 2.0 * 3.5 * 101_325.0 / AMBIENT / 25.0;
+    let end = (4.0 * warm + 6.0 * cold) / 10.0;
+    let constant = 2.0 * 3.5 * 101_325.0 / AMBIENT / 50.0;
     for (time, found) in times.iter().zip(&found.temperatures) {
         let expected = end + (start - end) * (-time / constant).exp();
         assert!((found[2] - expected).abs() < 3e-4, "{time}: {found:?}");

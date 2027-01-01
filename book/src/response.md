@@ -89,10 +89,10 @@ A prediction checks the same limits as the full model: temperatures for which a 
 | Method | For | Against |
 |---|---|---|
 | Modes, from the eigenvectors of $C^{1/2} K^{-1} C^{1/2}$ | one decomposition for all times | needs a symmetric $K$, which a [cavity](heat.md#cavities) breaks; rounding becomes visible if the heat capacities are very different |
-| **One short step, doubled again and again** | any $K$ | 25 matrix products per time |
+| **One short step, doubled again and again** | any $K$ | 26 matrix products per time |
 
 We take the second. The step is $t/2^{24}$ long and damps fast parts completely, whatever its length. The doubling works on $D = \exp(\dots) - 1$, for which two equal steps give $2D + D^2$, so that the slow parts keep their digits. Against a solution with 60 digits, the
-error was below $10^{-12}$ of the largest settled change, for random networks with and without symmetry and heat capacities that differ by up to $10^{24}$ (*computed here*).
+error was below $10^{-12}$ of the largest settled change, for random networks with and without symmetry, heat capacities that differ by up to $10^{24}$ and conductances that differ by up to $10^3$. With conductances that differ by $10^7$, it was up to $2 \cdot 10^{-10}$ (*computed here*).
 
 **Example.** In our device with two cameras, a board of 5 W sits behind the left half of the bar, and each camera takes 2.5 W. Settled response, motion of the right camera against the left one (*computed here*):
 

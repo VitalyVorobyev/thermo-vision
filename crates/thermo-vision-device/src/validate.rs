@@ -1,6 +1,6 @@
 //! Rules that the form of the document cannot express.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::listing::{Field, Quantities};
 use crate::rule::{F_NUMBER, FINITE, PIXEL_PITCH, POSITIVE, Rule};
@@ -78,8 +78,12 @@ impl Checker {
             }
         }
         for (i, coupling) in manifest.thermal.couplings.iter().enumerate() {
-            if let Coupling::Surface { to: Some(_), .. } = coupling {
-                newer(3, format!("thermal.couplings[{i}].to"), coupling.id());
+            if let Coupling::Surface { to, wall, .. } = coupling {
+                for (field, is_there) in [("to", to.is_some()), ("wall", wall.is_some())] {
+                    if is_there {
+                        newer(3, format!("thermal.couplings[{i}].{field}"), coupling.id());
+                    }
+                }
             }
         }
     }
@@ -106,11 +110,7 @@ impl Checker {
         let mut positions = BTreeMap::new();
         for (position, id) in ids.enumerate() {
             let path = format!("{list}[{position}]");
-            let is_valid = !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-            if !is_valid {
+            if !is_name(id) {
                 self.report(path.clone(), Some(id), Problem::InvalidId);
             }
             if id == AMBIENT && matches!(kind, "node" | "source") {
@@ -458,8 +458,16 @@ impl Checker {
                 path: &path,
                 id: coupling.id(),
             };
-            if let Coupling::Surface { node, to, .. } = coupling {
+            if let Coupling::Surface { node, to, wall, .. } = coupling {
                 self.solid_node(at, "node", nodes, node, HAS_NO_SURFACE);
+                if let Some(wall) = wall {
+                    if to.is_none() {
+                        self.report_at(at, "wall", Problem::WallWithoutCavity);
+                    }
+                    if !is_name(wall) {
+                        self.report_at(at, "wall", Problem::InvalidId);
+                    }
+                }
                 if let Some(to) = to
                     && self.resolve(at, "to", nodes, to).is_some()
                     && !nodes.cavities.contains(&to.as_str())
@@ -735,19 +743,41 @@ impl Checker {
         (a != b).then_some((part(first?), part(second?)))
     }
 
-    /// A cavity connects its surfaces, so it needs two.
+    /// A cavity connects its walls, so it needs two, and they must be able to enclose it.
     fn cavities(&mut self, thermal: &Thermal) {
         for (i, node) in thermal.nodes.iter().enumerate() {
-            if !matches!(node.body, NodeBody::Cavity { .. }) {
+            let NodeBody::Cavity { volume } = node.body else {
+                continue;
+            };
+            let (mut area, mut single, mut named) = (0.0, 0, BTreeSet::new());
+            for coupling in &thermal.couplings {
+                if let Coupling::Surface {
+                    to: Some(to),
+                    wall,
+                    area: own,
+                    ..
+                } = coupling
+                    && *to == node.id
+                {
+                    area += own;
+                    match wall {
+                        Some(wall) => _ = named.insert(wall),
+                        None => single += 1,
+                    }
+                }
+            }
+            let path = format!("thermal.nodes[{i}]");
+            let found = single + named.len();
+            if found < 2 {
+                self.report(path, Some(&node.id), Problem::FewWalls { found });
                 continue;
             }
-            let walls = thermal.couplings.iter();
-            let found = walls
-                .filter(|coupling| matches!(coupling, Coupling::Surface { to: Some(to), .. } if *to == node.id))
-                .count();
-            if found < 2 {
-                let path = format!("thermal.nodes[{i}]");
-                self.report(path, Some(&node.id), Problem::FewSurfaces { found });
+            // Of all bodies with this surface, a sphere has the largest volume. False for an area that is not possible, which is reported there.
+            let most = area * area.sqrt() / (6.0 * std::f64::consts::PI.sqrt());
+            if volume > most {
+                let path = join(&path, "body.volume");
+                let problem = Problem::VolumeTooLarge { volume, area, most };
+                self.report(path, Some(&node.id), problem);
             }
         }
     }
@@ -852,6 +882,11 @@ impl Checker {
 
 fn ids<'a, T>(list: &'a [T], id: impl Fn(&'a T) -> &'a String) -> impl Iterator<Item = &'a str> {
     list.iter().map(move |element| id(element).as_str())
+}
+
+fn is_name(text: &str) -> bool {
+    let is_allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    !text.is_empty() && text.bytes().all(is_allowed)
 }
 
 fn join(path: &str, field: &str) -> String {

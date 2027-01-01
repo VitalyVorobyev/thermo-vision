@@ -97,6 +97,11 @@ node: string
  * Id of the cavity that the surface faces. Without it, the surface faces the surroundings.
  */
 to?: (string | null)
+/**
+ * Name of the flat wall of the cavity of which this surface is a piece. Pieces with the same name do not see each other. Without it, the
+ * surface is a wall of its own.
+ */
+wall?: (string | null)
 })
 
 /**

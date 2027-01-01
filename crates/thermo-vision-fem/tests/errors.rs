@@ -324,7 +324,7 @@ fn a_cavity() {
     manifest.version = 3;
     manifest.thermal.nodes.push(Node {
         id: "gap".into(),
-        body: NodeBody::Cavity { volume: 1e-6 },
+        body: NodeBody::Cavity { volume: 1e-7 },
     });
     for (name, wall) in [("one", "first"), ("other", "second")] {
         let mut surface = manifest.thermal.couplings[2].clone();

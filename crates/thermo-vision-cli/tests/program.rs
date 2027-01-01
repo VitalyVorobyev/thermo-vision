@@ -980,6 +980,44 @@ fn compensate_with_known_loads() {
     }
 }
 
+/// Without `--nodes`, a thermometer is tried in every solid node and not in the air of a cavity.
+#[test]
+fn compensate_leaves_out_cavities() {
+    let mut document: Value =
+        serde_json::from_str(include_str!("../../../examples/stereo-rig.json")).unwrap();
+    let thermal = &mut document["thermal"];
+    let solid: Vec<Value> = thermal["nodes"].as_array().unwrap().clone();
+    let gap = serde_json::json!({ "id": "gap", "body": { "kind": "cavity", "volume": 1e-5 } });
+    thermal["nodes"].as_array_mut().unwrap().insert(0, gap);
+    for surface in thermal["couplings"].as_array_mut().unwrap() {
+        if ["board_air", "bar_left_back_air"].contains(&surface["id"].as_str().unwrap()) {
+            surface["to"] = "gap".into();
+        }
+    }
+    document["version"] = 3.into();
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("rig-with-cavity.json");
+    std::fs::write(&path, document.to_string()).unwrap();
+    let device = path.to_str().unwrap();
+    let mut command = vec!["compensate", device, WARM_ROOM, "--hours", "1"];
+    command.extend(["--room-celsius", "15,30", "--power-percent", "50,120"]);
+    command.extend(["--noise-kelvin", "0.1", "--most", "1"]);
+    command.extend(["--runs", "1", "--devices", "10"]);
+
+    let study: Value = serde_json::from_str(&printed(&with(&command, &["--json"]))).unwrap();
+    let solid: Vec<&Value> = solid.iter().map(|node| &node["id"]).collect();
+    let candidates: Vec<&Value> = study["plan"]["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(candidates, solid);
+    let error = refused(&with(&command, &["--nodes", "board,gap"]));
+    assert!(
+        error.contains("the node `gap` is a cavity; a thermometer needs a solid body"),
+        "{error}"
+    );
+}
+
 #[test]
 fn compensate_refuses() {
     let good = [

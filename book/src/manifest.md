@@ -101,7 +101,9 @@ the room.
 
 - **Describe all surfaces of the cavity**: every wall and everything in it. Their areas decide [how much radiation they exchange](heat.md#cavities). A missing wall is one that takes no heat and that
   nobody sees. A plate between two cavities has a surface for each of them.
-- A cavity needs at least two surfaces, and only surfaces reach it. Heat sources belong to a body, and a link, a sensor or a lens follows the temperature of bodies. For a
+- **Pieces of one flat wall** need the same name in `wall`, such as `"wall": "lid"`, because they [do not see each other](heat.md#cavities). That is the case if the wall is divided into several nodes. Without `wall`, a surface is a wall of its own.
+- The `volume` must fit between the surfaces: a sphere with the sum of their areas holds the most. Otherwise it has a wrong unit, such as litres, or a wall is missing.
+- A cavity needs at least two walls, and only surfaces reach it. Heat sources belong to a body, and a link, a sensor or a lens follows the temperature of bodies. For a
   thermometer in the air, add a lump with a surface of its own.
 - In a gap below about 10 mm, the air conducts and the film must be `given`, as [explained here](heat.md#cavities).
 - Cavities cannot be computed [on a mesh](mesh.md#limits).

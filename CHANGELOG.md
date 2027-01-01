@@ -5,9 +5,9 @@ file formats.
 
 ## [Unreleased]
 
-- A device can have cavities: closed spaces such as the inside of a housing, whose walls give heat to the air between them and radiate to each other. A node has the new kind `cavity` with its `volume`, and a `surface` names it in `to`. The [chapter on heat](https://vitalyvorobyev.github.io/thermo-vision/heat.html#cavities) has the model and its limits. Every study of the thermal network computes them; on a mesh, such a device is refused.
+- A device can have cavities: closed spaces such as the inside of a housing, whose walls give heat to the air between them and radiate to each other. A node has the new kind `cavity` with its `volume`, and a `surface` names it in `to`. Pieces of one flat wall share a name in `wall`. The [chapter on heat](https://vitalyvorobyev.github.io/thermo-vision/heat.html#cavities) has the model and its limits. Every study of the thermal network computes them; on a mesh, such a device is refused.
 - The device manifest has version 3. Versions 1 and 2 are still read, but the new fields are refused in them.
-- New in the library: `NodeBody::Cavity`, the field `to` of `Coupling::Surface`, `cavity_resistances`, and the problems `NotACavity`, `IsCavity` and `FewSurfaces`. A `match` on `NodeBody` or a `Coupling::Surface` that is written out needs the new names.
+- New in the library: `NodeBody::Cavity`, the fields `to` and `wall` of `Coupling::Surface`, `cavity_exchange`, and the problems `NotACavity`, `IsCavity`, `FewWalls`, `WallWithoutCavity` and `VolumeTooLarge`. A `match` on `NodeBody` or a `Coupling::Surface` that is written out needs the new names.
 - `response --times` no longer refuses a device whose heat capacities are very different, and `ResponseError::CapacitiesTooDifferent` is gone. All results of a device without a cavity stay the same up to rounding.
 - `warm-up` has `--mesh` and `--mesh-map`: how the error of a device on a mesh changes until it has settled. Example: `closed-frame-switched-on.json`. `check` with such a scenario also tells whether the mesh can follow it.
 - New in the library: `MeshedModel::full_over_time`, `WarmUp::of_course`, `Scenario::history_of`, `PredictionOverTime::new`, `FemError::NoCapacity` and `FemError::OtherStart`. `ThermalNetwork::check_times` is public.

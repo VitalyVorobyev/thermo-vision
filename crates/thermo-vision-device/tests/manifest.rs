@@ -244,7 +244,7 @@ fn with_cavity() -> Manifest {
     );
     manifest.thermal.nodes.push(Node {
         id: "gap".into(),
-        body: NodeBody::Cavity { volume: 1e-4 },
+        body: NodeBody::Cavity { volume: 5e-5 },
     });
     for (id, wall) in [
         ("gap_bar", "bar_left_back".to_owned()),
@@ -377,7 +377,7 @@ fn rules_of_cavities() {
         );
     }
 
-    let few = "a cavity needs at least two surfaces that name it in `to`, this one has";
+    let few = "a cavity needs surfaces of at least two walls that name it in `to`, this one has";
     check(
         |m| m.thermal.couplings.truncate(15),
         &[&format!("thermal.nodes[7] (`gap`): {few} 1")],
@@ -385,6 +385,82 @@ fn rules_of_cavities() {
     check(
         |m| m.thermal.couplings.truncate(14),
         &[&format!("thermal.nodes[7] (`gap`): {few} 0")],
+    );
+}
+
+/// Pieces of one wall are one wall, and only a cavity has walls.
+#[test]
+fn walls_of_a_cavity() {
+    let named = |to: [Option<&str>; 2], walls: [Option<&str>; 2]| {
+        let mut manifest = with_cavity();
+        for (position, (cavity, name)) in (14..).zip(to.into_iter().zip(walls)) {
+            let Coupling::Surface { to, wall, .. } = &mut manifest.thermal.couplings[position]
+            else {
+                panic!()
+            };
+            (*to, *wall) = (cavity.map(Into::into), name.map(Into::into));
+        }
+        manifest
+    };
+    let report = |manifest: Manifest| -> Vec<String> {
+        violations(manifest)
+            .iter()
+            .map(Violation::to_string)
+            .collect()
+    };
+    let gap = Some("gap");
+    for walls in [[None, Some("lid")], [Some("lid"), Some("floor")]] {
+        let device = Device::new(named([gap; 2], walls)).unwrap();
+        assert_eq!(Device::from_json(&device.to_json()).unwrap(), device);
+    }
+    let one = "thermal.nodes[7] (`gap`): a cavity needs surfaces of at least two walls that name it in `to`, this one has 1";
+    assert_eq!(report(named([gap; 2], [Some("lid"); 2])), [one]);
+    assert_eq!(
+        report(named([gap, None], [None, Some("lid")])),
+        [
+            "thermal.couplings[15].wall (`gap_board`): a surface that faces the surroundings has no `wall`; the field joins the \
+             pieces of a wall of the cavity in `to`",
+        ]
+    );
+    assert_eq!(
+        report(named([gap; 2], [None, Some("the lid")])),
+        [
+            "thermal.couplings[15].wall (`gap_board`): an id needs one or more ASCII letters, digits, `_` or `-`"
+        ]
+    );
+    let mut old = named([gap; 2], [None, Some("lid")]);
+    old.version = 2;
+    let found = violations(old);
+    let found = found.iter().filter(|found| found.path.ends_with("].wall"));
+    let found: Vec<_> = found.map(|found| &found.problem).collect();
+    assert_eq!(found, [&Problem::NeedsVersion { needed: 3 }]);
+}
+
+/// Evidence A: two hemispheres of 0.1 m enclose `4/3 π r³` and nothing encloses more. A volume in litres is refused.
+#[test]
+fn a_cavity_fits_between_its_walls() {
+    let with_volume = |volume: f64| {
+        let mut manifest = with_cavity();
+        for coupling in &mut manifest.thermal.couplings[14..] {
+            let Coupling::Surface { area, .. } = coupling else {
+                panic!()
+            };
+            *area = 2.0 * std::f64::consts::PI * 0.01;
+        }
+        manifest.thermal.nodes[7].body = NodeBody::Cavity { volume };
+        manifest
+    };
+    let sphere = 4.0 / 3.0 * std::f64::consts::PI * 1e-3;
+    Device::new(with_volume(sphere * (1.0 - 1e-9))).expect("just a little less than the sphere");
+    assert_eq!(violations(with_volume(sphere * (1.0 + 1e-9))).len(), 1);
+    let found = violations(with_volume(0.2));
+    let found: Vec<_> = found.iter().map(Violation::to_string).collect();
+    assert_eq!(
+        found,
+        [
+            "thermal.nodes[7].body.volume (`gap`): 2.000e-1 m³ do not fit between surfaces of 1.257e-1 m² together, which enclose \
+             4.189e-3 m³ at most; either the volume is wrong, or surfaces of the cavity are missing"
+        ]
     );
 }
 
@@ -416,11 +492,15 @@ fn the_cavity_of_the_book() {
         .push(serde_json::from_str(surface).unwrap());
     // Alone, it has no other wall.
     let found = violations(manifest.clone());
-    assert_eq!(found[0].problem, Problem::FewSurfaces { found: 1 });
+    assert_eq!(found[0].problem, Problem::FewWalls { found: 1 });
     let Coupling::Surface { to, .. } = &mut manifest.thermal.couplings[8] else {
         panic!()
     };
     *to = Some("inside".into());
+    let Coupling::Surface { area, .. } = &mut manifest.thermal.couplings[8] else {
+        panic!()
+    };
+    *area = 0.03;
     Device::new(manifest).expect("the book shows a valid cavity");
 }
 
