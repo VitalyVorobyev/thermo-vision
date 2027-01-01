@@ -145,6 +145,10 @@ valid: [number, number]
  */
 export interface ResponseReport {
 /**
+ * The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+ */
+assumed: AssumedInput[]
+/**
  * The frame against which the motions are measured.
  */
 datum: string
@@ -168,6 +172,31 @@ states: ResponseState[]
  * Where the thermal model is weak.
  */
 thermal_warnings: Warning[]
+}
+/**
+ * A value of the manifest that somebody has assumed, and on which a result can depend.
+ */
+export interface AssumedInput {
+/**
+ * Its place in the manifest, for example `thermal.couplings[mount_left].coefficient`. The same as in the
+ * [shares](crate::InputShare::place) of an interval, which has those whose range has a width.
+ */
+place: string
+/**
+ * Its range.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+range: [number, number]
+/**
+ * The reason that the manifest gives. May be empty.
+ */
+reference: string
+/**
+ * The assumed value, in the unit of the manifest.
+ */
+value: number
 }
 /**
  * The temperature of a node.

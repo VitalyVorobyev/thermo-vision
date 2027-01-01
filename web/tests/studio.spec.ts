@@ -85,6 +85,14 @@ async function compare(page: Page) {
     else await expect(share).toContainText(`${(first.share * 100).toFixed(0)} %`);
   }
   const limits = page.getByRole("region", { name: "Limits" });
+  const assumed = budget.assumed;
+  const summary = limits.getByText(`${assumed.length} assumed values of the description can change this result.`);
+  const first = limits.getByTitle(assumed[0]!.place, { exact: true });
+  await expect(summary).toBeVisible();
+  // It stays open when the result changes.
+  if (!(await first.isVisible())) await summary.click();
+  await expect(first).toBeVisible();
+  await expect(limits.getByTitle(assumed.at(-1)!.place, { exact: true })).toBeVisible();
   const rms = budget.full.rms.map((value) => (value * 1e6).toFixed(1)).join(", ");
   await expect(limits).toContainText(`${rms} µm along x, y, z, from ${budget.points.length} points`);
   await expect(limits).toContainText(`${Math.abs(budget.full.largest_epipolar_error).toFixed(3)} px`);
@@ -109,6 +117,10 @@ test("the error over time is that of the program", async ({ page }) => {
   const time = page.getByRole("region", { name: "Error over time" });
   await expect(time).toHaveAttribute("aria-busy", "false");
   const warmUp = await program<WarmUp>(page, "warm-up");
+  // Heat capacities only matter here.
+  const capacity = warmUp.assumed.find(({ place }) => place.endsWith(".capacity"))!;
+  await page.getByText(`${warmUp.assumed.length} assumed values of the description can change this result.`).click();
+  await expect(page.getByTitle(capacity.place, { exact: true })).toBeVisible();
   const size = (values: number[]) => Math.hypot(...values);
   const worst = [warmUp.settled, ...warmUp.steps.map((step) => step.bias)].reduce((a, b) =>
     size(b.worst) > size(a.worst) ? b : a,

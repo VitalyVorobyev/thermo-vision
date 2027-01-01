@@ -10,6 +10,7 @@ use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
 use thermo_vision_fem::{MeshMap, MeshReport, MeshedDevice, MeshedModel};
 use thermo_vision_graph::{Prediction, ThermalResponse};
+use thermo_vision_optics::OpticsError;
 use thermo_vision_study::{Budget, Scenario, StudyError};
 
 use crate::{Result, in_file, read};
@@ -108,7 +109,14 @@ impl OnMesh {
         scenario: &Scenario,
     ) -> std::result::Result<(Budget, MeshReport), StudyError> {
         let (response, full, report) = self.state(device, scenario)?;
-        let budget = Budget::of_response(device, scenario, &response, &full)?;
+        let budget = Budget::of_response(device, scenario, &response, &full);
+        let budget = budget.map_err(|error| match error {
+            // The map has left it out.
+            StudyError::Optics(OpticsError::MissingInResponse { .. }) => StudyError::OtherModel {
+                what: format!("{}: {error}", self.files),
+            },
+            other => other,
+        })?;
         Ok((budget, report))
     }
 }

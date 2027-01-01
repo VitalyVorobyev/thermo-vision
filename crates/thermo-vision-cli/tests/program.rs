@@ -9,7 +9,7 @@ use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
-    KnownLoads, Sampling, Scenario, UncertainBias, WarmUp,
+    InputShare, KnownLoads, Sampling, Scenario, UncertainBias, WarmUp,
 };
 
 const CHAPTER: &str = include_str!("../../../book/src/compensation.md");
@@ -173,7 +173,8 @@ fn a_frame_that_the_scenario_needs() {
     let files = ["--mesh", ON_MESH[1], "--mesh-map", &map];
     printed(&with(&["check", FRAME], &files));
     let error = refused(&with(&["check", FRAME, FULL_POWER], &files));
-    assert!(error.contains("lens_right"), "{error}");
+    assert!(error.contains("no frame `lens_right`"), "{error}");
+    assert!(error.contains(&map), "{error}");
 }
 
 #[test]
@@ -570,6 +571,9 @@ fn the_interval_is_that_of_the_library() {
         ..Sampling::default()
     };
     let expected = BudgetUncertainty::new(&mixed_device(), &mixed_scenario(), sampling).unwrap();
+    let budget = Budget::new(&mixed_device(), &mixed_scenario()).unwrap();
+    let assumed: Vec<_> = budget.assumed.iter().map(|input| &input.place).collect();
+    let is_assumed = |input: &&InputShare| assumed.contains(&&input.place);
     let arguments = ["budget", &device, &scenario, "--samples", "200"];
     for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
         let text = printed(&[&arguments[..], &["--axis", name]].concat());
@@ -597,9 +601,26 @@ fn the_interval_is_that_of_the_library() {
             let input = inputs.next().unwrap();
             assert_eq!(row[0], input.place);
             assert_cells(&row[1..2], &[input.share * 100.0]);
-            assert_cells(&row, &[input.effect * 1e6]);
+            let end = row.len() - usize::from(is_assumed(&input));
+            assert_eq!(
+                row[end..].concat(),
+                if is_assumed(&input) { "assumed" } else { "" }
+            );
+            assert_cells(&row[..end], &[input.effect * 1e6]);
         }
         assert!(inputs.all(|input| input.share < 0.01));
+        let guessed = number.inputs.iter().filter(is_assumed);
+        let guessed: f64 = guessed.map(|input| input.share).sum();
+        let sentence = format!(
+            "Assumed values cause {:.0} % of the variance.",
+            guessed * 100.0
+        );
+        assert!(text.contains(&sentence), "{text}");
+        let sentence = format!(
+            "Assumed values that can change this result: {}\n",
+            assumed.len()
+        );
+        assert!(text.contains(&sentence), "{text}");
         let differ = text.contains("The shares are only a guide");
         assert_eq!(differ, number.methods_differ);
         assert!(text.contains("200 random devices"));

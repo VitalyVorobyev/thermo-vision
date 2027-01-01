@@ -2,17 +2,18 @@ import { Callout, SegmentedControl, Skeleton, Tabs, cn } from "@vitavision/ui";
 import { LineChart, SignedBars } from "@vitavision/charts";
 import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
-import type { BudgetReport } from "../kernel/types/budget-report";
+import type { AssumedInput, BudgetReport } from "../kernel/types/budget-report";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { WarmUp } from "../kernel/types/warm-up";
 import type { Question } from "../kernel/protocol";
 import type { Shown } from "../kernel/useLibrary";
-import { AXES, type Axis, answer, causesOfTheInterval, overTime } from "../model/answer";
+import { AXES, type Axis, answer, assumedShare, causesOfTheInterval, overTime } from "../model/answer";
 import { micrometres, signed, time } from "../model/format";
 import { inputName } from "../model/places";
 import { changeOf } from "../model/scenario";
 import { inWords } from "../model/warnings";
+import { Assumed } from "./Assumed";
 
 // The library for 3D is larger than the rest of the page.
 const Space = lazy(() => import("./Space"));
@@ -145,7 +146,9 @@ export function Result({
               </p>
             </section>
 
-            {interval && <Causes report={interval} axis={axis} onInput={onInput} />}
+            {interval && (
+              <Causes report={interval} assumed={budget.value.budget.assumed} axis={axis} onInput={onInput} />
+            )}
 
             {warmUp && (
               <Time
@@ -172,6 +175,8 @@ export function Result({
                     ? `What does not repeat comes on top: ${budget.value.budget.non_repeatable.standard_deviation.map((value) => (value * 1e6).toFixed(1)).join(", ")} µm standard deviation along x, y, z.`
                     : "What does not repeat, such as slipping joints, comes on top. Its size is unknown here, not zero."}
                 </li>
+                {/* The way to the settled state depends on more: heat capacities. */}
+                <Assumed inputs={warmUp?.value?.assumed ?? budget.value.budget.assumed} />
                 {budget.value.budget.released_joints.length > 0 && (
                   <li>Joints that are assumed to carry nothing: {budget.value.budget.released_joints.join(", ")}.</li>
                 )}
@@ -189,21 +194,24 @@ export function Result({
 
 function Causes({
   report,
+  assumed,
   axis,
   onInput,
 }: {
   report: NonNullable<BudgetReport["uncertainty"]>;
+  assumed: AssumedInput[];
   axis: Axis;
   onInput: (place: string) => void;
 }) {
   const inputs = causesOfTheInterval(report, axis);
+  const places = new Set(assumed.map(({ place }) => place));
   return (
     <section aria-label="What to measure first" className="flex flex-col gap-3">
       <div>
         <h2 className="text-base font-semibold">What to measure first</h2>
         <p className="max-w-[75ch] text-sm text-fg-muted">
           {inputs.length > 0
-            ? "The width of the interval comes from these inputs of the description, by their share of the variance."
+            ? `The width of the interval comes from these inputs of the description, by their share of the variance. Assumed values cause ${(assumedShare(report, assumed, axis) * 100).toFixed(0)} % of it.`
             : "No uncertain input has an effect here."}
         </p>
       </div>
@@ -217,6 +225,7 @@ function Causes({
             >
               <span className="truncate" title={place}>
                 {inputName(place)}
+                {places.has(place) && <span className="text-fg-muted">, assumed</span>}
               </span>
               <span className="h-2 rounded-control bg-raised" aria-hidden>
                 <span

@@ -7,7 +7,7 @@ import deviceSchema from "../../../schemas/device-manifest.json";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { BiasField, WarmUp } from "../kernel/types/warm-up";
-import { overTime } from "./answer";
+import { assumedShare, overTime } from "./answer";
 import { read } from "./files";
 import { micrometres, signed, time } from "./format";
 import { inWords } from "./warnings";
@@ -138,6 +138,18 @@ test("another kind of an element keeps what both kinds have, and a new quantity 
   // Within one kind, every change is as it was made.
   expect(kept(before, { ...before, id: "" })).toEqual({ ...before, id: "" });
   expect(kept(before, { ...before, a: "z" })).toEqual({ ...before, a: "z" });
+});
+
+test("the share of assumed values", () => {
+  const inputs = [
+    { place: "a", effect: 1, share: 0.6 },
+    { place: "b", effect: 1, share: 0.3 },
+    { place: "c", effect: 1, share: 0.1 },
+  ];
+  const uncertainty = { full: { position: [{ inputs: [] }, { inputs: [] }, { inputs }] } };
+  const assumed = ["a", "c", "without a range"].map((place) => ({ place, value: 1, range: [1, 1], reference: "" }));
+  const share = assumedShare(uncertainty as never, assumed as never, "z");
+  expect(share).toBeCloseTo(0.7, 12);
 });
 
 test("a warning whose limits exclude each other", () => {

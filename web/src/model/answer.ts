@@ -1,6 +1,6 @@
 // Picks the numbers that the page shows out of the results of the library. Nothing is calculated here.
 
-import type { BudgetReport, BudgetUncertainty, LinearBias } from "../kernel/types/budget-report";
+import type { AssumedInput, BudgetReport, BudgetUncertainty, LinearBias } from "../kernel/types/budget-report";
 import type { BiasField, WarmUp } from "../kernel/types/warm-up";
 
 export const AXES = ["x", "y", "z"] as const;
@@ -66,6 +66,13 @@ export function answer({ budget, uncertainty }: BudgetReport, axis: Axis): Answe
 /** The inputs that cause at least 1 % of the variance, the largest first. */
 export function causesOfTheInterval(uncertainty: BudgetUncertainty, axis: Axis) {
   return uncertainty.full.position[index(axis)].inputs.filter((input) => input.share >= 0.01);
+}
+
+/** The part of the variance that comes from assumed values. */
+export function assumedShare(uncertainty: BudgetUncertainty, assumed: AssumedInput[], axis: Axis): number {
+  const places = new Set(assumed.map(({ place }) => place));
+  const inputs = uncertainty.full.position[index(axis)].inputs.filter(({ place }) => places.has(place));
+  return inputs.reduce((sum, { share }) => sum + share, 0);
 }
 
 export interface OverTime {

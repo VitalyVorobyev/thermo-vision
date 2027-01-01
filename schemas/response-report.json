@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "AssumedInput": {
+      "description": "A value of the manifest that somebody has assumed, and on which a result can depend.",
+      "properties": {
+        "place": {
+          "description": "Its place in the manifest, for example `thermal.couplings[mount_left].coefficient`. The same as in the\n[shares](crate::InputShare::place) of an interval, which has those whose range has a width.",
+          "type": "string"
+        },
+        "range": {
+          "description": "Its range.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "reference": {
+          "description": "The reason that the manifest gives. May be empty.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The assumed value, in the unit of the manifest.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "place",
+        "value",
+        "range",
+        "reference"
+      ],
+      "type": "object"
+    },
     "CameraChange": {
       "description": "The drift of a camera.",
       "properties": {
@@ -488,6 +521,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The response of a device per load with the name of every number, to be read by people and other programs. A `RigModel` has the same for\ncalculations. Numbers are in SI units, with the focal length and the principal point in pixels.",
   "properties": {
+    "assumed": {
+      "description": "The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.",
+      "items": {
+        "$ref": "#/$defs/AssumedInput"
+      },
+      "type": "array"
+    },
     "datum": {
       "description": "The frame against which the motions are measured.",
       "type": "string"
@@ -532,6 +572,7 @@
     "datum",
     "reference_temperatures",
     "states",
+    "assumed",
     "released_joints",
     "thermal_warnings",
     "optical_warnings"

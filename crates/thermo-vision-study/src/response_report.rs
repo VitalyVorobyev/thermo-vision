@@ -4,7 +4,8 @@ use thermo_vision_device::{AMBIENT, Device};
 use thermo_vision_graph::{Influence, LinearModel, ThermalResponse, Warning};
 use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
 
-use crate::StudyError;
+use crate::assumed::{Moment, assumed_inputs};
+use crate::{AssumedInput, StudyError};
 
 /// The response of a device per load with the name of every number, to be read by people and other programs. A [`RigModel`] has the same for
 /// calculations. Numbers are in SI units, with the focal length and the principal point in pixels.
@@ -18,6 +19,8 @@ pub struct ResponseReport {
     pub reference_temperatures: Vec<NodeTemperature>,
     /// Settled, and then at each time that was asked for.
     pub states: Vec<ResponseState>,
+    /// The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+    pub assumed: Vec<AssumedInput>,
     /// Ids of the joints that carry no load by assumption.
     pub released_joints: Vec<String>,
     /// Where the thermal model is weak.
@@ -127,6 +130,11 @@ impl ResponseReport {
         let after = after.map(|((time, influence), (_, drifts))| (Some(*time), influence, drifts));
         let states = std::iter::once(settled).chain(after);
         let nodes = response.node_ids.iter();
+        let moment = if response.after.is_empty() {
+            Moment::Settled
+        } else {
+            Moment::OverTime
+        };
         Ok(Self {
             datum: response.datum.clone(),
             reference_temperatures: nodes
@@ -142,6 +150,7 @@ impl ResponseReport {
                     loads: loads(response, &rig, influence, drifts),
                 })
                 .collect(),
+            assumed: assumed_inputs(device, moment),
             released_joints: response.released_joints.clone(),
             thermal_warnings: response.warnings.clone(),
             optical_warnings: rig

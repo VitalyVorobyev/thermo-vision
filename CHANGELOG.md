@@ -10,6 +10,7 @@ file formats.
 - `ResponseReport::of_response` makes the report from the response of any model. `Quantity::distance` is public.
 - The device manifest has version 2: a material can have `poisson_ratio`, which a calculation with finite elements needs. Version 1 is still read, but the new field is refused in it. The example has version 2, so older programs refuse it.
 - `Budget::of_response` makes the budget from the response of any model of the device. `ThermalResponse::predict`, `Prediction::new`, `Scenario::datum` and `Scenario::loads_of` give it what it needs.
+- Every result lists the assumed values that can change it: `assumed` in the JSON, `AssumedInput` in the library. The program and the page also say what part of the variance of a budget they cause.
 - New warning `part_outside_validity`: a value of a material is not meant for the temperature of a place on the mesh.
 - `Warning::of_coupling` tells what is doubtful about a coupling at given temperatures.
 - A thermal response whose reference temperatures or powers do not fit its nodes and loads is refused.
