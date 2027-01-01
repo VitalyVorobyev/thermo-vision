@@ -1,5 +1,6 @@
 //! The device on a mesh.
 
+use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use thermo_vision_device::Device;
 use thermo_vision_fem::{MeshContents, MeshMap, MeshReport, MeshedDevice, MeshedModel};
 use thermo_vision_graph::{Prediction, ThermalResponse};
 use thermo_vision_optics::OpticsError;
-use thermo_vision_study::{Budget, Scenario, StudyError};
+use thermo_vision_study::{Budget, Scenario, StudyError, WarmUp};
 
 use crate::{Result, in_file, read};
 
@@ -130,9 +131,7 @@ impl OnMesh {
                 memory: model.memory(),
             })
         });
-        found.map_err(|error| StudyError::OtherModel {
-            what: format!("{}: {error}", self.files),
-        })
+        found.map_err(|error| self.other_model(&error))
     }
 
     /// The budget of a scenario, without an interval, and how many more devices can be computed at the same time.
@@ -143,14 +142,56 @@ impl OnMesh {
     ) -> std::result::Result<(Budget, MeshReport, NonZeroUsize), StudyError> {
         let found = self.state(device, scenario)?;
         let budget = Budget::of_response(device, scenario, &found.response, &found.full);
-        let budget = budget.map_err(|error| match error {
-            // The map has left it out.
-            StudyError::Optics(OpticsError::MissingInResponse { .. }) => StudyError::OtherModel {
-                what: format!("{}: {error}", self.files),
-            },
-            other => other,
-        })?;
+        let budget = budget.map_err(|error| self.left_out(error))?;
         Ok((budget, found.report, devices_at_once(found.memory)))
+    }
+
+    /// Whether the device can follow the history of a scenario. Without any time to look at, only the start is computed.
+    pub(crate) fn check_history(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+    ) -> std::result::Result<(), StudyError> {
+        let (datum, history) = (scenario.datum(device)?, scenario.history_of(device)?);
+        let found = MeshedDevice::new(device, &self.map, &self.mesh)
+            .and_then(|meshed| MeshedModel::new(&meshed, datum)?.full_over_time(&history, &[]));
+        found.map(|_| ()).map_err(|error| self.other_model(&error))
+    }
+
+    /// The error over the history of a scenario.
+    pub(crate) fn warm_up(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+    ) -> std::result::Result<(WarmUp, MeshReport), StudyError> {
+        let (datum, history) = (scenario.datum(device)?, scenario.history_of(device)?);
+        let loads = scenario.loads_of(device)?;
+        let times = scenario.history.as_ref().map(|history| &*history.times);
+        let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
+            let model = MeshedModel::new(&meshed, datum)?;
+            let settled = model.full(&loads)?;
+            let course = model.full_over_time(&history, times.unwrap_or_default())?;
+            let report = MeshReport::new(&meshed, &model, Some(&settled));
+            Ok((model.response().clone(), settled.prediction, course, report))
+        });
+        let (response, settled, course, report) =
+            found.map_err(|error| self.other_model(&error))?;
+        let warm_up = WarmUp::of_course(device, scenario, &response, settled, course);
+        Ok((warm_up.map_err(|error| self.left_out(error))?, report))
+    }
+
+    fn other_model(&self, error: &impl Display) -> StudyError {
+        StudyError::OtherModel {
+            what: format!("{}: {error}", self.files),
+        }
+    }
+
+    /// An error that names the files if the map has left out what the optics need.
+    fn left_out(&self, error: StudyError) -> StudyError {
+        match error {
+            StudyError::Optics(OpticsError::MissingInResponse { .. }) => self.other_model(&error),
+            other => other,
+        }
     }
 }
 

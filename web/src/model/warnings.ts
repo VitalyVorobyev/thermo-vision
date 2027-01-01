@@ -25,6 +25,8 @@ export function inWords(warning: Warning | OpticsWarning): string {
       return `Coupling ${warning.coupling}: the formula for natural convection holds up to a Rayleigh number of 1e9, here it is ${warning.rayleigh.toExponential(1)}.`;
     case "part_without_node":
       return `Part ${warning.part} has no node, so the heat that it stores is missing${warning.capacity === null ? "" : ` (${warning.capacity.toFixed(1)} J/K)`}.`;
+    case "heat_not_in_mesh":
+      return `${warning.element === "part" ? "Part" : "Node"} ${warning.id} is not in the mesh, so the heat that it stores is missing${warning.capacity === null ? "" : ` (${warning.capacity.toFixed(1)} J/K)`}.`;
     case "heated_lens":
       return `Camera ${warning.camera}: source ${warning.source} heats the lens on one side or at its edge, which is not in the model.`;
   }

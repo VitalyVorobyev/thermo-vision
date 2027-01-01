@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "name": "Closed frame that is switched on, with its electronics at 12 W",
+  "cameras": { "first": "left", "second": "right" },
+  "frame": { "kind": "first_camera" },
+  "volume": { "min": [0.0, -0.1, 0.6], "max": [0.16, 0.1, 1.0], "points": [5, 5, 5] },
+  "loads": { "sources": [{ "source": "electronics", "power": 12.0 }] },
+  "history": {
+    "before": [{ "time": 0.0, "loads": { "sources": [{ "source": "electronics", "power": 0.0 }] } }],
+    "times": [0.0, 60.0, 300.0, 600.0, 1800.0, 3600.0, 7200.0]
+  }
+}

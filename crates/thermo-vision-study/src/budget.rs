@@ -1,6 +1,6 @@
 use nalgebra::{Point3, Vector3};
 use serde::Serialize;
-use thermo_vision_device::{AMBIENT, Device};
+use thermo_vision_device::Device;
 use thermo_vision_graph::{Loads, Prediction, ResponseError, ThermalResponse, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
@@ -168,24 +168,7 @@ impl Budget {
         point: Option<Point3<f64>>,
     ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
-        let other = |what: String| Err(StudyError::OtherResponse { what });
-        if response.datum != question.datum() {
-            let (found, needed) = (&response.datum, question.datum());
-            return other(format!(
-                "its motions are measured against `{found}`, not against `{needed}`"
-            ));
-        }
-        let sources = device.manifest().thermal.sources.iter();
-        let sources = sources.map(|source| source.id.as_str());
-        if !std::iter::once(AMBIENT)
-            .chain(sources)
-            .eq(response.load_ids.iter().map(String::as_str))
-        {
-            return other("its loads are not those of the device in their order".to_owned());
-        }
-        if response.reference_loads != Loads::reference(device) {
-            return other("its reference loads are not those of the device".to_owned());
-        }
+        question.check_response(device, response)?;
         let states = States {
             linear: |loads: &Loads| response.predict(loads),
             full: |_: &Loads| Ok(full.clone()),

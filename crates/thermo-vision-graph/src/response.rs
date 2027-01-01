@@ -109,6 +109,22 @@ pub struct PredictionOverTime {
     pub warnings: Vec<Warning>,
 }
 
+impl PredictionOverTime {
+    /// Results of another model.
+    #[must_use]
+    pub fn new(
+        temperatures: Vec<Vec<f64>>,
+        motions: Vec<Vec<Vector6<f64>>>,
+        warnings: Vec<Warning>,
+    ) -> Self {
+        Self {
+            temperatures,
+            motions,
+            warnings,
+        }
+    }
+}
+
 /// What the linear approximation gets wrong: its result minus that of the full model.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]

@@ -86,7 +86,12 @@ enum Command {
         mesh: MeshFiles,
     },
     /// The error over time, for a scenario with a history
-    WarmUp(Question),
+    WarmUp {
+        #[command(flatten)]
+        question: Question,
+        #[command(flatten)]
+        mesh: MeshFiles,
+    },
     /// How much of the error a correction from a few thermometers could remove, and where they should sit
     Compensate {
         #[command(flatten)]
@@ -254,7 +259,12 @@ fn run(command: &Command) -> Result<String> {
                 let report = match question {
                     None => mesh.response(&known, mesh.datum(&known)?)?.1,
                     // Whether everything that the scenario needs has a place in the mesh.
-                    Some((path, scenario)) => in_file(path, mesh.budget(&known, &scenario))?.1,
+                    Some((path, scenario)) => {
+                        if scenario.history.is_some() {
+                            in_file(path, mesh.check_history(&known, &scenario))?;
+                        }
+                        in_file(path, mesh.budget(&known, &scenario))?.1
+                    }
                 };
                 text += &text::mesh(&report);
             }
@@ -319,13 +329,19 @@ fn run(command: &Command) -> Result<String> {
                 Ok(text::budget(&scenario.name, &result, question.axis) + &mesh)
             }
         }
-        Command::WarmUp(question) => {
+        Command::WarmUp { question, mesh } => {
             let (device, scenario) = question.read()?;
-            let warm_up = question.named(WarmUp::new(&device, &scenario))?;
-            if question.json {
-                to_json(&warm_up)
+            let (result, mesh) = if let Some(mesh) = mesh.read()? {
+                let (warm_up, report) = question.named(mesh.warm_up(&device, &scenario))?;
+                (warm_up, Some(report))
             } else {
-                Ok(text::warm_up(&scenario.name, &warm_up, question.axis))
+                (question.named(WarmUp::new(&device, &scenario))?, None)
+            };
+            if question.json {
+                to_json(&WithMesh { result, mesh })
+            } else {
+                let mesh = mesh.as_ref().map(text::mesh).unwrap_or_default();
+                Ok(text::warm_up(&scenario.name, &result, question.axis) + &mesh)
             }
         }
         Command::Compensate { question, trial } => {

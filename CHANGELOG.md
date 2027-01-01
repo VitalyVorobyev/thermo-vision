@@ -5,6 +5,9 @@ file formats.
 
 ## [Unreleased]
 
+- `warm-up` has `--mesh` and `--mesh-map`: how the error of a device on a mesh changes until it has settled. Example: `closed-frame-switched-on.json`. `check` with such a scenario also tells whether the mesh can follow it.
+- New in the library: `MeshedModel::full_over_time`, `WarmUp::of_course`, `Scenario::history_of`, `PredictionOverTime::new`, `FemError::NoCapacity` and `FemError::OtherStart`. `ThermalNetwork::check_times` is public.
+- New warning `heat_not_in_mesh`: a part or a lump of the description is not in the mesh, so a warm-up is too fast. `Warning::of_part` has a new argument `over_time`, with which it also checks density and specific heat.
 - The material records have elastic modulus and Poisson's ratio, each with its source, and the examples on a mesh use them instead of guesses.
 - `budget --mesh` computes several devices at the same time: the closed frame with its interval takes 6 seconds instead of 46.
 - A result on a mesh no longer depends on the number of processors, not even in its last digits. In return, a single device with compact parts and a fine mesh can take up to twice as long.

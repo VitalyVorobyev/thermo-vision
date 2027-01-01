@@ -100,6 +100,15 @@ pub enum Warning {
         /// Its heat capacity in J/K, if the material has the values for it.
         capacity: Option<f64>,
     },
+    /// Something of the description is not in the mesh, so the heat that it stores is not in a warm-up, which is then too fast.
+    HeatNotInMesh {
+        /// `part`, or `node` for a lump such as a circuit board.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// Its heat capacity in J/K, if it is known.
+        capacity: Option<f64>,
+    },
     /// A part has a place, somewhere on a mesh, with a temperature for which a value of its material is not meant.
     PartOutsideValidity {
         /// Id of the part.
@@ -163,23 +172,37 @@ impl Warning {
     }
 
     /// The values of a material that finite elements use, where they are not meant for the coldest or the warmest place of a part, in kelvin.
+    /// Density and specific heat are among them only for a change `over_time`.
     #[must_use]
-    pub fn of_part(part: &str, material: &Material, extremes: [f64; 2]) -> Vec<Self> {
+    pub fn of_part(
+        part: &str,
+        material: &Material,
+        extremes: [f64; 2],
+        over_time: bool,
+    ) -> Vec<Self> {
+        let capacity = [
+            ("density", &material.density),
+            ("specific heat", &material.specific_heat),
+        ];
+        let capacity = capacity.into_iter().filter(|_| over_time);
         let values = [
             ("conductivity", &material.conductivity),
             ("expansion", &material.expansion),
             ("elastic modulus", &material.elastic_modulus),
             ("Poisson's ratio", &material.poisson_ratio),
         ];
-        let doubtful = values.into_iter().filter_map(|(quantity, value)| {
-            let (temperature, valid) = furthest_outside(value.as_ref()?, &extremes)?;
-            Some(Self::PartOutsideValidity {
-                part: part.to_owned(),
-                quantity,
-                temperature,
-                valid,
-            })
-        });
+        let doubtful = values
+            .into_iter()
+            .chain(capacity)
+            .filter_map(|(quantity, value)| {
+                let (temperature, valid) = furthest_outside(value.as_ref()?, &extremes)?;
+                Some(Self::PartOutsideValidity {
+                    part: part.to_owned(),
+                    quantity,
+                    temperature,
+                    valid,
+                })
+            });
         doubtful.collect()
     }
 
@@ -240,8 +263,16 @@ impl Warning {
                 temperature,
                 valid: [low, high],
             } => (8, part, *quantity, outside(*temperature, *low, *high)),
+            Self::HeatNotInMesh { element, id, .. } => (9, id, *element, 0.0),
         };
         ((kind, id.clone(), quantity), size)
+    }
+}
+
+fn in_brackets(f: &mut fmt::Formatter<'_>, capacity: Option<f64>) -> fmt::Result {
+    match capacity {
+        Some(capacity) => write!(f, " ({capacity:.1} J/K)"),
+        None => Ok(()),
     }
 }
 
@@ -346,10 +377,18 @@ impl fmt::Display for Warning {
                     f,
                     "part `{part}` has no node, so the heat that it stores is missing"
                 )?;
-                match capacity {
-                    Some(capacity) => write!(f, " ({capacity:.1} J/K)"),
-                    None => Ok(()),
-                }
+                in_brackets(f, *capacity)
+            }
+            Self::HeatNotInMesh {
+                element,
+                id,
+                capacity,
+            } => {
+                write!(
+                    f,
+                    "{element} `{id}` is not in the mesh, so the heat that it stores is missing"
+                )?;
+                in_brackets(f, *capacity)
             }
         }
     }

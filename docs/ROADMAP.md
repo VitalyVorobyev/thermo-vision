@@ -6,16 +6,17 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 8, a mesh answers all questions
+## Now: phase 9, air in a closed device
 
-A mesh gives the error of the settled device. How long the device needs to warm up is known only from the network. After this phase, `warm-up` runs on a mesh.
+Most devices are boxes. On a mesh, a film gives its heat to the room, so the inner walls of a box, the boards and the cameras inside exchange none, and the program
+does not say how much that changes. After this phase, a cavity exchanges heat between its walls by its air and by radiation, in the network and on a mesh.
 
-**Gate**: the warm-up of a block on a mesh agrees with a closed form, and that of the closed frame ends in its settled budget; no value of its materials is assumed.
+**Gate**: two walls with a cavity between them agree with the closed form on a mesh, settled and over time; the camera box has its cavity, and the book says what it changes in the error.
 
 ## Later, not ordered
 
-- Air in a cavity: the walls and parts inside a box exchange heat, by a node for the air and by radiation. The network can have such a node, a mesh cannot.
-- A correction from thermometers, studied on a mesh.
+- A correction from thermometers, studied on a mesh. One warm-up takes seconds to minutes and the study needs hundreds, so it needs a small model made from the mesh first.
+- An interval for a warm-up. It has the nominal values only.
 - Correlated inputs, such as one conductance for both feet, and tolerances of dimensions.
 
 ## Out of scope

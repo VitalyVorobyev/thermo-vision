@@ -387,6 +387,17 @@ impl Scenario {
         self.check(device)?;
         Ok(self.loads.of(device))
     }
+
+    /// The loads of a device over time in this scenario, which end with [`Self::loads_of`]. The times of the results are in [`History::times`].
+    ///
+    /// # Errors
+    ///
+    /// [`StudyError::Scenario`] if the scenario does not fit the device, and [`StudyError::NoHistory`].
+    pub fn history_of(&self, device: &Device) -> Result<Vec<LoadPoint>, StudyError> {
+        let loads = self.loads_of(device)?;
+        let history = self.history.as_ref().ok_or(StudyError::NoHistory)?;
+        Ok(history.of(device, loads))
+    }
 }
 
 impl History {
