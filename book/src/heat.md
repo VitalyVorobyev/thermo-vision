@@ -122,8 +122,16 @@ conduct, 0.01 W/(m K), it was 100.1 K, and 142.5 K without the radiation ([Smith
 - **Narrow gaps conduct.** The films of the two walls in a row give $h/2$, and still air in a gap of width $s$ gives $k_\text{air}/s$, with $k_\text{air}$ = 0.026 W/(m K). Below $s = 2k_\text{air}/h$, about 10 mm for 5 W/(m²K), conduction wins. Then give both walls of
   the gap a `given` film of $2k_\text{air}/s$, which makes $k_\text{air}/s$ in a row: 17 W/(m²K) for 3 mm. The radiation stays as it is. The library does not know the width and does not warn.
 - **Horizontal layers and large boxes.** The correlation is that of a vertical wall in the open. Air over a warm floor circulates more, and air under a warm lid not at all. The range of the `factor` has to cover this, or the film is given.
-- **Pieces with different temperatures.** The model does not know which piece of the lid is above which piece of the floor, and heats all of the floor alike. In a flat box of 1 × 0.5 × 0.05 m with lid and floor in halves, equal halves are right within 0.5 % of the largest rise. With three
-  quarters of the heat in one half of the lid, temperatures are off by 6 %, and with all of it by 11 % (*computed here*).
+- **Pieces with different temperatures.** The model does not know which piece of the lid is above which piece of the floor, and heats all of the floor alike. The table is for a flat box of 1 × 0.5 × 0.05 m with lid and floor in halves, an emissivity of 0.9 and 2 W/(m²K)
+  to the room. The radiation of the single surfaces is off by much more than the temperatures, by about half in the last row.
+
+  | Heat in the halves of the lid | Temperature error, film 4 W/(m²K) | Film 0.5 W/(m²K) |
+  |---|---|---|
+  | equal | 0.4 % of the largest rise | 0.8 % |
+  | 3 : 1 | 6 % | 14 % |
+  | all in one | 11 % | 22 % |
+
+  (*Computed here.*)
 - **A plate that divides a box** makes two cavities, one for each of its sides, if hardly any air passes.
 - **The air stores little.** Its heat capacity, with the density at the ambient temperature of the calibration and at constant pressure, is 1.2 J/K per litre.
 

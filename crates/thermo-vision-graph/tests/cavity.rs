@@ -515,6 +515,10 @@ fn a_flat_box_in_halves() {
             "{powers:?}: {found:?}"
         );
     }
+    // A weaker film leaves more to the radiation.
+    let powers = [12.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let found = enclosure.errors(0.5, &[0.9; 8], &powers);
+    assert!(0.21 < found[0] && found[0] < 0.225, "{found:?}");
     // Without the common names, the halves see each other, and even the equal ones are wrong.
     let powers = [6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
     let found = halved_box(false).errors(4.0, &[0.9; 8], &powers);

@@ -31,7 +31,8 @@ Parts that conduct well to the walls hardly notice, as in the computed chassis o
 | the same, all painted | 15 %, 38 % |
 
 In the last case the board hides walls from each other, which areas cannot tell. The heat of a hot board between walls of similar temperature is still right within about 3 %. The worst possible temperatures give 8 % (6:4:1), 10 % (10:1:1), 7 % and 40 %. If the
-halves of a lid differ in temperature, the floor below is heated alike: up to 11 % of the largest rise in a flat box.
+halves of a lid differ in temperature, the floor below is heated alike. With all heat in one half of the lid of a flat box (1 × 0.5 × 0.05 m), temperatures are off by 11 % of the largest rise with
+a film of 4 W/(m² K) and by 22 % with 0.5, and the radiation of single surfaces by about half.
 
 **Consequences.**
 

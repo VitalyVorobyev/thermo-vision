@@ -324,7 +324,7 @@ impl fmt::Display for Warning {
             Self::LongNode { node, ratio } => write!(
                 f,
                 "node `{node}`: the temperature varies along the part ((m l)² = {ratio:.2}); divide \
-                 it into more nodes"
+                 it into more nodes, whose surfaces in a cavity need a common `wall`"
             ),
             Self::NotChecked { node, material } => write!(
                 f,

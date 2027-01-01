@@ -12,7 +12,7 @@ pub struct CavitySurface<'a> {
 }
 
 /// The pairs of surfaces of a cavity that exchange heat by radiation, each with the area `G` in m² for which the heat is `σ G (T_i⁴ − T_j⁴)`.
-/// A pair is left out if one of its surfaces reflects everything.
+/// A pair without exchange may be missing or have the area 0.
 ///
 /// # Between the walls
 ///
@@ -31,7 +31,7 @@ pub struct CavitySurface<'a> {
 ///
 /// The same radiation arrives everywhere on a wall, so a piece takes part in the exchange with the other walls in proportion to its area times
 /// its emissivity. Pieces of one temperature act like the undivided wall. Between themselves, they only exchange what the other walls reflect
-/// from one to the other, and nothing if these are black.
+/// from one to the other. That is nothing if these are black, unless the divided wall is larger than all others together and so sees itself.
 ///
 /// A surface whose temperature varies can be treated alike: at a point, it gives its mean heat per area and `ε σ` times the difference of `T⁴` there from
 /// its mean over the surface.
