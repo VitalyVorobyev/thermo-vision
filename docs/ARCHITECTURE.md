@@ -21,12 +21,14 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
 | `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers), `KnownLoads` (loads as further inputs, with slow copies), `CompensationStudy` (all of it for a scenario, over random devices) | yes |
 | `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
-| `wasm`, then `web/` | browser kernel, React studio | no |
+| `wasm` | the library for browsers: JSON text in, the JSON of the program out, errors with their place in the document; calculates nothing | yes |
+| `web/` | React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
 | `xtask` | repository tasks | yes |
 
-`device`, `graph`, `optics` and `study` compile to wasm and do no I/O. The files are read by the CLI or the host page.
+`device`, `graph`, `optics` and `study` compile to wasm and do no I/O. The files are read by the CLI or the host page. What both print are types of `study` (`ResponseReport`, `BudgetReport`, `WarmUp`,
+`CompensationStudy`); the gate `browser` compares them.
 
 Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, example devices in `examples/`.
 

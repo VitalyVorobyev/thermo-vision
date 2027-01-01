@@ -1,9 +1,10 @@
 use std::fmt;
 
-use serde::Serialize;
-use thermo_vision_device::{Device, DocumentError, Manifest, Quantity};
+use serde::{Deserialize, Serialize};
+use thermo_vision_device::{Device, DocumentError, Manifest, Problem, Quantity, read_json};
 
 use crate::random::Generator;
+use crate::violations::Violations;
 
 /// 95 % of a normal distribution lies within this number of standard deviations.
 const WITHIN_INTERVAL: f64 = 1.959_963_984_540_054;
@@ -20,14 +21,18 @@ const STEP: f64 = 1e-3;
 /// probability that all of them lie above it is `0.975^n`.
 const FEWEST_SAMPLES: u32 = 146;
 
+/// The ends of an interval are then known to about a thousandth of its width, far better than any input.
+const MOST_SAMPLES: u32 = 1_000_000;
+
 /// Difference of an interval end between the two methods, as a part of the width of the interval, from which it counts as
 /// clear.
 const CLEAR: f64 = 0.05;
 
 /// How many random devices to compute, and which ones.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Sampling {
-    /// Number of samples, at least 146.
+    /// Number of samples, from 146 to 1000000.
     pub samples: u32,
     /// Start of the random numbers. The same seed gives the same result, bit by bit, on every platform.
     pub seed: u64,
@@ -41,6 +46,32 @@ impl Default for Sampling {
             samples: 1000,
             seed: 1,
         }
+    }
+}
+
+impl Sampling {
+    /// Reads JSON, such as `{"samples": 1000, "seed": 1}`. What the values mean is not checked.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError::Syntax`].
+    pub fn from_json(text: &str) -> Result<Self, DocumentError> {
+        read_json(text)
+    }
+
+    /// Whether the number of samples is possible.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError::Invalid`].
+    pub fn check(&self) -> Result<(), DocumentError> {
+        let mut violations = Violations::new();
+        let possible = (FEWEST_SAMPLES..=MOST_SAMPLES).contains(&self.samples);
+        violations.unless(possible, "samples", || Problem::NonPhysical {
+            value: self.samples.into(),
+            rule: "an interval needs from 146 to 1000000 samples",
+        });
+        violations.finish()
     }
 }
 
@@ -146,14 +177,9 @@ pub enum PropagationError<E> {
         /// What went wrong.
         failure: Failure<E>,
     },
-    /// So few samples say nothing about the ends of an interval.
-    #[error("{samples} samples are too few, an interval needs at least {fewest}")]
-    TooFewSamples {
-        /// Number of samples that were asked for.
-        samples: u32,
-        /// The smallest number that is enough.
-        fewest: u32,
-    },
+    /// The number of samples is not possible.
+    #[error("{0}")]
+    Sampling(DocumentError),
     /// Enough samples were asked for, but too few have a result.
     #[error("{usable} of {samples} samples have a result, but an interval needs at least {fewest}")]
     TooFewUsable {
@@ -264,11 +290,9 @@ pub fn propagate<E: fmt::Display>(
     sampling: Sampling,
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
 ) -> Result<Uncertainty, PropagationError<E>> {
+    sampling.check().map_err(PropagationError::Sampling)?;
     let Sampling { samples, seed } = sampling;
     let fewest = FEWEST_SAMPLES;
-    if samples < fewest {
-        return Err(PropagationError::TooFewSamples { samples, fewest });
-    }
     let nominal = computed(&numbers, device, None).map_err(PropagationError::Nominal)?;
     let expected = Some(nominal.len());
     let manifest = device.manifest();

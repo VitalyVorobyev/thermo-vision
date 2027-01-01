@@ -24,6 +24,15 @@ pub fn read_document<T: DeserializeOwned + Serialize>(
     newest: u32,
 ) -> Result<T, DocumentError> {
     check_version(parse::<VersionOnly>(text)?.version, newest)?;
+    read_json(text)
+}
+
+/// Reads a JSON text without a version, otherwise as strictly as [`read_document`].
+///
+/// # Errors
+///
+/// [`DocumentError::Syntax`], also for a type that cannot be written as JSON.
+pub fn read_json<T: DeserializeOwned + Serialize>(text: &str) -> Result<T, DocumentError> {
     let document: T = parse(text)?;
     let written = serde_json::to_value(&document).map_err(|err| DocumentError::Syntax {
         path: ".".to_owned(),

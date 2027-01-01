@@ -505,7 +505,7 @@ fn the_interval_is_that_of_the_library() {
     assert!(!text.contains("The shares are only a guide"), "{text}");
     let error = refused(&["budget", DEVICE, WARM_ROOM, "--samples", "20"]);
     assert!(
-        error.contains("at least 146; `--samples 0` gives"),
+        error.contains("an interval needs from 146 to 1000000 samples; `--samples 0` gives"),
         "{error}"
     );
 }
@@ -709,7 +709,7 @@ fn compensate_refuses() {
         "--noise-kelvin",
         "0.05",
     ]));
-    let start = format!("error: {WARM_ROOM} for {DEVICE}: the conditions have no valid `room`");
+    let start = format!("error: {WARM_ROOM} for {DEVICE}: conditions.room: two temperatures");
     assert!(error.starts_with(&start), "{error}");
     let mut wrong = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
     wrong.extend(["--nodes", "lens"]);
@@ -719,7 +719,7 @@ fn compensate_refuses() {
     assert_eq!(refused(&twice), "error: --nodes: `board` is there twice\n");
     let mut nothing = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
     nothing.extend(["--most", "0"]);
-    assert!(refused(&nothing).contains("there are no thermometers"));
+    assert!(refused(&nothing).contains("most: 0 is not possible"));
     // Nothing is assumed about the use of the device, and a range has two numbers.
     for arguments in [
         with(&["--room-celsius", "20,30"]),

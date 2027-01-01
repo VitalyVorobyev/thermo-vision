@@ -1,26 +1,34 @@
 use nalgebra::{Point3, Vector3};
-use serde::Serialize;
-use thermo_vision_device::Device;
+use serde::{Deserialize, Serialize};
+use thermo_vision_device::{AMBIENT_RANGE, Device, Problem};
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, Warning};
 
 use crate::mean_square::MeanSquare;
 use crate::random::Generator;
+use crate::violations::Violations;
 use crate::{
     CompensationError, DriftEstimator, ObservedState, StereoBias, StereoPair, StudyError,
     Thermometers,
 };
 
+/// Limit of [`Conditions::power`]. Beyond it, no device is as the manifest describes it.
+const LARGEST_POWER: f64 = 1000.0;
+
+/// Limit of [`Conditions::states`].
+const MOST_STATES: u32 = 1000;
+
 /// What a device may meet in use. All ranges are uniform.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Conditions {
-    /// Lowest and highest temperature of the room in kelvin.
+    /// Lowest and highest temperature of the room in kelvin, from 100 to 1000.
     pub room: [f64; 2],
-    /// Smallest and largest power of a heat source that is on, above zero and relative to its power in the reference state of the device for which
+    /// Smallest and largest power of a heat source that is on, above zero, at most 1000 and relative to its power in the reference state of the device for which
     /// the runs are drawn.
     pub power: [f64; 2],
     /// How long a run is watched, in seconds.
     pub duration: f64,
-    /// How many states of a run are looked at, at least 2. The first is the settled one before the event. The state `i`, counted from 0, is at a
+    /// How many states of a run are looked at, from 2 to 1000. The first is the settled one before the event. The state `i`, counted from 0, is at a
     /// random time between the parts `((i - 1) / (states - 1))²` and `(i / (states - 1))²` of the duration, so that the fast beginning gets more of
     /// them. Every run has times of its own: otherwise a fit would only have to be right at the times at which it is judged.
     pub states: u32,
@@ -78,7 +86,7 @@ impl Run {
     ///
     /// # Errors
     ///
-    /// [`CompensationError::InvalidConditions`], also if the room cannot change although an event wants it to;
+    /// [`CompensationError::Invalid`], also if the room cannot change although an event wants it to;
     /// [`CompensationError::UnknownSource`]; and [`CompensationError::SourceIsOff`] for a switch of a source without power in the
     /// reference state.
     pub fn draw(
@@ -88,7 +96,20 @@ impl Run {
         count: u32,
         seed: u64,
     ) -> Result<Vec<Self>, CompensationError> {
-        conditions.check()?;
+        let mut violations = Violations::new();
+        conditions.check("", &mut violations);
+        violations.finish()?;
+        Self::draw_checked(device, events, conditions, count, seed)
+    }
+
+    /// For conditions that are possible, except that the number of states has no upper limit.
+    pub(crate) fn draw_checked(
+        device: &Device,
+        events: &[Event],
+        conditions: &Conditions,
+        count: u32,
+        seed: u64,
+    ) -> Result<Vec<Self>, CompensationError> {
         let mut generator = Generator::new(seed);
         // A stream of its own for the times, so that the loads do not depend on the number of states.
         let mut moments = Generator::new(!seed);
@@ -109,7 +130,12 @@ impl Run {
                     Some(found)
                 }
                 Event::RoomStep | Event::RoomRamp if conditions.room[0] == conditions.room[1] => {
-                    return Err(CompensationError::InvalidConditions { field: "room" });
+                    let mut violations = Violations::new();
+                    violations.unless(false, "room", || Problem::BadRange {
+                        rule: "the event needs two different temperatures",
+                    });
+                    violations.finish()?;
+                    None
                 }
                 _ => None,
             };
@@ -203,20 +229,26 @@ pub(crate) fn observe(
 }
 
 impl Conditions {
-    fn check(&self) -> Result<(), CompensationError> {
-        let range =
-            |[low, high]: [f64; 2]| low.is_finite() && high.is_finite() && 0.0 < low && low <= high;
-        for (valid, field) in [
-            (range(self.room), "room"),
-            (range(self.power), "power"),
-            (self.duration.is_finite() && self.duration > 0.0, "duration"),
-            (self.states > 1, "states"),
-        ] {
-            if !valid {
-                return Err(CompensationError::InvalidConditions { field });
+    /// `path` is the place of the conditions with a dot behind it, or empty.
+    pub(crate) fn check(&self, path: &str, violations: &mut Violations) {
+        let [low, high] = &self.room;
+        let possible = AMBIENT_RANGE.contains(low) && AMBIENT_RANGE.contains(high) && low <= high;
+        violations.unless(possible, &format!("{path}room"), || Problem::BadRange {
+            rule: "two temperatures from 100 to 1000 K are needed, the lower first",
+        });
+        let [low, high] = self.power;
+        let possible = 0.0 < low && low <= high && high <= LARGEST_POWER;
+        violations.unless(possible, &format!("{path}power"), || Problem::BadRange {
+            rule: "two factors above zero and at most 1000 are needed, the smaller first",
+        });
+        violations.above_zero(self.duration, &format!("{path}duration"));
+        let possible = (2..=MOST_STATES).contains(&self.states);
+        violations.unless(possible, &format!("{path}states"), || {
+            Problem::NonPhysical {
+                value: self.states.into(),
+                rule: "a run has from 2 to 1000 states",
             }
-        }
-        Ok(())
+        });
     }
 }
 

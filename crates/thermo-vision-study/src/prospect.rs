@@ -1,6 +1,6 @@
 use nalgebra::{Point3, Vector3};
-use serde::Serialize;
-use thermo_vision_device::Device;
+use serde::{Deserialize, Serialize};
+use thermo_vision_device::{Device, DocumentError, Problem, read_json};
 use thermo_vision_graph::{LinearModel, LoadPoint, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
@@ -9,6 +9,7 @@ use crate::propagation::quantile;
 use crate::question::Question;
 use crate::random::Generator;
 use crate::trial::{error_after, error_before, error_from_noise, observe};
+use crate::violations::{Violations, unknown};
 use crate::{
     CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable, ObservedState,
     Placement, Run, Scenario, StudyError, Thermometers, random_device,
@@ -17,10 +18,20 @@ use crate::{
 /// Fewer devices do not tell what one in ten exceeds.
 const FEWEST_DEVICES: u32 = 10;
 
+/// More do not tell it better than the ranges of the manifest are known.
+const MOST_DEVICES: u32 = 10_000;
+
+/// Limit of [`CompensationPlan::runs`].
+const MOST_RUNS: u32 = 1000;
+
+/// Limit of the number of states in all runs of one kind. A fit keeps all of them in memory.
+const MOST_STATES_TO_FIT: u32 = 10_000;
+
 /// How a correction from thermometers shall be tried out on the computer.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CompensationPlan {
-    /// Ids of the nodes where a thermometer can sit, at least one.
+    /// Ids of the nodes where a thermometer can sit, at least one and each of them once.
     pub candidates: Vec<String>,
     /// The most thermometers to use. It can be zero if there are known loads.
     pub most: usize,
@@ -32,12 +43,73 @@ pub struct CompensationPlan {
     /// change it.
     /// The fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
-    /// How many runs of each kind of event an estimator is fitted to. One more of each judges it.
+    /// How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.
     pub runs: u32,
-    /// How many devices are drawn, at least 10.
+    /// How many devices are drawn, from 10 to 10000.
     pub devices: u32,
     /// Start of the random numbers.
     pub seed: u64,
+}
+
+impl CompensationPlan {
+    /// Reads JSON in the form that a plan has in the result of a study. What the values mean is not checked.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError::Syntax`].
+    pub fn from_json(text: &str) -> Result<Self, DocumentError> {
+        read_json(text)
+    }
+
+    /// Whether the plan can be carried out on this device. The limits keep the memory of a study within reason, but not its time: with all of
+    /// them together, it takes days.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError::Invalid`] with every broken rule.
+    pub fn check(&self, device: &Device) -> Result<(), DocumentError> {
+        let mut violations = Violations::new();
+        violations.unless(!self.candidates.is_empty(), "candidates", || Problem::Empty);
+        for (index, id) in self.candidates.iter().enumerate() {
+            let path = format!("candidates[{index}]");
+            let mut nodes = device.manifest().thermal.nodes.iter();
+            let known = nodes.any(|node| node.id == *id);
+            violations.unless(known, &path, || unknown("node", id));
+            let first = self.candidates.iter().position(|other| other == id);
+            let first = first.unwrap_or(index);
+            violations.unless(first == index, &path, || Problem::DuplicateId {
+                first: format!("candidates[{first}]"),
+            });
+        }
+        let some = self.most > 0 || self.known_loads.is_some();
+        violations.unless(some, "most", || Problem::NonPhysical {
+            value: 0.0,
+            rule: "a correction without known loads needs a thermometer",
+        });
+        if let Some(loads) = &self.known_loads {
+            loads.check("known_loads", &mut violations);
+        }
+        violations.above_zero(self.noise, "noise");
+        self.conditions.check("conditions.", &mut violations);
+        let possible = (1..=MOST_RUNS).contains(&self.runs);
+        violations.unless(possible, "runs", || Problem::NonPhysical {
+            value: self.runs.into(),
+            rule: "it must be from 1 to 1000",
+        });
+        let states = self.runs.saturating_mul(self.conditions.states);
+        violations.unless(!possible || states <= MOST_STATES_TO_FIT, "runs", || {
+            Problem::NonPhysical {
+                value: states.into(),
+                rule: "`runs` times `conditions.states` is at most 10000",
+            }
+        });
+        let possible = (FEWEST_DEVICES..=MOST_DEVICES).contains(&self.devices);
+        violations.unless(possible, "devices", || Problem::NonPhysical {
+            value: self.devices.into(),
+            rule: "it must be from 10 to 10000",
+        });
+        violations.finish()
+    }
 }
 
 /// What a correction from thermometers can be expected to achieve for a stereo measurement.
@@ -222,31 +294,20 @@ impl CompensationStudy {
     /// # Errors
     ///
     /// Those of [`Budget::new`](crate::Budget::new) as [`CompensationError::Study`], and those of [`Thermometers::new`], [`Run::draw`] and
-    /// [`Placement::greedy`]; [`CompensationError::NoThermometers`] also for a plan that wants none, [`CompensationError::NoStates`]
-    /// for one without runs, and [`CompensationError::TooFewDevices`]. All nodes need a heat capacity.
+    /// [`Placement::greedy`]; those of [`CompensationPlan::check`] as [`CompensationError::Invalid`]; and [`CompensationError::TooFewDevices`]. All nodes need a heat capacity.
     pub fn new(
         device: &Device,
         scenario: &Scenario,
         plan: &CompensationPlan,
     ) -> Result<Self, CompensationError> {
         let question = Question::new(device, scenario)?;
-        if let Some(loads) = &plan.known_loads {
-            loads.check()?;
-        } else if plan.most == 0 {
-            return Err(CompensationError::NoThermometers);
-        }
-        if plan.runs == 0 {
-            return Err(CompensationError::NoStates);
-        }
+        plan.check(device)?;
         let too_few = |usable: u32, first: Option<String>| CompensationError::TooFewDevices {
             usable,
             // One failed device in ten is accepted, so that the result still stands for the ranges of the manifest.
             fewest: FEWEST_DEVICES.max(plan.devices - plan.devices / 10),
             first,
         };
-        if plan.devices < FEWEST_DEVICES {
-            return Err(too_few(plan.devices, None));
-        }
 
         let mut events = Event::all(device);
         if plan.conditions.room[0] == plan.conditions.room[1] {
@@ -405,16 +466,17 @@ impl Trial<'_> {
         };
         // The runs belong to the nominal device: every device meets loads of the same size.
         let mut in_runs = |events: &[Event], count, conditions: &Conditions| {
-            let runs = Run::draw(self.nominal, events, conditions, count, generator.seed())?;
+            let seed = generator.seed();
+            let runs = Run::draw_checked(self.nominal, events, conditions, count, seed)?;
             let states = runs.iter().map(|run| over_time(&run.history, &run.times));
             Ok::<_, CompensationError>(states.collect::<Result<Vec<_>, _>>()?.concat())
         };
         let conditions = &self.plan.conditions;
         let fit = in_runs(&self.events, self.plan.runs, conditions)?;
         // The error is large for a short time after an event. In a single run, a few states would meet or miss it by chance.
-        let sections = conditions.states.saturating_sub(1).saturating_mul(4);
+        let sections = 4 * (conditions.states - 1);
         let densely = Conditions {
-            states: sections.saturating_add(1),
+            states: sections + 1,
             ..conditions.clone()
         };
         let mut judge = vec![Vec::new()];

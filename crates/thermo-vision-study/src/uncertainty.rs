@@ -71,6 +71,27 @@ pub struct LoadUncertainty {
     pub bias: UncertainBias,
 }
 
+/// A budget together with its uncertainty.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct BudgetReport {
+    /// For the nominal device.
+    pub budget: Budget,
+    /// `None` if it was not asked for.
+    pub uncertainty: Option<BudgetUncertainty>,
+}
+
+impl BudgetReport {
+    /// Puts both together. They should belong to the same device and scenario.
+    #[must_use]
+    pub fn new(budget: Budget, uncertainty: Option<BudgetUncertainty>) -> Self {
+        Self {
+            budget,
+            uncertainty,
+        }
+    }
+}
+
 impl BudgetUncertainty {
     /// Applies [`propagate`] to the budget of a scenario.
     ///

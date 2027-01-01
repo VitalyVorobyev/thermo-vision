@@ -10,14 +10,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 The README describes `compensate`, and 0.1.0 does not have it.
 
-### TV-028 The library in the browser
-
-Crate `thermo-vision-wasm` (`publish = false`), built with `wasm-pack` as in etendue (`crates/etendue-wasm`). Functions from JSON text to JSON text: check a device and a scenario, budget with uncertainty, warm-up,
-compensation. An error is an object with the list of violations, each with its path, so that a form can show it at the field. The reports that the program prints with `--json` must be types of the library, so that both use the same
-ones; today `BudgetReport` is in the CLI.
-
-Done when: a gate compares the JSON of the package in Node with that of the program byte by byte, for both example scenarios and all commands; the size of the wasm file is known and has a limit.
-
 ### TV-029 The page
 
 `web/`: React, Vite, `@vitavision/ui`, `workbench`, `forms`, `charts`; types generated from the schemas. Opens with the example; files can be dropped. Loads as inputs with their ranges; the budget as a signed chart of causes with the total, the

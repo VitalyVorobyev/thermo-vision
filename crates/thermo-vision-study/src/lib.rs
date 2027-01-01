@@ -24,10 +24,12 @@ mod propagation;
 mod prospect;
 mod question;
 mod random;
+mod response_report;
 mod scenario;
 mod stereo;
 mod trial;
 mod uncertainty;
+mod violations;
 mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
@@ -41,11 +43,15 @@ pub use propagation::{
 pub use prospect::{
     BeyondRuns, CompensationPlan, CompensationStudy, EventError, RemainingError, Spread,
 };
+pub use response_report::{
+    CameraChange, FrameMotion, LoadResponse, NodeChange, NodeTemperature, ResponseReport,
+    ResponseState,
+};
 pub use scenario::{
     CameraPair, History, LoadsAtTime, NewLoads, NonRepeatable, SCENARIO_VERSION, Scenario,
     ScenarioFrame, SourcePower, Volume,
 };
 pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
 pub use trial::{Conditions, Event, Judgement, Run};
-pub use uncertainty::{BudgetUncertainty, LoadUncertainty, UncertainBias};
+pub use uncertainty::{BudgetReport, BudgetUncertainty, LoadUncertainty, UncertainBias};
 pub use warm_up::{WarmUp, WarmUpStep};

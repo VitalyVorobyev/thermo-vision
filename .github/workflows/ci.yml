@@ -25,8 +25,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
-      - run: scripts/gates.sh fmt clippy test doc text schema wasm deny
+          tool: cargo-deny,wasm-pack
+      - run: scripts/gates.sh fmt clippy test doc text schema wasm browser deny
 
   msrv:
     runs-on: ubuntu-latest

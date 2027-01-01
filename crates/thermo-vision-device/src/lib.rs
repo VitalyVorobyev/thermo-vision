@@ -33,7 +33,7 @@ mod rule;
 mod validate;
 
 pub use device::Device;
-pub use document::read_document;
+pub use document::{read_document, read_json};
 pub use error::{DocumentError, Problem, Violation};
 pub use listing::PlacedQuantity;
 pub use manifest::{

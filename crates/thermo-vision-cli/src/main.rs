@@ -13,11 +13,10 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use thermo_vision_device::Device;
 use thermo_vision_study::{
-    Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions, KnownLoads,
-    Sampling, Scenario, WarmUp,
+    Budget, BudgetReport, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
+    KnownLoads, ResponseReport, Sampling, Scenario, WarmUp,
 };
 
-mod response;
 mod table;
 mod text;
 
@@ -226,7 +225,7 @@ fn run(command: &Command) -> Result<String> {
             json,
         } => {
             let known = read_device(device)?;
-            let response = response::Response::new(&known, datum.as_deref(), times);
+            let response = ResponseReport::new(&known, datum.as_deref(), times);
             let response = response.map_err(|error| format!("{}: {error}", device.display()))?;
             if *json {
                 to_json(&response)
@@ -238,19 +237,11 @@ fn run(command: &Command) -> Result<String> {
             let (device, scenario) = question.read()?;
             let budget = question.named(Budget::new(&device, &scenario))?;
             let uncertainty = question.uncertainty(&device, &scenario, *samples)?;
+            let report = BudgetReport::new(budget, uncertainty);
             if question.json {
-                to_json(&BudgetReport {
-                    budget: &budget,
-                    uncertainty: uncertainty.as_ref(),
-                })
+                to_json(&report)
             } else {
-                let uncertainty = uncertainty.as_ref();
-                Ok(text::budget(
-                    &scenario.name,
-                    &budget,
-                    uncertainty,
-                    question.axis,
-                ))
+                Ok(text::budget(&scenario.name, &report, question.axis))
             }
         }
         Command::WarmUp(question) => {
@@ -273,14 +264,6 @@ fn run(command: &Command) -> Result<String> {
             }
         }
     }
-}
-
-/// What `budget --json` prints.
-#[derive(Serialize)]
-struct BudgetReport<'a> {
-    budget: &'a Budget,
-    /// `null` if it was not asked for.
-    uncertainty: Option<&'a BudgetUncertainty>,
 }
 
 impl Question {

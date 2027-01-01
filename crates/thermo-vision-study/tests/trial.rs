@@ -1,7 +1,7 @@
 //! Corrections judged by runs that they do not know. Evidence of kind A: everything is computed, the "real" devices too.
 
 use nalgebra::{Point3, Vector2, Vector3, Vector6};
-use thermo_vision_device::Device;
+use thermo_vision_device::{Device, DocumentError};
 use thermo_vision_graph::{LinearModel, Loads};
 use thermo_vision_optics::{CameraDrift, RigModel};
 use thermo_vision_study::{
@@ -585,6 +585,15 @@ fn the_tables_in_the_book() {
     }
 }
 
+/// Where the rules are broken.
+#[track_caller]
+fn places(error: &CompensationError) -> Vec<&str> {
+    let CompensationError::Invalid(DocumentError::Invalid(violations)) = error else {
+        panic!("{error:?}");
+    };
+    violations.iter().map(|found| found.path.as_str()).collect()
+}
+
 #[test]
 fn errors() {
     let device = device();
@@ -606,9 +615,14 @@ fn errors() {
         ("duration", |c| c.duration = 0.0),
         ("duration", |c| c.duration = f64::INFINITY),
         ("states", |c| c.states = 1),
+        ("states", |c| c.states = 1001),
+        ("room", |c| c.room = [99.0, 290.0]),
+        ("room", |c| c.room = [290.0, 1001.0]),
+        ("power", |c| c.power = [1.0, 1001.0]),
+        ("power", |c| c.power = [1.0, 0.9]),
     ] {
         let error = draw(&change).unwrap_err();
-        assert_eq!(error, CompensationError::InvalidConditions { field });
+        assert_eq!(places(&error), [field]);
     }
     let same_room = Conditions {
         room: [300.0; 2],
@@ -616,10 +630,7 @@ fn errors() {
     };
     for event in [Event::RoomStep, Event::RoomRamp] {
         let error = Run::draw(&device, &[event], &same_room, 1, 1).unwrap_err();
-        assert_eq!(
-            error,
-            CompensationError::InvalidConditions { field: "room" }
-        );
+        assert_eq!(places(&error), ["room"]);
     }
     let unknown = Run::draw(&device, &[switched("fan")], &valid, 1, 1).unwrap_err();
     assert_eq!(unknown.to_string(), "there is no heat source `fan`");

@@ -1,8 +1,11 @@
-use serde::Serialize;
-use thermo_vision_device::Device;
+use serde::{Deserialize, Serialize};
+use thermo_vision_device::{Device, Problem};
 use thermo_vision_graph::{LoadPoint, Loads};
 
-use crate::CompensationError;
+use crate::violations::Violations;
+
+/// Each one adds a column per load to every fit.
+const MOST_COPIES: usize = 10;
 
 /// Loads that a device knows while it is in use: the temperature of the room from a thermometer in the air, and the power of each heat
 /// source. A correction can use them like thermometers.
@@ -10,30 +13,33 @@ use crate::CompensationError;
 /// What counts is the change since the calibration. So the loads must be known there, too, in the settled state that is the reference of the
 /// device. The thermometers follow the loads only after some time. So each load can come with slow copies of itself, as if it had a large
 /// thermal mass: `τ · dy/dt = load − y`. A fit to them learns a linear thermal network without knowing its parts.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KnownLoads {
     /// Standard deviation of the temperature of the room in kelvin, above zero.
     pub ambient_noise: f64,
     /// Standard deviation of the power of each heat source in watts, above zero. An error that is always the same part of the power does
     /// not count for a fit to runs of the device, which absorbs it. For a fit to the nominal model it does.
     pub power_noise: f64,
-    /// Time constants of the slow copies in seconds. Without any, only the loads of the moment are known.
+    /// Time constants of the slow copies in seconds, at most 10. Without any, only the loads of the moment are known.
     pub memory: Vec<f64>,
 }
 
 impl KnownLoads {
-    pub(crate) fn check(&self) -> Result<(), CompensationError> {
-        let possible = |value: f64| value.is_finite() && value > 0.0;
-        for (valid, field) in [
-            (possible(self.ambient_noise), "ambient_noise"),
-            (possible(self.power_noise), "power_noise"),
-            (self.memory.iter().all(|&value| possible(value)), "memory"),
-        ] {
-            if !valid {
-                return Err(CompensationError::InvalidKnownLoads { field });
-            }
+    /// `path` is the place of the known loads.
+    pub(crate) fn check(&self, path: &str, violations: &mut Violations) {
+        violations.above_zero(self.ambient_noise, &format!("{path}.ambient_noise"));
+        violations.above_zero(self.power_noise, &format!("{path}.power_noise"));
+        for (index, &constant) in self.memory.iter().enumerate() {
+            violations.above_zero(constant, &format!("{path}.memory[{index}]"));
         }
-        Ok(())
+        let count = self.memory.len();
+        violations.unless(count <= MOST_COPIES, &format!("{path}.memory"), || {
+            Problem::NonPhysical {
+                value: count as f64,
+                rule: "at most 10 time constants are possible",
+            }
+        });
     }
 
     /// The number of readings for each state.
