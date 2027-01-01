@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agreement"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nalgebra",
  "thermo-vision-device",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "nalgebra",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-device"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "schemars",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-graph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "nalgebra",
@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-optics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "etendue-optics",
  "nalgebra",
@@ -799,7 +799,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-study"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libm",
  "nalgebra",
@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "thermo-vision-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "js-sys",
  "serde",
@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "schemars",

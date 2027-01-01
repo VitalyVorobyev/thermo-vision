@@ -3,16 +3,26 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the library, the program and the
 file formats.
 
-## Unreleased
+## [0.2.0] - 2027-01-01
 
-- Program: `compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit. Library: `CompensationStudy`.
-- Program and library: a correction can also use the loads that a device knows, the temperature of the room and its own powers, with slow copies of them (`--room-noise-kelvin`, `--power-noise-watts`, `KnownLoads`).
-- Library: `DriftEstimator` estimates the drift of the cameras from thermometers, and `StereoPair::remaining_bias` gives the error that is left after such a correction.
-- Library: `Run::draw` makes random runs under stated conditions, `random_device` draws a device from the ranges of a manifest, and `Judgement` tells how good a correction is.
-- Library: `Placement::greedy` chooses the thermometers that are worth having, and `ObservedState::only` keeps some of them.
-- Library: `ResponseReport` and `BudgetReport` are what the program prints with `--json`. The new crate `thermo-vision-wasm` gives the same JSON in a browser.
-- Library: `Sampling::check` and `CompensationPlan::check` name every broken rule with its place. `PropagationError::Sampling` replaces `TooFewSamples`, and at most 1000000 samples are possible.
+How much of the error could a correction from a few thermometers remove? The [chapter on compensation](https://vitalyvorobyev.github.io/thermo-vision/compensation.html) explains the answer and its limits. Everything in it is computed: there are no measurements on own hardware.
+
+### The program
+
+- New command `compensate`: where the thermometers should sit, and what error is left with one, two or more of them, for random devices within the ranges of the description.
+- The correction can also use the loads that a device knows, the temperature of the room and its own powers, with slow copies of them (`--room-noise-kelvin`, `--power-noise-watts`).
 - Fixed: for a device with five or more heat sources, the last digits of a result could depend on the processor.
+
+### The library
+
+- `CompensationStudy` does what the command does. Its parts can be used alone: `DriftEstimator`, `Placement`, `KnownLoads`, `Run`, `random_device` and `Judgement`, and `StereoPair::remaining_bias` for the error that a correction leaves.
+- `ResponseReport` and `BudgetReport` are what the program prints with `--json`.
+- `Sampling::check` and `CompensationPlan::check` name every broken rule with its place.
+- New crate `thermo-vision-wasm`: the same JSON in a browser. It is not on npm.
+
+### Changes that can break a build
+
+- `PropagationError::Sampling` replaces `TooFewSamples`, and a sampling has at most 1000000 samples.
 
 ## [0.1.0] - 2026-12-31
 
