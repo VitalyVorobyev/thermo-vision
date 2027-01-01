@@ -19,7 +19,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `device` | Device Manifest, JSON Schema, materials with provenance and range, validation | yes |
 | `graph` | thermal network, mechanical tree, `ThermalResponse` | yes |
 | `optics` | drift of a camera: small motions and temperatures of sensor and lens → intrinsics, pose, focus; `RigModel` does it per load of a `ThermalResponse` | yes |
-| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers), `CompensationStudy` (all of it for a scenario, over random devices) | yes |
+| `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers), `KnownLoads` (loads as further inputs, with slow copies), `CompensationStudy` (all of it for a scenario, over random devices) | yes |
 | `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
 | `wasm`, then `web/` | browser kernel, React studio | no |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
@@ -96,5 +96,5 @@ subtract.
 4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
    moves for a scene scaled alike.
 5. Native and wasm give the same bits. The gate `wasm` compares all results for the example; clippy refuses the functions of the system,
-   such as `f64::exp`, in library crates. One exception: the tilted sensor of `vision-calibration-core` calls the system's `sin` and `cos`,
+   such as `f64::exp`, in library crates. Do not multiply two dynamic matrices with `*`: from six rows and columns on, `nalgebra` then uses fused operations on some processors only; go column by column with `gemv`. One exception: the tilted sensor of `vision-calibration-core` calls the system's `sin` and `cos`,
    which for tilts as small as ours give practically always the bits of `libm`.

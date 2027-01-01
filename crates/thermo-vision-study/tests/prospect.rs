@@ -5,8 +5,8 @@ use nalgebra::Vector3;
 use thermo_vision_device::{Device, Distribution, Manifest, Source, SourceKind};
 use thermo_vision_graph::Warning;
 use thermo_vision_study::{
-    Budget, CompensationError, CompensationPlan, CompensationStudy, Conditions, Event, NewLoads,
-    NonRepeatable, Scenario, SourcePower, StudyError, WarmUp,
+    Budget, CompensationError, CompensationPlan, CompensationStudy, Conditions, Event, KnownLoads,
+    NewLoads, NonRepeatable, Scenario, SourcePower, Spread, StudyError, WarmUp,
 };
 
 const WARM_ROOM: &str = include_str!("../../../examples/stereo-rig-warm-room.json");
@@ -45,6 +45,7 @@ fn plan() -> CompensationPlan {
     CompensationPlan {
         candidates: nodes.map(str::to_owned).to_vec(),
         most: 4,
+        known_loads: None,
         noise: 0.05,
         conditions: Conditions {
             room: [288.15, 308.15],
@@ -91,7 +92,7 @@ fn the_scenario_without_a_correction() {
     let expected = (squares.sum::<Vector3<f64>>() / steps.len() as f64).map(f64::sqrt);
     near(study.scenario.before.median, expected, 1e-12);
     // The estimator from the model is right for a device that is as the model says.
-    let after = study.scenario.nominal_model[3].median;
+    let after = study.scenario.nominal_model[4].median;
     assert!(after.norm() < 0.05 * expected.norm(), "{after} {expected}");
 }
 
@@ -137,7 +138,7 @@ fn loads_beyond_the_runs() {
     );
     // As good as the correction is in the runs, it is of no use here.
     let [scenario, runs] =
-        [&study.scenario, &study.all_events].map(|error| error.own_runs[3].median.z);
+        [&study.scenario, &study.all_events].map(|error| error.own_runs[4].median.z);
     assert!(scenario > 5.0 * runs, "{scenario} {runs}");
 }
 
@@ -167,6 +168,102 @@ fn all_warnings() {
     assert!(outside(&hot_end, &usual) > 0);
     hot_runs.conditions.room = [440.0, 450.0];
     assert!(outside(&scenario(WARM_ROOM), &hot_runs) > 0);
+}
+
+/// Known loads help with any number of thermometers, also with none, and the less noise they have the more. With no thermometer and no
+/// known loads, nothing is corrected.
+#[test]
+fn known_loads() {
+    let device = Device::new(manifest()).unwrap();
+    let study = |known_loads: Option<KnownLoads>, most: usize| {
+        let plan = CompensationPlan {
+            known_loads,
+            most,
+            ..plan()
+        };
+        CompensationStudy::new(&device, &scenario(SWITCHED_ON), &plan).unwrap()
+    };
+    let loads = |power_noise: f64, memory: &[f64]| {
+        Some(KnownLoads {
+            ambient_noise: 0.2,
+            power_noise,
+            memory: memory.to_vec(),
+        })
+    };
+    let memory = [300.0, 1200.0, 4800.0];
+    let without = study(None, 2).all_events;
+    assert_eq!(without.own_runs[0], without.before);
+    assert_eq!(without.nominal_model[0], without.before);
+    let with = study(loads(0.1, &memory), 2);
+    assert_eq!(
+        (with.thermometers.len(), with.all_events.own_runs.len()),
+        (2, 3)
+    );
+    assert_eq!(with.all_events.before, without.before);
+    let depth = |spread: Spread| spread.median.z;
+    for (with, without) in with.all_events.own_runs.iter().zip(&without.own_runs) {
+        assert!(depth(*with) < 0.5 * depth(*without), "{with:?} {without:?}");
+    }
+
+    // Whoever knows its power needs no thermometer on the board. Without the loads, it is among the first four.
+    for (known, board) in [(None, true), (loads(0.1, &memory), false)] {
+        let nodes = study(known, 4).thermometers;
+        assert_eq!(nodes.iter().any(|node| node == "board"), board, "{nodes:?}");
+    }
+
+    // No thermometer on the device.
+    let alone = |known| {
+        let study = study(known, 0);
+        assert!(study.thermometers.is_empty());
+        let settled_and_not = [study.all_events, study.scenario];
+        settled_and_not.map(|error| depth(error.own_runs[0]))
+    };
+    let good = alone(loads(0.1, &memory));
+    let noisy = alone(loads(1.0, &memory));
+    let of_the_moment = alone(loads(0.1, &[]));
+    assert!(good.iter().all(|&depth| depth < 20e-6), "{good:?}");
+    for (good, worse) in good.iter().zip(noisy).chain(good.iter().zip(of_the_moment)) {
+        assert!(*good < 0.5 * worse, "{good} {worse}");
+    }
+}
+
+/// In a settled scenario without a history, the slow copies are the loads themselves. A device without uncertainty is then nearly corrected.
+#[test]
+fn known_loads_when_settled() {
+    let mut plan = plan();
+    plan.most = 0;
+    plan.known_loads = Some(KnownLoads {
+        ambient_noise: 0.01,
+        power_noise: 0.01,
+        memory: vec![300.0, 1200.0, 4800.0],
+    });
+    let error = CompensationStudy::new(&exact(manifest()), &scenario(WARM_ROOM), &plan);
+    let error = error.unwrap().scenario;
+    let [before, after] = [error.before, error.nominal_model[0]].map(|spread| spread.median.z);
+    assert!(after < 0.02 * before, "{after} {before}");
+}
+
+/// The loads count from the reference state of each drawn device, not from that of the nominal one. If nothing changes, nothing is corrected.
+#[test]
+fn known_loads_since_the_calibration() {
+    let mut plan = plan();
+    plan.most = 0;
+    plan.known_loads = Some(KnownLoads {
+        ambient_noise: 1e-4,
+        power_noise: 1e-4,
+        memory: vec![1200.0],
+    });
+    let mut nothing = scenario(WARM_ROOM);
+    nothing.loads = NewLoads::default();
+    let device = Device::new(manifest()).unwrap();
+    let study = CompensationStudy::new(&device, &nothing, &plan).unwrap();
+    let all = study.all_events.before.median.z;
+    for error in [
+        &study.scenario.own_runs[0],
+        &study.scenario.nominal_model[0],
+    ] {
+        assert!(error.one_in_ten.z < 1e-3 * all, "{error:?} {all}");
+    }
 }
 
 /// The room never changes, and there is one source, always with the same power. So all warm-ups are the same, and the source goes either on,
@@ -226,8 +323,8 @@ fn new_runs_of_other_devices() {
     let events = study.events.iter().map(|found| &found.error);
     let mut depth = Vec::new();
     for error in events.chain([&study.scenario, &study.all_events]) {
-        assert_eq!((error.nominal_model.len(), error.own_runs.len()), (4, 4));
-        let [before, model, own] = [error.before, error.nominal_model[3], error.own_runs[3]];
+        assert_eq!((error.nominal_model.len(), error.own_runs.len()), (5, 5));
+        let [before, model, own] = [error.before, error.nominal_model[4], error.own_runs[4]];
         assert!(own.median.z < 0.3 * model.median.z && model.median.z < 0.3 * before.median.z);
         assert!(own.one_in_ten.z < 0.1 * before.one_in_ten.z);
         for spread in error.nominal_model.iter().chain(&error.own_runs) {
@@ -301,6 +398,22 @@ fn errors() {
         error(&|plan| plan.noise = -1.0),
         CompensationError::InvalidNoise { noise }
     );
+    for (loads, field) in [
+        ([0.0, 0.1, 60.0], "ambient_noise"),
+        ([0.1, f64::NAN, 60.0], "power_noise"),
+        ([0.1, 0.1, -1.0], "memory"),
+    ] {
+        let [ambient_noise, power_noise, constant] = loads;
+        let known = KnownLoads {
+            ambient_noise,
+            power_noise,
+            memory: vec![constant],
+        };
+        assert_eq!(
+            error(&|plan| plan.known_loads = Some(known.clone())),
+            CompensationError::InvalidKnownLoads { field }
+        );
+    }
     let node = "lens".to_owned();
     assert_eq!(
         error(&|plan| plan.candidates.push("lens".to_owned())),

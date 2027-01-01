@@ -10,8 +10,9 @@ use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, Thermal
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
-    DriftEstimator, Event, Judgement, LinearBias, MeasurementFrame, Placement, Run, Sampling,
-    Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp, random_device,
+    DriftEstimator, Event, Judgement, KnownLoads, LinearBias, MeasurementFrame, Placement, Run,
+    Sampling, Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp,
+    random_device,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -266,6 +267,11 @@ fn results() -> Result<String, Box<dyn Error>> {
     let plan = CompensationPlan {
         candidates: nodes.map(str::to_owned).to_vec(),
         most: 2,
+        known_loads: Some(KnownLoads {
+            ambient_noise: 0.2,
+            power_noise: 0.1,
+            memory: vec![600.0, 3600.0],
+        }),
         noise: 0.1,
         conditions,
         runs: 1,

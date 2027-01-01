@@ -51,6 +51,12 @@ pub enum CompensationError {
         /// The field of [`Conditions`](crate::Conditions).
         field: &'static str,
     },
+    /// A noise or a time constant of the known loads is not above zero.
+    #[error("the known loads have no valid `{field}`: it must be above zero")]
+    InvalidKnownLoads {
+        /// The field of [`KnownLoads`](crate::KnownLoads).
+        field: &'static str,
+    },
     /// The states do not belong to the same thermometers.
     #[error("there are {found} readings instead of {expected}")]
     WrongNumberOfReadings {
@@ -299,7 +305,11 @@ impl DriftEstimator {
                 return Err(undetermined(thermometer));
             }
         }
-        let weights = inverse * q.rows(0, count).transpose();
+        // State by state: the product of two large matrices rounds differently from one processor to another.
+        let mut weights = DMatrix::zeros(thermometers, count);
+        for (mut of_state, row) in weights.column_iter_mut().zip(q.row_iter()) {
+            of_state.gemv(1.0, &inverse, &row.transpose(), 0.0);
+        }
 
         let of_camera = |thermometer: usize, camera: usize| {
             let states = states.iter().enumerate();

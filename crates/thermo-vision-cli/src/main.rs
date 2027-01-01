@@ -13,8 +13,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use thermo_vision_device::Device;
 use thermo_vision_study::{
-    Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions, Sampling, Scenario,
-    WarmUp,
+    Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions, KnownLoads,
+    Sampling, Scenario, WarmUp,
 };
 
 mod response;
@@ -103,8 +103,18 @@ struct Trial {
     /// Nodes where a thermometer can sit, separated by commas [default: all nodes]
     #[arg(long, value_delimiter = ',')]
     nodes: Vec<String>,
-    /// The most thermometers to use
-    #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..))]
+    /// The device knows the temperature of the room and the power of each heat source while in use: standard deviation of the first, in
+    /// kelvin
+    #[arg(long, value_parser = above_zero, requires = "power_noise_watts")]
+    room_noise_kelvin: Option<f64>,
+    /// The same: standard deviation of the powers, in watts
+    #[arg(long, value_parser = above_zero, requires = "room_noise_kelvin")]
+    power_noise_watts: Option<f64>,
+    /// Time constants in minutes of the slow copies of these loads that the correction uses
+    #[arg(long, value_delimiter = ',', value_parser = above_zero, default_value = "5,20,80", requires = "room_noise_kelvin")]
+    memory_minutes: Vec<f64>,
+    /// The most thermometers to use on the device; 0 is possible if the loads are known
+    #[arg(long, default_value_t = 4)]
     most: u32,
     /// Number of calibration runs for each kind of event
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=1000))]
@@ -147,8 +157,15 @@ impl Trial {
                 return Err(format!("--nodes: `{node}` is there twice").into());
             }
         }
+        let noise = self.room_noise_kelvin.zip(self.power_noise_watts);
+        let known_loads = noise.map(|(ambient_noise, power_noise)| KnownLoads {
+            ambient_noise,
+            power_noise,
+            memory: self.memory_minutes.iter().map(|m| m * 60.0).collect(),
+        });
         Ok(CompensationPlan {
             candidates,
+            known_loads,
             most: self.most as usize,
             noise: self.noise_kelvin,
             conditions: Conditions {

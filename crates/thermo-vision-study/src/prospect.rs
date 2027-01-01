@@ -9,8 +9,8 @@ use crate::question::Question;
 use crate::random::Generator;
 use crate::trial::{error_from_noise, observe, position_error};
 use crate::{
-    CompensationError, Conditions, DriftEstimator, Event, NonRepeatable, ObservedState, Placement,
-    Run, Scenario, StudyError, Thermometers, random_device,
+    CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable, ObservedState,
+    Placement, Run, Scenario, StudyError, Thermometers, random_device,
 };
 
 /// Fewer devices do not tell what one in ten exceeds.
@@ -19,10 +19,12 @@ const FEWEST_DEVICES: u32 = 10;
 /// How a correction from thermometers shall be tried out on the computer.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CompensationPlan {
-    /// Ids of the nodes where a thermometer can sit.
+    /// Ids of the nodes where a thermometer can sit, at least one.
     pub candidates: Vec<String>,
-    /// The most thermometers to use.
+    /// The most thermometers to use. It can be zero if there are known loads.
     pub most: usize,
+    /// Loads that the correction can use in addition, if the device knows them.
+    pub known_loads: Option<KnownLoads>,
     /// Standard deviation of a reading in kelvin, above zero.
     pub noise: f64,
     /// What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that
@@ -52,6 +54,7 @@ pub struct CompensationPlan {
 /// let plan = CompensationPlan {
 ///     candidates: ["camera_left", "camera_right", "board"].map(str::to_owned).to_vec(),
 ///     most: 2,
+///     known_loads: None,
 ///     noise: 0.05,
 ///     conditions: Conditions {
 ///         room: [288.15, 308.15],
@@ -67,7 +70,7 @@ pub struct CompensationPlan {
 ///
 /// assert_eq!(study.thermometers.len(), 2);
 /// let depth = |spread: &thermo_vision_study::Spread| spread.median.z;
-/// assert!(depth(&study.all_events.own_runs[1]) < 0.5 * depth(&study.all_events.before));
+/// assert!(depth(&study.all_events.own_runs[2]) < 0.5 * depth(&study.all_events.before));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -135,7 +138,8 @@ pub struct EventError {
 pub struct RemainingError {
     /// Without a correction.
     pub before: Spread,
-    /// With an estimator from the nominal model. The first entry is for the first thermometer alone, the next for the first two, and so on.
+    /// With an estimator from the nominal model. The position in the list is the number of thermometers. At 0, only the
+    /// [known loads](CompensationPlan::known_loads) are used, or nothing is corrected.
     pub nominal_model: Vec<Spread>,
     /// With an estimator from runs of the device itself, in the same order.
     pub own_runs: Vec<Spread>,
@@ -188,6 +192,12 @@ struct Trial<'a> {
     plan: &'a CompensationPlan,
 }
 
+/// An estimator and the positions of the readings that it uses. Without any, nothing is corrected.
+struct Correction {
+    readings: Vec<usize>,
+    estimator: Option<DriftEstimator>,
+}
+
 /// The states of one device.
 struct Observed {
     fit: Vec<ObservedState>,
@@ -217,7 +227,9 @@ impl CompensationStudy {
         plan: &CompensationPlan,
     ) -> Result<Self, CompensationError> {
         let question = Question::new(device, scenario)?;
-        if plan.most == 0 {
+        if let Some(loads) = &plan.known_loads {
+            loads.check()?;
+        } else if plan.most == 0 {
             return Err(CompensationError::NoThermometers);
         }
         if plan.runs == 0 {
@@ -253,14 +265,22 @@ impl CompensationStudy {
         let (points, unseen_points) = trial.question.points(&pair)?;
         let nominal = trial.observe(device, &model, &rig, &mut generator)?;
         let judge = nominal.judge[1..].concat();
-        let placement =
-            Placement::greedy(&pair, &nominal.fit, &judge, &points, plan.noise, plan.most)?;
+        let placement = Placement::in_addition(
+            trial.given(),
+            &pair,
+            &nominal.fit,
+            &judge,
+            &points,
+            plan.noise,
+            plan.most,
+        )?;
+        // The position of a node follows those of the known loads.
         let chosen: Vec<usize> = placement
             .steps
             .iter()
             .map(|step| step.thermometer)
             .collect();
-        let from_model = fits(&nominal.fit, &chosen, plan.noise)?;
+        let from_model = trial.fits(&nominal.fit, &chosen)?;
 
         let mut errors = Vec::new();
         let (mut failed, mut first_failure) = (0, None);
@@ -286,10 +306,10 @@ impl CompensationStudy {
         // `over` makes one number of those for all cases.
         let remaining = |over: &dyn Fn(&[Vector3<f64>]) -> Vector3<f64>| RemainingError {
             before: spread(&|device| over(&device.before)),
-            nominal_model: (0..chosen.len())
+            nominal_model: (0..=chosen.len())
                 .map(|set| spread(&|device| over(&device.nominal_model[set])))
                 .collect(),
-            own_runs: (0..chosen.len())
+            own_runs: (0..=chosen.len())
                 .map(|set| spread(&|device| over(&device.own_runs[set])))
                 .collect(),
         };
@@ -305,7 +325,7 @@ impl CompensationStudy {
             unseen_points,
             thermometers: chosen
                 .iter()
-                .map(|&position| plan.candidates[position].clone())
+                .map(|&position| plan.candidates[position - trial.given()].clone())
                 .collect(),
             scenario: remaining(&|cases| cases[0]),
             beyond_runs: trial.beyond_runs(),
@@ -375,7 +395,8 @@ impl Trial<'_> {
         let thermometers = Thermometers::new(rig, &candidates)?;
         let mut warnings = Vec::new();
         let mut over_time = |history: &[LoadPoint], times: &[f64]| {
-            let (states, new) = observe(model, &thermometers, history, times)?;
+            let (mut states, new) = observe(model, &thermometers, history, times)?;
+            self.with_loads(device, history, times, &mut states);
             warnings.extend(new);
             Ok::<_, CompensationError>(states)
         };
@@ -401,7 +422,12 @@ impl Trial<'_> {
         let settled = settled.map_err(StudyError::from)?;
         judge[0] = match &self.scenario.history {
             Some(history) => over_time(&self.history(device), &history.times)?,
-            None => vec![thermometers.observe(&settled.temperatures, &settled.motions)?],
+            None => {
+                let state = thermometers.observe(&settled.temperatures, &settled.motions)?;
+                let (mut states, history) = ([state], self.history(device));
+                self.with_loads(device, &history, &[history[0].time], &mut states);
+                states.to_vec()
+            }
         };
         warnings.extend(settled.warnings);
         Ok(Observed {
@@ -411,12 +437,60 @@ impl Trial<'_> {
         })
     }
 
+    /// The number of readings that are no thermometers on the device. They are the first ones of each state.
+    fn given(&self) -> usize {
+        let loads = self.plan.known_loads.as_ref();
+        loads.map_or(0, |loads| loads.count(self.nominal))
+    }
+
+    /// The corrections with none, the first, the first two, … of the chosen thermometers.
+    fn fits(
+        &self,
+        states: &[ObservedState],
+        chosen: &[usize],
+    ) -> Result<Vec<Correction>, CompensationError> {
+        let of_first = |count: usize| {
+            let readings: Vec<usize> = (0..self.given())
+                .chain(chosen[..count].iter().copied())
+                .collect();
+            let estimator = match readings.len() {
+                0 => None,
+                _ => Some(DriftEstimator::fit(
+                    &only(states, &readings)?,
+                    self.plan.noise,
+                )?),
+            };
+            Ok(Correction {
+                readings,
+                estimator,
+            })
+        };
+        (0..=chosen.len()).map(of_first).collect()
+    }
+
+    /// Puts what the known loads show in front of the readings of the states at these times.
+    fn with_loads(
+        &self,
+        device: &Device,
+        history: &[LoadPoint],
+        times: &[f64],
+        states: &mut [ObservedState],
+    ) {
+        if let Some(loads) = &self.plan.known_loads {
+            let known = loads.readings(device, history, times, self.plan.noise);
+            for (state, mut readings) in states.iter_mut().zip(known) {
+                readings.append(&mut state.readings);
+                state.readings = readings;
+            }
+        }
+    }
+
     /// Draws a device and corrects it. The error is a text, since it does not stop the study.
     fn device(
         &self,
         seed: u64,
         chosen: &[usize],
-        from_model: &[DriftEstimator],
+        from_model: &[Correction],
         points: &[Point3<f64>],
     ) -> Result<OfDevice, String> {
         let device = random_device(self.nominal, seed).map_err(|error| error.to_string())?;
@@ -425,19 +499,25 @@ impl Trial<'_> {
             let rig = RigModel::new(&device, model.response()).map_err(StudyError::from)?;
             let pair = self.question.pair(&rig)?;
             let observed = self.observe(&device, &model, &rig, &mut Generator::new(seed))?;
-            let own = fits(&observed.fit, chosen, self.plan.noise)?;
-            let judge = |estimators: &[DriftEstimator]| {
-                let sets = estimators.iter().enumerate();
-                let of_set = |(last, estimator): (usize, &DriftEstimator)| {
-                    let noise = error_from_noise(&pair, estimator, points, self.plan.noise)?;
+            let own = self.fits(&observed.fit, chosen)?;
+            let judge = |corrections: &[Correction]| {
+                let of_set = |Correction {
+                                  readings,
+                                  estimator,
+                              }: &Correction| {
+                    let noise = match estimator {
+                        Some(known) => error_from_noise(&pair, known, points, self.plan.noise)?,
+                        None => Vector3::zeros(),
+                    };
                     let of_case = |states: &Vec<ObservedState>| {
-                        let states = only(states, &chosen[..=last])?;
-                        let after = position_error(&pair, Some(estimator), &states, points)?;
+                        let states = only(states, readings)?;
+                        let after = position_error(&pair, estimator.as_ref(), &states, points)?;
                         Ok(after.zip_map(&noise, |a, b| (a * a + b * b).sqrt()))
                     };
                     observed.judge.iter().map(of_case).collect()
                 };
-                sets.map(of_set).collect::<Result<_, CompensationError>>()
+                let sets = corrections.iter().map(of_set);
+                sets.collect::<Result<_, CompensationError>>()
             };
             let before = observed.judge.iter();
             let before = before.map(|states| position_error(&pair, None, states, points));
@@ -449,17 +529,6 @@ impl Trial<'_> {
         };
         errors().map_err(|error| error.to_string())
     }
-}
-
-/// An estimator for the first, the first two, … of the chosen thermometers.
-fn fits(
-    states: &[ObservedState],
-    chosen: &[usize],
-    noise: f64,
-) -> Result<Vec<DriftEstimator>, CompensationError> {
-    (1..=chosen.len())
-        .map(|count| DriftEstimator::fit(&only(states, &chosen[..count])?, noise))
-        .collect()
 }
 
 fn only(

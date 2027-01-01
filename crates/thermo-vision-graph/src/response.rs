@@ -166,7 +166,7 @@ impl<'a> LinearModel<'a> {
         let tree = MechanicalTree::new(device)?;
         let motions = motion_of_temperatures(&tree, datum, manifest.thermal.nodes.len())?;
         let influence = |temperatures: DMatrix<f64>| Influence {
-            motions: &motions * &temperatures,
+            motions: product(&motions, &temperatures),
             temperatures,
         };
 
@@ -402,6 +402,17 @@ fn motion_of_temperatures(
     Ok(motions)
 }
 
+/// The matrix product, column by column.
+///
+/// From six rows and columns on, the operator of `nalgebra` uses instructions that round differently from one processor to another.
+fn product(a: &DMatrix<f64>, b: &DMatrix<f64>) -> DMatrix<f64> {
+    let mut product = DMatrix::zeros(a.nrows(), b.ncols());
+    for (mut column, of_b) in product.column_iter_mut().zip(b.column_iter()) {
+        column.gemv(1.0, a, &of_b, 0.0);
+    }
+    product
+}
+
 /// The modes in which a linear network approaches its settled state.
 ///
 /// With heat capacities `C` and conductances `K`, the eigenvalues of `C^½ K⁻¹ C^½` are the time constants. This
@@ -430,7 +441,7 @@ impl Modes {
         };
         Self {
             time_constants: eigen.eigenvalues,
-            amplitudes: eigen.eigenvectors.transpose() * scale(settled, &root),
+            amplitudes: product(&eigen.eigenvectors.transpose(), &scale(settled, &root)),
             shapes: scale(&eigen.eigenvectors, &root.map(f64::recip)),
         }
     }
@@ -449,6 +460,22 @@ impl Modes {
                 0.0
             };
         }
-        settled - &self.shapes * missing
+        settled - product(&self.shapes, &missing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bits of a plain sum, whatever the processor can do.
+    #[test]
+    fn the_bits_of_a_product() {
+        let a = DMatrix::from_fn(9, 8, |i, j| 1.0 / (1 + 3 * i + 7 * j) as f64);
+        let b = DMatrix::from_fn(8, 7, |i, j| 1.0 / (2 + 5 * i + j) as f64 - 0.1);
+        let plain = DMatrix::from_fn(9, 7, |i, j| {
+            (0..8).fold(0.0, |sum, k| sum + a[(i, k)] * b[(k, j)])
+        });
+        assert_eq!(product(&a, &b), plain);
     }
 }

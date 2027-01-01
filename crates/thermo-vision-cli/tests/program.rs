@@ -9,7 +9,7 @@ use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
-    Sampling, Scenario, UncertainBias, WarmUp,
+    KnownLoads, Sampling, Scenario, UncertainBias, WarmUp,
 };
 
 const CHAPTER: &str = include_str!("../../../book/src/compensation.md");
@@ -573,6 +573,8 @@ fn compensate_as_json() {
         "camera_left,bar_right_front",
     ]);
     arguments.extend(["--most", "1", "--runs", "1", "--devices", "10"]);
+    arguments.extend(["--room-noise-kelvin", "0.2", "--power-noise-watts", "0.3"]);
+    arguments.extend(["--memory-minutes", "10,30"]);
     let found: Value = serde_json::from_str(&printed(&arguments)).unwrap();
 
     let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
@@ -580,6 +582,11 @@ fn compensate_as_json() {
     let plan = CompensationPlan {
         candidates: nodes.map(str::to_owned).to_vec(),
         most: 1,
+        known_loads: Some(KnownLoads {
+            ambient_noise: 0.2,
+            power_noise: 0.3,
+            memory: vec![600.0, 1800.0],
+        }),
         noise: 0.1,
         conditions: Conditions {
             room: [-5.0 + 273.15, 30.0 + 273.15],
@@ -594,8 +601,8 @@ fn compensate_as_json() {
     let scenario = Scenario::from_json(text).unwrap();
     let study = CompensationStudy::new(&device, &scenario, &plan).unwrap();
     assert_eq!(found, serde_json::to_value(&study).unwrap());
-    let depth = &found["all_events"]["own_runs"][0]["median"][2];
-    assert_eq!(depth.as_f64(), Some(study.all_events.own_runs[0].median.z));
+    let depth = &found["all_events"]["own_runs"][1]["median"][2];
+    assert_eq!(depth.as_f64(), Some(study.all_events.own_runs[1].median.z));
 }
 
 /// A part that does not repeat has a row of its own, and a table never shows less than it there.
@@ -658,6 +665,32 @@ fn compensate_with_a_part_that_does_not_repeat() {
     );
 }
 
+/// The table in the book has the last rows of both tables, without and with known loads.
+#[test]
+fn compensate_with_known_loads() {
+    let mut arguments = vec!["compensate", DEVICE, SWITCHED_ON, "--hours", "4"];
+    arguments.extend(["--room-celsius", "15,35", "--power-percent", "70,130"]);
+    arguments.extend(["--noise-kelvin", "0.05"]);
+    let alone = printed(&arguments);
+    arguments.extend(["--room-noise-kelvin", "0.2", "--power-noise-watts", "0.1"]);
+    let text = printed(&arguments);
+    assert!(text.contains("no correction  known loads  and 1 thermometer"));
+    assert!(text.contains(
+        "0.2 K of noise and power of each source with 0.1 W, and slow copies with 5 min, 20 min, 80 min"
+    ));
+    assert!(text.contains("during the calibration\nare known."));
+    // With known loads, the error without a correction is not repeated in the table.
+    for (text, name, skip) in [(alone, "thermometers alone", 1), (text, "known loads", 2)] {
+        let mut rows = text.lines().filter(|line| line.contains("all events"));
+        for name in [name.to_owned(), format!("{name}, nominal model")] {
+            let cells = rows.next().unwrap().split("  ").map(str::trim);
+            let cells: Vec<_> = cells.filter(|cell| !cell.is_empty()).skip(skip).collect();
+            let row = format!("| {name} | {} |\n", cells.join(" | "));
+            assert!(CHAPTER.contains(&row), "{row}");
+        }
+    }
+}
+
 #[test]
 fn compensate_refuses() {
     let good = [
@@ -684,6 +717,9 @@ fn compensate_refuses() {
     let mut twice = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
     twice.extend(["--nodes", "board,board"]);
     assert_eq!(refused(&twice), "error: --nodes: `board` is there twice\n");
+    let mut nothing = with(&["--room-celsius", "20,30", "--noise-kelvin", "0.05"]);
+    nothing.extend(["--most", "0"]);
+    assert!(refused(&nothing).contains("there are no thermometers"));
     // Nothing is assumed about the use of the device, and a range has two numbers.
     for arguments in [
         with(&["--room-celsius", "20,30"]),
@@ -695,8 +731,8 @@ fn compensate_refuses() {
             "20,30",
             "--noise-kelvin",
             "0.05",
-            "--most",
-            "0",
+            "--power-noise-watts",
+            "1",
         ]),
     ] {
         assert_eq!(run(&arguments).status.code(), Some(2), "{arguments:?}");

@@ -305,7 +305,7 @@ pub(crate) fn error_from_noise(
     for per_kelvin in estimator.per_kelvin() {
         // A drift per kelvin need not be small, but its product with the noise is.
         let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
-        sum += squares(&pair.linear_bias(&drifts, points)?.total);
+        sum += squares(&pair.linear_total(&drifts, points)?);
     }
     Ok((sum / points.len() as f64).map(f64::sqrt))
 }

@@ -5,8 +5,3 @@ starting point: correct it when the design shows something better. Numeric value
 [`literature/thermal.md`](literature/thermal.md) (cases T1 to T8) and [`literature/stop.md`](literature/stop.md) (section 2).
 
 ## Phase 4: compensation
-
-### TV-026 Known loads as inputs of a correction
-
-Found by the review of the question of memory: the loads (room, power of each source) with slow copies in the fit beat the same thermometers without them on every device (`tests/memory.rs`). Bring the columns from the test into the library, and into the command as an option. Decide which loads count as known, and how
-wrong they are: a power is known to some per cent, not to 0.05 W. **Done when** the command shows thermometers alone against thermometers with known loads.
