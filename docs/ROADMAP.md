@@ -6,19 +6,17 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 7, CAD and agent-assisted setup
+## Now: phase 8, a mesh answers all questions
 
-An engineer has a STEP file and a parts list, not a manifest. Today a mesh needs a name for each face, given by hand in Gmsh. After this phase, a STEP assembly is meshed
-once by a fixed recipe, the mesh map finds faces by what they are (shared by two parts, near a point), and an agent proposes manifest and map. It marks every guess as `assumed`; the user
-confirms or replaces it. Gmsh stays a separate program that the user runs. Native only.
+A mesh gives the error of the settled device, and its interval takes minutes. How long the device needs to warm up is known only from the network. And the elastic values, which every
+mesh needs, are guesses in all our examples. After this phase, the library has elastic values with sources, an interval on a mesh takes less than a minute for the closed frame, and `warm-up` runs on a mesh.
 
-**Gate**: a public STEP assembly goes through the chain; no assumed value reaches a result without being listed.
+**Gate**: the warm-up of a block on a mesh agrees with a closed form, and that of the closed frame ends in its settled budget; no value of its materials is assumed.
 
 ## Later, not ordered
 
-- The warm-up on a mesh: thermo-fem solves transient conduction, and a history of a scenario exists.
-- Elastic values in the material library, each with a source.
-- Intervals on a mesh in less time: devices in parallel, one factorization for all whose elastic values are equal.
+- Air in a cavity: the walls and parts inside a box exchange heat, by a node for the air and by radiation. The network can have such a node, a mesh cannot.
+- A correction from thermometers, studied on a mesh.
 - Correlated inputs, such as one conductance for both feet, and tolerances of dimensions.
 
 ## Out of scope
