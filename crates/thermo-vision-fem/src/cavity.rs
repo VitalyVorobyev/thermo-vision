@@ -1,9 +1,10 @@
 //! Cavities on a mesh: the temperatures that their walls face.
 //!
-//! The walls give heat to the air of the cavity and radiate to each other. At a point of the wall `f`, the heat per area is `h_f (T − T_air) + ε_f σ (T⁴ − B_f)`.
-//! The radiation that arrives, `σ B_f`, is the same everywhere on the wall. It follows from the means `M` of `T⁴` over the walls and the areas `G` of
-//! [`cavity_exchange`]: the net heat of the wall is `A_f ε_f σ (M_f − B_f) = σ Σ_j G_fj (M_f − M_j)`. So `B_f` is a mean of all `M` with the weights
-//! `G_fj / (A_f ε_f)` and, for the wall itself, what they leave of 1. To the solver, the wall has surroundings of the temperature `B_f^(1/4)`.
+//! The walls give heat to the air of the cavity and radiate to each other. At a point of the wall `f`, the heat per area is `h_f (T − T_air) + ε_f σ
+//! (T⁴ − B_f)`. The radiation that arrives, `σ B_f`, is the same everywhere on the wall. It follows from the means `M` of `T⁴` over the walls and the
+//! areas `G` of [`cavity_exchange`]: the net heat of the wall is `A_f ε_f σ (M_f − B_f) = σ Σ_j G_fj (M_f − M_j)`. So `B_f` is a mean of all `M` with
+//! the weights `G_fj / (A_f ε_f)` and, for the wall itself, what they leave of 1. To the solver, the wall has surroundings of the temperature
+//! `B_f^(1/4)`.
 
 use nalgebra::DVector;
 use thermo_vision_device::{Coupling, Device, NodeBody};
@@ -12,6 +13,9 @@ use thermo_vision_graph::{CavitySurface, air_capacity, cavity_exchange};
 use crate::meshed::{FilmPlace, view};
 use crate::{FemError, MeshedDevice};
 
+/// A step in kelvin below which the balance of the air is found. The next one would be far smaller.
+const BALANCED: f64 = 1e-11;
+
 /// Radiation is counted in `T⁴` divided by this number in K³. Near 300 K, its change is that of the temperature in kelvin.
 const SCALE: f64 = 4.0 * 300.0 * 300.0 * 300.0;
 
@@ -19,6 +23,11 @@ const SCALE: f64 = 4.0 * 300.0 * 300.0 * 300.0;
 pub(crate) fn radiation_at(temperature: f64) -> f64 {
     let square = temperature * temperature;
     square * square / SCALE
+}
+
+/// The temperature of a black surface with this radiation.
+pub(crate) fn temperature_of(radiation: f64) -> f64 {
+    (SCALE * radiation).sqrt().sqrt()
 }
 
 /// Change of the temperature in [`radiation_at`] per unit of its change.
@@ -187,15 +196,53 @@ impl MeshedDevice<'_> {
         Ok((means, slopes))
     }
 
-    /// The temperature of the surroundings that belongs to the radiation that arrives at each radiator, if they emit this on average.
-    pub(crate) fn radiant(&self, emitted: &[f64]) -> Vec<f64> {
-        let arriving = |radiator: &Radiator| -> f64 {
+    /// The radiation that arrives at each radiator, if they emit this on average.
+    pub(crate) fn arriving(&self, emitted: &[f64]) -> impl Iterator<Item = f64> {
+        self.radiators.iter().map(|radiator| {
             let from = radiator.from.iter();
             from.map(|&(wall, weight)| weight * emitted[wall]).sum()
+        })
+    }
+
+    /// The temperature at which the air of each cavity takes as much heat from its walls as it gives to them, for the mean temperatures of all films.
+    ///
+    /// The second number is by how much less heat in W it takes per kelvin that it is warmer.
+    ///
+    /// The balance falls with the temperature of the air, and is zero between the coldest and the warmest wall. Newton's method finds it, and half
+    /// the range where that leaves it.
+    pub(crate) fn balanced_airs(&self, means: &DVector<f64>) -> Vec<[f64; 2]> {
+        let balanced = |enclosure: &Enclosure| {
+            let walls = || enclosure.walls.iter().map(|&film| means[film]);
+            let (mut low, mut high) = (
+                walls().fold(f64::INFINITY, f64::min),
+                walls().fold(f64::NEG_INFINITY, f64::max),
+            );
+            let mut air = 0.5 * (low + high);
+            loop {
+                let (mut heat, mut slope) = (0.0, 0.0);
+                for &film in &enclosure.walls {
+                    let place = &self.films[film];
+                    let state = place.state(means[film], air);
+                    heat += place.area * state.coefficient * (means[film] - air);
+                    slope += place.area * state.per_kelvin_of_air(means[film] - air);
+                }
+                if heat > 0.0 {
+                    low = air;
+                } else {
+                    high = air;
+                }
+                let newton = air + heat / slope;
+                let next = if newton > low && newton < high {
+                    newton
+                } else {
+                    0.5 * (low + high)
+                };
+                if (next - air).abs() <= BALANCED || next <= low || next >= high {
+                    return [next, slope];
+                }
+                air = next;
+            }
         };
-        let radiators = self.radiators.iter();
-        radiators
-            .map(|radiator| (SCALE * arriving(radiator)).sqrt().sqrt())
-            .collect()
+        self.enclosures.iter().map(balanced).collect()
     }
 }

@@ -29,14 +29,6 @@ pub enum FemError {
         /// Id of the coupling.
         coupling: String,
     },
-    /// Changes over time are not computed for a device with a cavity.
-    #[error(
-        "the device has the cavity `{cavity}`, so its change over time cannot be computed on a mesh"
-    )]
-    CavityOverTime {
-        /// Id of the cavity.
-        cavity: String,
-    },
     /// Almost no heat of a cavity reaches the room, so rounding would decide its temperature.
     #[error(
         "the walls of the cavity `{cavity}` give less than a ten millionth of their heat to the surroundings, too little to compute its temperature"

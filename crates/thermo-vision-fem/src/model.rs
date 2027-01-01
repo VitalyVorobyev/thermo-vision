@@ -32,6 +32,11 @@ const MEMORY_PER_NODE: usize = 16_000;
 ///   difference from the ambient temperature.
 ///   If a surface has warm and cold places with exactly the mean of the air, which takes a cooled and a heated side, the coefficient has
 ///   a kink and the response leaves out its change.
+/// - **Cavities.** The air of each has one temperature, at which it takes as much heat from its walls as it gives to them. Radiation goes from wall to
+///   wall as in the network, see [`cavity_exchange`](thermo_vision_graph::cavity_exchange), for the mean of `T⁴` over each wall. The same radiation
+///   arrives everywhere on a wall, and each of its places emits by its own temperature. So the model is as good as that of the network for walls of
+///   one temperature. It does not know that a warm part of a wall heats mostly what is near. The areas are those of the mesh. All walls of a cavity
+///   need a place in it, or none: then the cavity is left out.
 /// - **Deformation.** Linear elasticity. Parts that share a face are bonded there, also at joints for heat. Three nodes hold the
 ///   device without a force, so nothing outside deforms it.
 /// - **Frames.** Each moves with the rigid motion that fits best to its face. The way between the centre of the face and the origin of

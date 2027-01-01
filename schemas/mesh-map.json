@@ -404,7 +404,7 @@
   "description": "Where the elements of a device are in a mesh.\n\nThe map contains no physical value: these are all in the description of the device. Regions and surfaces are\ngiven by their names, either those of the mesh or those that `groups` gives them. What has no place must be listed in `left_out`.",
   "properties": {
     "couplings": {
-      "description": "The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the\nsurroundings needs a surface on the outside, one between two nodes a surface between two regions.",
+      "description": "The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the\nsurroundings or a cavity needs a surface towards the air, one between two solid nodes a surface between two regions.",
       "items": {
         "$ref": "#/$defs/CouplingPlace"
       },
@@ -436,7 +436,7 @@
       "type": "string"
     },
     "nodes": {
-      "description": "The places whose mean temperatures the nodes stand for.",
+      "description": "The places whose mean temperatures the nodes stand for. The place of a cavity follows from its surfaces, so it is not listed.",
       "items": {
         "$ref": "#/$defs/NodePlace"
       },

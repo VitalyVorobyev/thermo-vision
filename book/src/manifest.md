@@ -106,7 +106,7 @@ the room.
 - A cavity needs at least two walls, and only surfaces reach it. Heat sources belong to a body, and a link, a sensor or a lens follows the temperature of bodies. For a
   thermometer in the air, add a lump with a surface of its own.
 - In a gap below about 10 mm, the air conducts and the film must be `given`, as [explained here](heat.md#cavities).
-- Cavities cannot be computed [on a mesh](mesh.md#limits).
+- [On a mesh](mesh.md#how-it-is-solved), every wall of the cavity needs a surface there. The cavity itself has no place.
 
 ## Mechanics
 

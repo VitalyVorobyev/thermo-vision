@@ -7,7 +7,7 @@ use thermo_fem::thermal::{SteadyConduction, ThermalLoads, Value};
 use thermo_vision_device::Film;
 use thermo_vision_graph::{Coefficient, Loads};
 
-use crate::cavity::{Facing, per_radiation, radiation_at};
+use crate::cavity::{Facing, per_radiation, radiation_at, temperature_of};
 use crate::meshed::{FilmPlace, Law, view};
 use crate::{FemError, MeshedDevice};
 
@@ -38,8 +38,8 @@ pub(crate) struct FilmState {
     per_kelvin_of_ambient: f64,
 }
 
-/// A number that the solver takes as given and that follows from the unknowns: the coefficient of a film, the temperature of the air in a cavity, or that of the
-/// surroundings of a radiator.
+/// A number that the solver takes as given and that follows from the unknowns: the coefficient of a film, the temperature of the air in a cavity, or
+/// that of the surroundings of a radiator.
 pub(crate) struct Influence {
     /// Change of all temperatures per unit of the number. Empty if it cannot change.
     field: Vec<f64>,
@@ -52,14 +52,16 @@ pub(crate) struct Influence {
 
 /// # Unknowns
 ///
-/// The solver takes coefficients of films and temperatures outside of the surfaces as given. They follow from a few temperatures, which are the unknowns here, in this order:
+/// The solver takes coefficients of films and temperatures outside of the surfaces as given. They follow from a few temperatures, which are the
+/// unknowns here, in this order:
 ///
 /// - the mean temperature of each film, which decides its coefficient,
 /// - the air of each cavity, in balance with its walls: `Σ A h (T_wall − T_air) = 0`,
-/// - the mean radiation of a black surface with the temperatures of each radiator, in the unit of [`radiation_at`]. All of them together decide what arrives at each.
+/// - the mean radiation of a black surface with the temperatures of each radiator, in the unit of [`radiation_at`]. All of them together decide what
+///   arrives at each.
 ///
-/// Newton's method finds those that agree with the field they lead to. The field is linear in what the solver takes as given, apart from radiation, so each of
-/// these numbers has one column, and the unknowns have a small system of equations.
+/// Newton's method finds those that agree with the field they lead to. The field is linear in what the solver takes as given, apart from radiation,
+/// so each of these numbers has one column, and the unknowns have a small system of equations.
 impl MeshedDevice<'_> {
     fn air_row(&self, cavity: usize) -> usize {
         self.films.len() + cavity
@@ -92,7 +94,10 @@ impl MeshedDevice<'_> {
         Facing {
             room,
             airs: self.airs(unknowns).to_vec(),
-            radiant: self.radiant(&unknowns.as_slice()[radiators..]),
+            radiant: self
+                .arriving(&unknowns.as_slice()[radiators..])
+                .map(temperature_of)
+                .collect(),
         }
     }
 
@@ -426,6 +431,13 @@ impl Field<'_> {
             .conduction
             .respond(&state, &self.temperatures, change)?
             .values)
+    }
+}
+
+impl FilmState {
+    /// How much less heat per area a surface gives if the air is a kelvin warmer, at this `difference` between them.
+    pub(crate) fn per_kelvin_of_air(&self, difference: f64) -> f64 {
+        self.coefficient - self.per_kelvin_of_ambient * difference
     }
 }
 

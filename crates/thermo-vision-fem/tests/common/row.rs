@@ -8,6 +8,7 @@ use thermo_vision_fem::MeshMap;
 use super::*;
 
 pub const WIDTH: f64 = 0.02;
+pub const SIGMA: f64 = 5.670_374_419e-8;
 pub const THICKNESS: f64 = 0.004;
 
 /// A surface of a block, towards a cavity or, without one, the room.
@@ -186,3 +187,61 @@ pub fn row(
     );
     (device, map, mesh)
 }
+
+/// Natural convection on a low wall.
+pub fn natural(factor: f64) -> Value {
+    json!({ "kind": "natural", "height": 0.03, "factor": exact(factor) })
+}
+
+fn piece(mut of: Skin, wall: &'static str) -> Skin {
+    of.wall = Some(wall);
+    of
+}
+
+/// A box whose lid is in two pieces, with a board in it that has both of its sides in the box. Its back wall is thick and closes a second cavity, in
+/// which a body has no other way for its heat. Every film is natural convection, and every surface has an emissivity of its own.
+pub fn many_walls(conductivity: f64) -> Vec<Body> {
+    let (near, far) = (Some("box"), Some("back_room"));
+    let mut bodies = vec![
+        body(
+            0.03,
+            0.3,
+            vec![
+                skin("bottom", near, natural(0.9), 0.85),
+                skin("top", near, natural(1.3), 0.4),
+            ],
+        ),
+        body(
+            0.02,
+            0.0,
+            vec![
+                piece(skin("bottom", near, natural(0.7), 0.95), "lid"),
+                skin("top", None, natural(1.0), 0.9),
+            ],
+        ),
+        body(
+            0.04,
+            0.05,
+            vec![
+                piece(skin("bottom", near, natural(0.7), 0.2), "lid"),
+                skin("top", None, natural(1.2), 0.6),
+            ],
+        ),
+        body(
+            0.03,
+            0.0,
+            vec![
+                skin("bottom", near, natural(1.0), 0.1),
+                skin("top", far, natural(1.0), 0.7),
+                skin("front", None, given(20.0), 0.3),
+            ],
+        ),
+        body(0.02, 0.1, vec![skin("top", far, natural(1.1), 0.5)]),
+    ];
+    bodies
+        .iter_mut()
+        .for_each(|body| body.conductivity = conductivity);
+    bodies
+}
+
+pub const BOTH: [(&str, f64); 2] = [("box", 1e-5), ("back_room", 1e-6)];

@@ -11,11 +11,19 @@
 
 #![warn(clippy::disallowed_methods)]
 
+// The devices of the other tests, which know this crate by its name.
+#[cfg(test)]
+extern crate self as thermo_vision_fem;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
 mod astray;
 mod cavity;
 mod contents;
 mod course;
 mod error;
+mod faced;
 mod groups;
 mod map;
 mod measured;

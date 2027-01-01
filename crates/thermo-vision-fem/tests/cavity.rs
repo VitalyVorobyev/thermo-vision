@@ -4,15 +4,8 @@ mod common;
 
 use common::row::*;
 use common::*;
-use serde_json::{Value, json};
 use thermo_vision_fem::{FemError, MeshMap, MeshedDevice, MeshedModel, Place};
-use thermo_vision_graph::{LinearModel, Loads, ThermalNetwork, Warning};
-
-const SIGMA: f64 = 5.670_374_419e-8;
-
-fn natural(factor: f64) -> Value {
-    json!({ "kind": "natural", "height": 0.03, "factor": exact(factor) })
-}
+use thermo_vision_graph::{LinearModel, LoadPoint, Loads, ThermalNetwork, Warning};
 
 /// What the second list has more than the first, printed.
 fn deviations(expected: &[f64], found: &[f64]) -> Vec<f64> {
@@ -35,8 +28,8 @@ fn loads(ambient_temperature: f64, source_powers: &[f64]) -> Loads {
     }
 }
 
-/// Evidence A: a heated plate that only faces a cavity, and a plate that passes the heat on to the room. Two films in a row and the radiation between two large
-/// grey plates: `P = A (h / 2 (T₁ − T₂) + σ (T₁⁴ − T₂⁴) / (1/ε₁ + 1/ε₂ − 1))`, and `P = A h_out (T₂ − T_room)`.
+/// Evidence A: a heated plate that only faces a cavity, and a plate that passes the heat on to the room. Two films in a row and the radiation between
+/// two large grey plates: `P = A (h / 2 (T₁ − T₂) + σ (T₁⁴ − T₂⁴) / (1/ε₁ + 1/ε₂ − 1))`, and `P = A h_out (T₂ − T_room)`.
 #[test]
 fn two_plates() {
     let (inner, outer) = (4.0, 30.0);
@@ -91,61 +84,8 @@ fn two_plates() {
     }
 }
 
-fn piece(mut of: Skin, wall: &'static str) -> Skin {
-    of.wall = Some(wall);
-    of
-}
-
-/// A box whose lid is in two pieces, with a board in it that has both of its sides in the box. Its back wall is thick and closes a second cavity, in which a body has no
-/// other way for its heat. Every film is natural convection, and every surface has an emissivity of its own.
-fn many_walls(conductivity: f64) -> Vec<Body> {
-    let (near, far) = (Some("box"), Some("back_room"));
-    let mut bodies = vec![
-        body(
-            0.03,
-            0.3,
-            vec![
-                skin("bottom", near, natural(0.9), 0.85),
-                skin("top", near, natural(1.3), 0.4),
-            ],
-        ),
-        body(
-            0.02,
-            0.0,
-            vec![
-                piece(skin("bottom", near, natural(0.7), 0.95), "lid"),
-                skin("top", None, natural(1.0), 0.9),
-            ],
-        ),
-        body(
-            0.04,
-            0.05,
-            vec![
-                piece(skin("bottom", near, natural(0.7), 0.2), "lid"),
-                skin("top", None, natural(1.2), 0.6),
-            ],
-        ),
-        body(
-            0.03,
-            0.0,
-            vec![
-                skin("bottom", near, natural(1.0), 0.1),
-                skin("top", far, natural(1.0), 0.7),
-                skin("front", None, given(20.0), 0.3),
-            ],
-        ),
-        body(0.02, 0.1, vec![skin("top", far, natural(1.1), 0.5)]),
-    ];
-    bodies
-        .iter_mut()
-        .for_each(|body| body.conductivity = conductivity);
-    bodies
-}
-
-const BOTH: [(&str, f64); 2] = [("box", 1e-5), ("back_room", 1e-6)];
-
-/// Bodies of one temperature are what the network describes, with the same laws for air and radiation. Here they conduct so well that the largest difference inside of
-/// one is below 1e-5 K. The network has its own equations and its own solver; only the exchange areas have the same origin.
+/// Bodies of one temperature are what the network describes, with the same laws for air and radiation. Here they conduct so well that the largest
+/// difference inside of one is below 1e-5 K. The network has its own equations and its own solver; only the exchange areas have the same origin.
 #[test]
 fn bodies_as_in_the_network() {
     let bodies = many_walls(ONE_TEMPERATURE);
@@ -182,12 +122,12 @@ fn bodies_as_in_the_network() {
 }
 
 fn on(surface: &str) -> Place {
-    serde_json::from_value(on_surface(surface)).unwrap()
+    serde_json::from_value(on_surface(surface)).expect("this is the format of a place")
 }
 
-/// Evidence F: a strip with a heater at one end, above a cold plate. Its temperature falls along it, so each place radiates more or less than the mean, and gives more or less
-/// to the air. In the strip, `k d T″ = h (T − T_air) + ε₁ (σ T⁴ − H)`, which finite differences solve here, with `H`, the air and the cold plate from their own
-/// balances.
+/// Evidence F: a strip with a heater at one end, above a cold plate. Its temperature falls along it, so each place radiates more or less than the
+/// mean, and gives more or less to the air. In the strip, `k d T″ = h (T − T_air) + ε₁ (σ T⁴ − H)`, which finite differences solve here, with `H`,
+/// the air and the cold plate from their own balances.
 #[test]
 fn a_strip_with_a_warm_end() {
     const CELLS: usize = 800;
@@ -295,8 +235,9 @@ fn a_strip_with_a_warm_end() {
     }
 }
 
-/// Every watt arrives in the room, here through films with a given coefficient only, whose heat follows from the mean temperature of their surfaces. Inside, the temperature
-/// varies by kelvins along the surfaces of the cavities, so a mean of `T⁴` from other points than those of the solver would show.
+/// Every watt arrives in the room, here through films with a given coefficient only, whose heat follows from the mean temperature of their surfaces.
+/// Inside, the temperature varies by kelvins along the surfaces of the cavities, so a mean of `T⁴` from other points than those of the solver would
+/// show.
 #[test]
 fn all_heat_reaches_the_room() {
     let mut bodies = many_walls(0.5);
@@ -330,8 +271,8 @@ fn all_heat_reaches_the_room() {
     }
 }
 
-/// The response is the derivative of the full model, with all that changes in the cavities. Temperatures vary along the bodies and across them. A central difference
-/// has an error of its own, which falls with the square of the step.
+/// The response is the derivative of the full model, with all that changes in the cavities. Temperatures vary along the bodies and across them. A
+/// central difference has an error of its own, which falls with the square of the step.
 #[test]
 fn the_response_is_the_derivative() {
     let (device, mut map, mesh) = row(&many_walls(0.5), &BOTH, [2, 1]);
@@ -396,13 +337,23 @@ fn doubtful_air() {
         .steady(&Loads::reference(&device))
         .unwrap();
     let expected = unusual(&Warning::worst(expected.warnings));
-    let found = unusual(&model.response().warnings);
-    println!("{found:?}");
     assert!(expected.len() >= 2);
-    assert_eq!(found.len(), expected.len());
-    for (found, expected) in found.iter().zip(&expected) {
-        assert_eq!(found.0, expected.0);
-        assert!((found.1 - expected.1).abs() < 1e-3);
+    let constant = [LoadPoint {
+        time: 0.0,
+        loads: Loads::reference(&device),
+    }];
+    let over_time = model.full_over_time(&constant, &[10.0]).unwrap().warnings;
+    // The air is not in the mesh, but the heat that it stores is counted.
+    let missing = |warning: &Warning| matches!(warning, Warning::HeatNotInMesh { .. });
+    assert!(!over_time.iter().any(missing));
+    for found in [&model.response().warnings, &over_time] {
+        let found = unusual(found);
+        println!("{found:?}");
+        assert_eq!(found.len(), expected.len());
+        for (found, expected) in found.iter().zip(&expected) {
+            assert_eq!(found.0, expected.0);
+            assert!((found.1 - expected.1).abs() < 1e-3);
+        }
     }
 }
 
@@ -504,4 +455,49 @@ fn bodies_that_do_not_touch() {
     let error = MeshedModel::new(&meshed, "rig").map(|_| ()).unwrap_err();
     println!("{error}");
     assert!(matches!(error, FemError::Elasticity(_)));
+}
+
+fn point(time: f64, room: f64, powers: &[f64]) -> LoadPoint {
+    LoadPoint {
+        time,
+        loads: loads(room, powers),
+    }
+}
+
+/// Evidence F: bodies of one temperature each, over time. The network has its own method in time. Both take the state of the air from the same
+/// formulas, and the temperatures of the walls and of the air from different ones. A sudden start, a jump of the room and a slow change of
+/// the powers are in it. After a long time the device is in its settled state.
+#[test]
+fn a_warm_up_as_in_the_network() {
+    let (device, map, mesh) = row(&many_walls(ONE_TEMPERATURE), &BOTH, [1, 1]);
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    let (off, on, less) = (
+        [0.0; 5],
+        [0.5, 0.0, 0.05, 0.0, 0.1],
+        [0.2, 0.0, 0.05, 0.1, 0.0],
+    );
+    let history = [
+        point(0.0, ROOM, &off),
+        point(0.0, ROOM, &on),
+        point(1500.0, ROOM, &on),
+        point(1500.0, ROOM + 10.0, &on),
+        point(3000.0, ROOM, &less),
+    ];
+    let times = [0.0, 1.0, 10.0, 100.0, 600.0, 1510.0, 2200.0, 4000.0, 1e6];
+    let found = model.full_over_time(&history, &times).unwrap();
+    let network = LinearModel::new(&device, "rig", &[]).unwrap();
+    let expected = network.full_over_time(&history, &times).unwrap();
+
+    // The limit for the difference that a piece of the time may show.
+    const LIMIT: f64 = 1e-2;
+    let pairs = found.temperatures.iter().zip(&expected.temperatures);
+    for (time, (found, expected)) in times.iter().zip(pairs) {
+        println!("{time} s: {expected:.2?}");
+        assert!(largest(&deviations(expected, found)) < LIMIT);
+    }
+    let settled = model.full(&loads(ROOM, &less)).unwrap();
+    println!("settled: {:.2?}", settled.prediction.temperatures);
+    let last = found.temperatures.last().unwrap();
+    assert!(largest(&deviations(&settled.prediction.temperatures, last)) < 1e-4);
 }
