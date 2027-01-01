@@ -30,12 +30,16 @@ const SAME: f64 = 1e-6;
 const AT_REST: f64 = 1e-11;
 /// A step in kelvin that does not matter.
 const SHORT: f64 = 1e-7;
-const MOST_LAST_STEPS: usize = 10;
+const MOST_LAST_STEPS: usize = 20;
+/// Steps that are shorter than this, in kelvin, or than the other number times the largest difference from the room, can be due to rounding. If the last
+/// one is longer than both, there is no result.
+const LONG: f64 = 1e-3;
+const LONG_PART: f64 = 1e-3;
 /// By what factor the temperature of air or surroundings changes at most in one step.
 const MOST_TIMES: f64 = 2.0;
 /// Parts of a step with constant coefficients that are tried until the solver accepts the field.
 const HELD_PARTS: [f64; 4] = [1.0, 0.5, 0.25, 0.125];
-/// Largest distance that is taken for rounding, in units of the estimate. In 1100 random devices of very good conductors with films down to 0.05
+/// Largest distance that is taken for rounding, in units of the estimate. In a trial with 1100 random devices of very good conductors with films down to 0.05
 /// W/(m² K), the search stopped within 12 of them.
 const ROUNDED: f64 = 30.0;
 /// If rounding makes more than this, in kelvin, there is no result.
@@ -252,43 +256,74 @@ impl MeshedDevice<'_> {
 
     /// The last steps, until the next one would be so short that it does not matter.
     ///
-    /// Where nearly all heat of a cavity comes back to its walls, a small distance can still need a long step. Rounding may prevent that the steps get
-    /// short. Then the result is the field with the shortest one.
+    /// Where nearly all heat of a cavity comes back to its walls, a tiny distance can still need a long step. So here a step counts if the next one is
+    /// shorter. Rounding may prevent that the steps get short. Then the result is the field with the shortest one, or none if it is still long.
     fn finish<'s>(
         &'s self,
         loads: &Loads,
         start: Trial<'s>,
-        mut influences: Vec<Influence>,
+        influences: Vec<Influence>,
     ) -> Result<Trial<'s>, FemError> {
         if start.size() <= AT_REST {
             return Ok(start);
         }
-        let limit = SETTLED.max(self.rounding(&start.field));
-        if influences.is_empty() {
-            influences = self.influences(&start.field, loads)?;
-        }
-        let step =
-            |now: &Trial<'_>| self.solve_unknowns(&now.field, &influences, &now.off, 0.0, true);
-        let mut next_step = step(&start)?;
-        let mut shortest = next_step.amax();
+        let mut fresh = influences.is_empty();
+        let mut influences = if fresh {
+            self.influences(&start.field, loads)?
+        } else {
+            influences
+        };
+        let step_from = |trial: &Trial<'_>, influences: &[Influence]| {
+            self.solve_unknowns(&trial.field, influences, &trial.off, 0.0, true)
+        };
+        let longest = |trial: &Trial<'_>| {
+            let room = loads.ambient_temperature;
+            let temperatures = trial.field.temperatures.iter();
+            let rise = temperatures.fold(0.0_f64, |rise, at| rise.max((at - room).abs()));
+            LONG.max(LONG_PART * rise)
+        };
+        let mut step = step_from(&start, &influences)?;
+        let mut change = step.amax();
         let (mut guess, mut best) = (start.guess.clone(), start);
         for _ in 0..MOST_LAST_STEPS {
-            if shortest <= SHORT {
+            if change <= SHORT {
                 break;
             }
-            guess = self.moved(&guess, &next_step, 1.0);
-            // A step that leads away only follows rounding.
-            let trial = self.trial(loads, guess.clone()).ok();
-            let Some(trial) = trial.filter(|trial| trial.size() <= limit) else {
-                break;
+            let trial = self.trial(loads, self.moved(&guess, &step, 1.0)).ok();
+            let after = trial.and_then(|trial| {
+                let next = step_from(&trial, &influences).ok()?;
+                Some((trial, next))
+            });
+            let is_slow = match after {
+                Some((trial, next)) if next.amax() < change => {
+                    let is_slow = next.amax() > FAST * change;
+                    change = next.amax();
+                    (guess, step) = (trial.guess.clone(), next);
+                    best = trial;
+                    fresh = fresh && !is_slow;
+                    is_slow
+                }
+                // Short steps that do not get shorter follow rounding. One of the next may still be better.
+                Some((trial, next)) if fresh && next.amax() <= longest(&best) => {
+                    (guess, step) = (trial.guess, next);
+                    false
+                }
+                _ if fresh => break,
+                _ => true,
             };
-            next_step = step(&trial)?;
-            if next_step.amax() < shortest {
-                shortest = next_step.amax();
-                best = trial;
+            if is_slow {
+                influences = self.influences(&best.field, loads)?;
+                step = step_from(&best, &influences)?;
+                change = step.amax();
+                guess = best.guess.clone();
+                fresh = true;
             }
         }
-        Ok(best)
+        if change <= longest(&best) {
+            Ok(best)
+        } else {
+            Err(FemError::DoesNotSettle { change })
+        }
     }
 
     /// Distance in kelvin that remains only because the solver rounds.

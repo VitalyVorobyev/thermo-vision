@@ -243,7 +243,7 @@ The hardest case is a surface that passes the temperature of the air while the l
 98 % of the results were within 1 mK and the worst was 6.5 mK off. Of 3072 slow ramps, 98 % were within 2.7 mK and the worst 9.5 mK off. A search for the worst case of two bodies on a mesh found 36 mK, and there may be worse (*computed here*). Radiation to the room needs no pieces, because it follows the temperature in each step.
 
 **In a cavity**, the air and the arriving radiation depend on the walls at the same time. So the library takes them as parabolas in time, runs through the piece, looks what follows from the walls in the middle and at the end, and repeats the run with better parabolas. It learns from each run
-how much comes back, so two runs are enough as a rule, three for long pieces. Straight lines instead of parabolas are simpler, but the error was 15 times larger: 4.6 mK instead of 0.3 mK, for five bodies with two cavities that got up to 69 K warmer (*computed here*).
+how much comes back, so two runs are enough as a rule, three for long pieces. Straight lines instead of parabolas are simpler, but in a trial the error was about 15 times larger: 4.6 mK instead of 0.3 mK, for five bodies with two cavities that got up to 69 K warmer (*computed here*).
 
 The air also stores heat, so it follows the walls with a delay. This is about a second in a small gap. A formula with one delay is not enough: between walls of nearly the same temperature, natural convection starts with conduction alone and gets several times better while the air falls behind. So the library solves the balance of the air,
 $C\,\dot T = \sum_i A_i h_i\,(\overline{T_i} - T)$, in short steps of its own, with the coefficient that belongs to each difference. Here $C$ is the heat capacity of the air. For two plates in a room that gets 20 K warmer at once, this is within 0.7 mK, whether their outer films are equal or differ by 1, 3 or 10 %. In the
@@ -373,6 +373,7 @@ These cases run as tests (*computed here*):
 | The same over time, with a jump of the room and changing powers | the network | 0.3 mK of 69 K |
 | Two plates of nearly one temperature over time, natural convection, in a room that gets warmer at once or by 10 K/h, or heated alike | Runge–Kutta steps of 0.2 s for both plates and the air | 1.2 mK of 24 K |
 | Housing of bare metal with two boards, natural convection, settled | the network | 2 µK of 196 K |
+| Cavity in a housing that hardly loses heat, film 10⁻⁵ to 3·10⁻³ W/(m²K), settled | closed form for the outer wall | 0.05 mK of 0.1 K, 6 µK of 20 K; 2 of 45 cases end with an error |
 | Wall of a cavity that gets no heat | the temperature of the air | below 10⁻⁸ K |
 | Plate heated at one end above a cold one, with a cavity between them | finite differences along the plate | mean 0.7 mK of 108 K; warm end 56 mK of 134 K, because the reference has one temperature across the plate |
 | Response of a device with cavities | difference of two full solutions | below 10⁻⁶, from the difference itself |
@@ -407,6 +408,6 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.
 - **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time and no study of a correction from a mesh.
 - **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
-- **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side, or a wall of a cavity that neither radiates nor gets heat.
+- **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side, or a wall of a cavity that neither radiates nor gets heat. The response to a source on such a wall is only a rough number.
 - **Cavities** have the [limits of the network](heat.md#cavities): one temperature for the air, and nobody knows which walls see each other. In addition, the radiation from a warm spot of a wall spreads over the whole opposite wall. Pieces with a common `wall` do not change that. An inner surface without a cavity gives its heat to the room, so the other inner walls get none of it.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

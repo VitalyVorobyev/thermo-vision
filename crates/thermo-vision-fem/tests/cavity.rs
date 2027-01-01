@@ -466,6 +466,49 @@ fn a_housing_of_bare_metal() {
     }
 }
 
+/// Evidence A: if hardly any heat can leave, tiny powers make large differences, and everything nearly agrees long before they are found. The outer
+/// plate is `P / (h A)` warmer than the room, whatever happens in the cavity. Where rounding prevents this, there must be an error.
+#[test]
+fn a_housing_that_keeps_its_heat() {
+    let area = 0.1 * WIDTH;
+    let wall = || json!({ "kind": "natural", "height": 0.1, "factor": exact(1.0) });
+    let mut refused = 0;
+    for (film, conductivity) in [(given(5.0), 160.0), (wall(), 160.0), (given(5.0), 20.0)] {
+        for outer in [3e-3, 3e-4, 1e-4, 3e-5, 1e-5] {
+            let bodies = [
+                body(0.1, 0.0, vec![skin("top", Some("gap"), film.clone(), 0.9)]),
+                body(
+                    0.1,
+                    0.0,
+                    vec![
+                        skin("top", Some("gap"), film.clone(), 0.9),
+                        skin("bottom", None, given(outer), 0.0),
+                    ],
+                ),
+            ]
+            .map(|body| Body {
+                conductivity,
+                ..body
+            });
+            let (device, map, mesh) = row(&bodies, &[("gap", 1e-5)], [2, 1]);
+            let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+            let model = MeshedModel::new(&meshed, "rig").unwrap();
+            for rise in [0.1, 1.0, 20.0] {
+                let found = model.full(&loads(ROOM, &[rise * outer * area, 0.0]));
+                let off = found.map(|full| full.prediction.temperatures[1] - ROOM - rise);
+                println!("{conductivity} W/(m K), {outer:e} W/(m² K), {rise} K: {off:?}");
+                match off {
+                    Ok(off) => assert!(off.abs() < 1e-3_f64.max(1e-3 * rise)),
+                    Err(FemError::DoesNotSettle { .. }) => refused += 1,
+                    Err(other) => panic!("{other}"),
+                }
+            }
+        }
+    }
+    println!("{refused} refused");
+    assert!(refused < 10);
+}
+
 /// Housings with random sizes, finishes and conductivities. Two or three walls give their heat to the room, a warm board and another one hang inside.
 /// For each, there are temperatures that agree with everything, and the library must find them from any reference state. That they are right is for
 /// the other tests to show.
