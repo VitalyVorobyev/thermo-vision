@@ -468,7 +468,7 @@ fn errors() {
     let error = propagate(&device, many(145), fine).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "145 samples are too few, an interval needs at least 146"
+        "samples: 145 is not possible, an interval needs from 146 to 1000000 samples"
     );
     assert!(propagate(&device, many(146), fine).is_ok());
 

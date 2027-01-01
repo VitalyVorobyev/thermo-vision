@@ -90,6 +90,9 @@ pub enum StudyError {
     /// A camera of the device cannot be modelled.
     #[error(transparent)]
     Optics(#[from] OpticsError),
+    /// Nothing can move, since the device has no mechanics.
+    #[error("the device has no frames")]
+    NoFrames,
     /// The change of a single load has no result.
     #[error("load `{load}`: {error}")]
     Load {

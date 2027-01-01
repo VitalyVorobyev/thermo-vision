@@ -23,10 +23,18 @@ gate_wasm() {
         cargo build --locked --quiet --release --target wasm32-unknown-unknown -p agreement &&
         node tools/agreement/compare.mjs "$target/agreement.txt" "$target/wasm32-unknown-unknown/release/agreement.wasm"
 }
+# The package for browsers prints what the program prints.
+gate_browser() {
+    local target
+    target=$(cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/') &&
+        cargo build --locked --quiet -p thermo-vision-cli &&
+        wasm-pack --log-level warn build crates/thermo-vision-wasm --release --target web --no-pack --out-dir "$target/browser" --locked &&
+        node crates/thermo-vision-wasm/compare.mjs "$target/browser" "$target/debug/thermo-vision" examples
+}
 gate_deny() { cargo deny --locked check; }
 gate_book() { mdbook build book; }
 
-all=(fmt clippy test doc text schema wasm deny book)
+all=(fmt clippy test doc text schema wasm browser deny book)
 [ $# -gt 0 ] || set -- "${all[@]}"
 
 failed=()

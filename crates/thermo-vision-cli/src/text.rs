@@ -2,12 +2,11 @@ use std::fmt::Display;
 
 use thermo_vision_device::AMBIENT;
 use thermo_vision_study::{
-    BiasField, Budget, BudgetUncertainty, CompensationStudy, Event, NonRepeatable, RemainingError,
-    Spread, UncertainBias, WarmUp,
+    BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, NonRepeatable,
+    RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
 };
 
 use crate::Axis;
-use crate::response::Response;
 use crate::table::{micrometres, signed, table, time};
 
 /// Inputs with a smaller share of the variance are not worth a line.
@@ -16,7 +15,7 @@ const SMALLEST_SHARE: f64 = 0.01;
 /// Below every table without an interval.
 const NOMINAL: &str = "\nFor the nominal values of the device. Their ranges, and so the uncertainty of these numbers, are not included.\n";
 
-pub(crate) fn response(response: &Response) -> String {
+pub(crate) fn response(response: &ResponseReport) -> String {
     let mut text = String::from("Temperatures in the reference state, K\n\n");
     let rows: Vec<_> = response
         .reference_temperatures
@@ -81,8 +80,11 @@ pub(crate) fn response(response: &Response) -> String {
 
 pub(crate) fn budget(
     name: &str,
-    budget: &Budget,
-    uncertainty: Option<&BudgetUncertainty>,
+    BudgetReport {
+        budget,
+        uncertainty,
+        ..
+    }: &BudgetReport,
     axis: Axis,
 ) -> String {
     let point = budget.full.worst_point;
@@ -150,7 +152,9 @@ pub(crate) fn budget(
     let header = &header[..header.len() - usize::from(uncertainty.is_none())];
     let mut text = format!("{name}\n\n{}\n", heading(axis, &budget.points[point]));
     text += &table(header, &rows);
-    text += &uncertainty.map_or(NOMINAL.to_owned(), |found| causes(found, axis));
+    text += &uncertainty
+        .as_ref()
+        .map_or(NOMINAL.to_owned(), |found| causes(found, axis));
     text += &volume(&budget.full, budget.points.len(), budget.unseen_points);
     text += &non_repeatable(budget.non_repeatable.as_ref());
     text += &assumptions(

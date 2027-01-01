@@ -10,6 +10,8 @@ file formats.
 - Library: `DriftEstimator` estimates the drift of the cameras from thermometers, and `StereoPair::remaining_bias` gives the error that is left after such a correction.
 - Library: `Run::draw` makes random runs under stated conditions, `random_device` draws a device from the ranges of a manifest, and `Judgement` tells how good a correction is.
 - Library: `Placement::greedy` chooses the thermometers that are worth having, and `ObservedState::only` keeps some of them.
+- Library: `ResponseReport` and `BudgetReport` are what the program prints with `--json`. The new crate `thermo-vision-wasm` gives the same JSON in a browser.
+- Library: `Sampling::check` and `CompensationPlan::check` name every broken rule with its place. `PropagationError::Sampling` replaces `TooFewSamples`, and at most 1000000 samples are possible.
 - Fixed: for a device with five or more heat sources, the last digits of a result could depend on the processor.
 
 ## [0.1.0] - 2026-12-31

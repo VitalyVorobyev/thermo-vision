@@ -2,7 +2,7 @@
 //! warm-up know, and drawn devices.
 
 use nalgebra::Vector3;
-use thermo_vision_device::{Device, Distribution, Manifest, Source, SourceKind};
+use thermo_vision_device::{Device, Distribution, DocumentError, Manifest, Source, SourceKind};
 use thermo_vision_graph::Warning;
 use thermo_vision_study::{
     Budget, CompensationError, CompensationPlan, CompensationStudy, Conditions, Event, KnownLoads,
@@ -379,50 +379,82 @@ fn errors() {
         change(&mut plan);
         CompensationStudy::new(&device, &scenario(WARM_ROOM), &plan).unwrap_err()
     };
-    let none = CompensationError::NoThermometers;
-    assert_eq!(error(&|plan| plan.most = 0), none);
-    assert_eq!(error(&|plan| plan.candidates.clear()), none);
-    assert_eq!(error(&|plan| plan.runs = 0), CompensationError::NoStates);
-    let invalid = |field| CompensationError::InvalidConditions { field };
-    assert_eq!(
-        error(&|plan| plan.conditions.duration = 0.0),
-        invalid("duration")
-    );
-    assert_eq!(
-        error(&|plan| plan.conditions.room = [f64::NAN; 2]),
-        invalid("room")
-    );
-    assert_eq!(error(&|plan| plan.noise = 0.0), CompensationError::NoNoise);
-    let noise = -1.0;
-    assert_eq!(
-        error(&|plan| plan.noise = -1.0),
-        CompensationError::InvalidNoise { noise }
-    );
-    for (loads, field) in [
-        ([0.0, 0.1, 60.0], "ambient_noise"),
-        ([0.1, f64::NAN, 60.0], "power_noise"),
-        ([0.1, 0.1, -1.0], "memory"),
-    ] {
-        let [ambient_noise, power_noise, constant] = loads;
-        let known = KnownLoads {
-            ambient_noise,
-            power_noise,
-            memory: vec![constant],
+    let loads = |ambient_noise, power_noise, memory: &[f64]| KnownLoads {
+        ambient_noise,
+        power_noise,
+        memory: memory.to_vec(),
+    };
+    type Change = Box<dyn Fn(&mut CompensationPlan)>;
+    let known = |loads: KnownLoads| -> Change {
+        Box::new(move |plan| plan.known_loads = Some(loads.clone()))
+    };
+    let broken: Vec<(Change, &[&str])> = vec![
+        (Box::new(|plan| plan.most = 0), &["most"]),
+        (Box::new(|plan| plan.candidates.clear()), &["candidates"]),
+        (
+            Box::new(|plan| plan.candidates[1] = "lens".to_owned()),
+            &["candidates[1]"],
+        ),
+        (
+            Box::new(|plan| plan.candidates[2] = plan.candidates[0].clone()),
+            &["candidates[2]"],
+        ),
+        (Box::new(|plan| plan.noise = 0.0), &["noise"]),
+        (Box::new(|plan| plan.noise = f64::INFINITY), &["noise"]),
+        (Box::new(|plan| plan.runs = 0), &["runs"]),
+        (Box::new(|plan| plan.runs = 1001), &["runs"]),
+        (
+            Box::new(|plan| (plan.runs, plan.conditions.states) = (101, 100)),
+            &["runs"],
+        ),
+        (Box::new(|plan| plan.devices = 9), &["devices"]),
+        (Box::new(|plan| plan.devices = 10_001), &["devices"]),
+        (
+            Box::new(|plan| plan.conditions.states = u32::MAX),
+            &["conditions.states", "runs"],
+        ),
+        (
+            Box::new(|plan| {
+                plan.conditions.room = [f64::NAN; 2];
+                plan.conditions.duration = 0.0;
+            }),
+            &["conditions.room", "conditions.duration"],
+        ),
+        (
+            known(loads(0.0, 0.1, &[60.0])),
+            &["known_loads.ambient_noise"],
+        ),
+        (
+            known(loads(0.1, f64::NAN, &[60.0])),
+            &["known_loads.power_noise"],
+        ),
+        (
+            known(loads(0.1, 0.1, &[60.0, -1.0])),
+            &["known_loads.memory[1]"],
+        ),
+        (known(loads(0.1, 0.1, &[60.0; 11])), &["known_loads.memory"]),
+    ];
+    for (change, places) in &broken {
+        let found = error(change);
+        let CompensationError::Invalid(DocumentError::Invalid(violations)) = &found else {
+            panic!("{found:?}");
         };
-        assert_eq!(
-            error(&|plan| plan.known_loads = Some(known.clone())),
-            CompensationError::InvalidKnownLoads { field }
-        );
+        let found: Vec<_> = violations.iter().map(|found| &found.path).collect();
+        assert_eq!(&found, places);
     }
-    let node = "lens".to_owned();
-    assert_eq!(
-        error(&|plan| plan.candidates.push("lens".to_owned())),
-        CompensationError::UnknownNode { node }
-    );
-    assert_eq!(
-        error(&|plan| plan.devices = 9).to_string(),
-        "9 devices are too few, at least 10 are needed"
-    );
+    let mut largest = plan();
+    (largest.runs, largest.conditions.states) = (100, 100);
+    (largest.devices, largest.conditions.power) = (10_000, [0.1, 1000.0]);
+    largest.conditions.room = [100.0, 1000.0];
+    (largest.most, largest.known_loads) = (0, Some(loads(0.1, 0.1, &[60.0; 10])));
+    largest.check(&device).unwrap();
+    // The runs that judge a fit have more states than a plan may ask for.
+    let mut many = plan();
+    (many.runs, many.conditions.states, many.devices) = (1, 1000, 10);
+    (many.most, many.candidates) = (1, vec!["board".to_owned()]);
+    let exact = exact(manifest());
+    let study = CompensationStudy::new(&exact, &scenario(WARM_ROOM), &many).unwrap();
+    assert_eq!(study.devices, 10);
 
     let mut wrong = scenario(WARM_ROOM);
     wrong.cameras.second = "middle".to_owned();
@@ -462,4 +494,35 @@ fn too_many_devices_without_a_result() {
             .unwrap()
             .starts_with("camera `left`: the optics put the sensor at")
     );
+}
+
+/// A plan is read as strictly as a manifest.
+#[test]
+fn the_plan_as_json() {
+    let mut plan = plan();
+    plan.known_loads = Some(KnownLoads {
+        ambient_noise: 0.2,
+        power_noise: 0.1,
+        memory: vec![300.0],
+    });
+    let text = serde_json::to_string(&plan).unwrap();
+    assert_eq!(CompensationPlan::from_json(&text).unwrap(), plan);
+    for (from, to, place) in [
+        ("\"runs\":2", "\"runs\":-2", "runs"),
+        ("\"seed\":0", "\"seed\":0,\"more\":1", "more"),
+        ("\"states\":8", "\"states\":8,\"more\":1", "conditions.more"),
+        (
+            "{\"ambient_noise\":0.2,\"power_noise\":0.1,\"memory\":[300.0]}",
+            "[0.2,0.1,[300.0]]",
+            "known_loads",
+        ),
+    ] {
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        let error = CompensationPlan::from_json(&text.replace(from, to)).unwrap_err();
+        assert!(
+            matches!(&error, DocumentError::Syntax { path, .. } if path == place),
+            "{error:?}"
+        );
+    }
+    assert!(CompensationPlan::from_json(&(text + " {}")).is_err());
 }

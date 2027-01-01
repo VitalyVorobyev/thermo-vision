@@ -4,70 +4,105 @@ use thermo_vision_device::{AMBIENT, Device};
 use thermo_vision_graph::{Influence, LinearModel, ThermalResponse, Warning};
 use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
 
-use crate::Result;
+use crate::StudyError;
 
-/// The response of a device per load, by name. Numbers are in SI units, with the focal length and the principal point in
-/// pixels.
-#[derive(Serialize)]
-pub(crate) struct Response {
-    pub(crate) datum: String,
-    pub(crate) reference_temperatures: Vec<Temperature>,
-    pub(crate) states: Vec<State>,
-    pub(crate) released_joints: Vec<String>,
-    pub(crate) thermal_warnings: Vec<Warning>,
-    pub(crate) optical_warnings: Vec<OpticsWarning>,
+/// The response of a device per load with the name of every number, to be read by people and other programs. A [`RigModel`] has the same for
+/// calculations. Numbers are in SI units, with the focal length and the principal point in pixels.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ResponseReport {
+    /// The frame against which the motions are measured.
+    pub datum: String,
+    /// Of every node, in the reference state.
+    pub reference_temperatures: Vec<NodeTemperature>,
+    /// Settled, and then at each time that was asked for.
+    pub states: Vec<ResponseState>,
+    /// Ids of the joints that carry no load by assumption.
+    pub released_joints: Vec<String>,
+    /// Where the thermal model is weak.
+    pub thermal_warnings: Vec<Warning>,
+    /// Where the model of a camera is weak.
+    pub optical_warnings: Vec<OpticsWarning>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Temperature {
-    pub(crate) node: String,
-    pub(crate) temperature: f64,
+/// The temperature of a node.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct NodeTemperature {
+    /// Id of the node.
+    pub node: String,
+    /// In kelvin.
+    pub temperature: f64,
 }
 
-#[derive(Serialize)]
-pub(crate) struct TemperatureChange {
-    pub(crate) node: String,
-    pub(crate) change: f64,
+/// How much warmer a node gets per unit of a load.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct NodeChange {
+    /// Id of the node.
+    pub node: String,
+    /// In kelvin per unit of the load.
+    pub change: f64,
 }
 
 /// The response at one time after a sudden change, or settled.
-#[derive(Serialize)]
-pub(crate) struct State {
-    /// Seconds. `None` is the settled state.
-    pub(crate) time: Option<f64>,
-    pub(crate) loads: Vec<Load>,
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct ResponseState {
+    /// Seconds after the change. `None` is the settled state.
+    pub time: Option<f64>,
+    /// The ambient, then each heat source.
+    pub loads: Vec<LoadResponse>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Load {
-    pub(crate) load: String,
+/// What one unit of a load does.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct LoadResponse {
+    /// `ambient` or the id of a heat source.
+    pub load: String,
     /// The unit of the load, by which all changes are divided: `K` for the ambient, `W` for a heat source.
-    pub(crate) per: &'static str,
-    pub(crate) temperature_changes: Vec<TemperatureChange>,
-    pub(crate) frames: Vec<Frame>,
-    pub(crate) cameras: Vec<Camera>,
+    pub per: &'static str,
+    /// Of every node.
+    pub temperature_changes: Vec<NodeChange>,
+    /// Of every frame.
+    pub frames: Vec<FrameMotion>,
+    /// Of every camera.
+    pub cameras: Vec<CameraChange>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Frame {
-    pub(crate) frame: String,
+/// The motion of a frame.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct FrameMotion {
+    /// Id of the frame.
+    pub frame: String,
     /// `[rx, ry, rz, tx, ty, tz]` against the datum.
-    pub(crate) motion: Vector6<f64>,
+    pub motion: Vector6<f64>,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Camera {
-    pub(crate) camera: String,
+/// The drift of a camera.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct CameraChange {
+    /// Id of the camera.
+    pub camera: String,
     /// Relative change of `fx` and `fy`.
-    pub(crate) relative_focal_length: f64,
-    pub(crate) drift: CameraDrift,
+    pub relative_focal_length: f64,
+    /// The whole drift.
+    pub drift: CameraDrift,
 }
 
-impl Response {
-    pub(crate) fn new(device: &Device, datum: Option<&str>, times: &[f64]) -> Result<Self> {
+impl ResponseReport {
+    /// Against the frame `datum`, or the base of the device if there is none, settled and at these `times` in seconds after a sudden change.
+    ///
+    /// # Errors
+    ///
+    /// [`StudyError::NoFrames`], [`StudyError::Response`] and [`StudyError::Optics`].
+    pub fn new(device: &Device, datum: Option<&str>, times: &[f64]) -> Result<Self, StudyError> {
         let mechanics = device.manifest().mechanics.as_ref();
         let base = mechanics.map(|mechanics| mechanics.base.as_str());
-        let datum = datum.or(base).ok_or("the device has no frames")?;
+        let datum = datum.or(base).ok_or(StudyError::NoFrames)?;
         let model = LinearModel::new(device, datum, times)?;
         let response = model.response();
         let rig = RigModel::new(device, response)?;
@@ -81,13 +116,13 @@ impl Response {
             datum: response.datum.clone(),
             reference_temperatures: nodes
                 .zip(&response.reference_temperatures)
-                .map(|(node, &temperature)| Temperature {
+                .map(|(node, &temperature)| NodeTemperature {
                     node: node.clone(),
                     temperature,
                 })
                 .collect(),
             states: states
-                .map(|(time, influence, drifts)| State {
+                .map(|(time, influence, drifts)| ResponseState {
                     time,
                     loads: loads(response, &rig, influence, drifts),
                 })
@@ -108,25 +143,25 @@ fn loads(
     rig: &RigModel<'_>,
     influence: &Influence,
     drifts: &[Vec<CameraDrift>],
-) -> Vec<Load> {
+) -> Vec<LoadResponse> {
     let per_load = response.load_ids.iter().zip(drifts).enumerate();
     per_load
         .map(|(column, (load, drifts))| {
             let motions = influence.motions.column(column);
             let frames = response.frame_ids.iter().enumerate();
             let nodes = response.node_ids.iter();
-            Load {
+            LoadResponse {
                 load: load.clone(),
                 per: if load == AMBIENT { "K" } else { "W" },
                 temperature_changes: nodes
                     .zip(&influence.temperatures.column(column))
-                    .map(|(node, &change)| TemperatureChange {
+                    .map(|(node, &change)| NodeChange {
                         node: node.clone(),
                         change,
                     })
                     .collect(),
                 frames: frames
-                    .map(|(frame, id)| Frame {
+                    .map(|(frame, id)| FrameMotion {
                         frame: id.clone(),
                         motion: motions.fixed_rows::<6>(6 * frame).into_owned(),
                     })
@@ -134,7 +169,7 @@ fn loads(
                 cameras: rig
                     .cameras()
                     .zip(drifts)
-                    .map(|(camera, drift)| Camera {
+                    .map(|(camera, drift)| CameraChange {
                         camera: camera.id().to_owned(),
                         relative_focal_length: drift.focal_length / camera.focal_length(),
                         drift: *drift,

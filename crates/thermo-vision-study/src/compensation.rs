@@ -1,5 +1,6 @@
 use nalgebra::{DMatrix, Vector6};
 use serde::Serialize;
+use thermo_vision_device::DocumentError;
 use thermo_vision_optics::{CameraDrift, RigModel};
 
 use crate::{StudyError, question::drift};
@@ -45,18 +46,9 @@ pub enum CompensationError {
         /// The id.
         source_id: String,
     },
-    /// A range is empty, not finite or not physical, or there is nothing to look at.
-    #[error("the conditions have no valid `{field}`: {}", rule(field))]
-    InvalidConditions {
-        /// The field of [`Conditions`](crate::Conditions).
-        field: &'static str,
-    },
-    /// A noise or a time constant of the known loads is not above zero.
-    #[error("the known loads have no valid `{field}`: it must be above zero")]
-    InvalidKnownLoads {
-        /// The field of [`KnownLoads`](crate::KnownLoads).
-        field: &'static str,
-    },
+    /// A plan or the conditions for runs break rules.
+    #[error(transparent)]
+    Invalid(#[from] DocumentError),
     /// The states do not belong to the same thermometers.
     #[error("there are {found} readings instead of {expected}")]
     WrongNumberOfReadings {
@@ -95,7 +87,7 @@ pub enum CompensationError {
         /// Its position in the list.
         thermometer: usize,
     },
-    /// Too few devices were asked for, or too many of the drawn ones have no result.
+    /// Too many of the drawn devices have no result.
     #[error(
         "{usable} devices are too few, at least {fewest} are needed{}",
         .first.as_ref().map(|reason| format!("; the first one without a result: {reason}")).unwrap_or_default()
@@ -111,18 +103,6 @@ pub enum CompensationError {
     /// The drift of a state cannot be computed.
     #[error(transparent)]
     Study(#[from] StudyError),
-}
-
-/// What a field of the conditions must be.
-fn rule(field: &str) -> &'static str {
-    match field {
-        "room" => {
-            "two temperatures above 0 K are needed, the lower first, and different ones if the room changes"
-        }
-        "power" => "two factors above zero are needed, the smaller first",
-        "duration" => "a time above zero is needed",
-        _ => "at least 2 are needed",
-    }
 }
 
 /// Thermometers on a device. Each shows the temperature of one node.

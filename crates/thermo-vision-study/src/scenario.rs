@@ -3,18 +3,17 @@ use std::collections::BTreeMap;
 use nalgebra::Point3;
 use serde::{Deserialize, Deserializer, Serialize};
 use thermo_vision_device::{
-    AMBIENT_RANGE, Device, DocumentError, Problem, Source, SourceKind, Violation, read_document,
+    AMBIENT_RANGE, Device, DocumentError, Problem, Source, SourceKind, read_document,
 };
 use thermo_vision_graph::{LoadPoint, Loads};
+
+use crate::violations::{LARGEST, Violations, unknown};
 
 /// The newest version of a [`Scenario`] that this crate reads, and the one to write.
 pub const SCENARIO_VERSION: u32 = 1;
 
 /// The most points that a volume may have. Beyond it, a budget takes long and says nothing new.
 const MOST_POINTS: u64 = 10_000;
-
-/// Limit of the magnitude of a power or coordinate, as in the manifest.
-const LARGEST: f64 = 1e30;
 
 /// The most load points, and the most times to look at.
 const MOST_TIMES: usize = 1_000;
@@ -214,7 +213,7 @@ impl Scenario {
                 newest: SCENARIO_VERSION,
             });
         }
-        let mut violations = Violations(Vec::new());
+        let mut violations = Violations::new();
         self.references(device, &mut violations);
         self.volume.check(&mut violations);
         self.loads.check("loads", device, &mut violations);
@@ -233,11 +232,7 @@ impl Scenario {
         if let Some(non_repeatable) = &self.non_repeatable {
             non_repeatable.check(&mut violations);
         }
-        if violations.0.is_empty() {
-            Ok(())
-        } else {
-            Err(DocumentError::Invalid(violations.0))
-        }
+        violations.finish()
     }
 
     fn references(&self, device: &Device, violations: &mut Violations) {
@@ -442,26 +437,5 @@ impl NonRepeatable {
         violations.unless(has_reference, "non_repeatable.source", || {
             Problem::MissingSource
         });
-    }
-}
-
-struct Violations(Vec<Violation>);
-
-impl Violations {
-    fn unless(&mut self, holds: bool, path: &str, problem: impl FnOnce() -> Problem) {
-        if !holds {
-            self.0.push(Violation {
-                path: path.to_owned(),
-                id: None,
-                problem: problem(),
-            });
-        }
-    }
-}
-
-fn unknown(kind: &'static str, id: &str) -> Problem {
-    Problem::UnknownReference {
-        kind,
-        id: id.to_owned(),
     }
 }
