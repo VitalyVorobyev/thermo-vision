@@ -185,18 +185,19 @@ first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, an
 
 ## Try it: parts from public files
 
-The closed frame was drawn for this book. This device was not: a box of 152 mm × 102 mm × 95 mm with a cover and an inner plate, machined from aluminium, which [NIST publishes as STEP files](references.md#bernstein-2019). We thank NIST for it. The electronics and the two cameras are our addition, so this is a
+The closed frame was drawn for this book. This device was not: a box of 152 mm × 102 mm × 98 mm with a cover and an inner plate, machined from aluminium, which [NIST publishes as STEP files](references.md#bernstein-2019). We thank NIST for it. The electronics and the two cameras are our addition, so this is a
 study of a device that nobody has built:
 
 - The plate stands on four feet in the box and carries the electronics on its back.
 - Two camera blocks stand on the plate, 52 mm apart, and look out of the window in the cover.
 - `examples/camera-box.geo` puts the parts at their places, fills engraved texts and round holes for screws and pins, and adds the blocks.
 
-The walls of the box are both inside and outside. The rule `within` finds the inner ones, and `outside` takes the rest for the film:
+The walls of the box are both inside and outside. The rule `within` finds the inner ones and the groove that the cover closes, and `outside` takes the rest for the film:
 
 ```json
 { "name": "box inside", "is": { "kind": "within", "region": "box", "low": [0.0077, 0.0077, 0.0037], "high": [0.1447, 0.0939, 0.075] } },
-{ "name": "box air", "is": { "kind": "outside", "region": "box", "without": ["box inside"] } }
+{ "name": "box groove", "is": { "kind": "within", "region": "box", "low": [0.0025, 0.0025, 0.0669], "high": [0.1499, 0.0991, 0.0701] } },
+{ "name": "box air", "is": { "kind": "outside", "region": "box", "without": ["box inside", "box groove"] } }
 ```
 
 ```console
@@ -207,32 +208,41 @@ Camera box with its electronics at 12 W instead of 2 W
 Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
 
   load             change  rotation  translation  focal length  principal point  tilt      sum
-  electronics    +10.00 W   -1080.4       -364.6        -175.6            -11.6   0.0  -1632.2
+  electronics    +10.00 W   -1086.3       -376.6        -180.8            -11.7   0.0  -1655.2
   ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
   camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
   camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
-  linear total              -1080.4       -364.6        -175.6            -11.6   0.0  -1632.2
-  full model                                                                           -1591.0
-  linear − full                                                                          -41.2
+  linear total              -1086.3       -376.6        -180.8            -11.7   0.0  -1655.2
+  full model                                                                           -1611.8
+  linear − full                                                                          -43.4
 ...
 ```
 
-**The plate bends.** All heat of the electronics leaves through the four feet, 12 cm² of contact. With the assumed 3000 W/(m² K), 10 W more make a step of 2.7 K there. The plate gets warmer than the box and wants to be longer, but its feet are held, on one side only. So it bends, and the cameras turn against
-each other. Without the mesh, the plate expands freely, nothing turns, and the error is −433 µm.
+**The plate bends.** All heat of the electronics flows through the plate to its four feet, 12 cm² of contact, and into the box. That makes two differences of temperature. Inside the plate, the middle is warmer than the places at the feet. And with the assumed 3000 W/(m² K), 10 W more make a step of
+2.7 K at the contact, so the plate is warmer than the box and wants to be longer. Its feet are held, on one side only. So it bends, and the cameras turn against each other. Which difference counts more? Take away one and then both (*computed here*):
 
-**What to do about it?** The interval goes from −2.76 to −1.11 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
+| Plate | Error from rotation |
+|---|---|
+| as described | −1.09 mm |
+| perfect contact under the feet, 100 000 W/(m² K) | −0.54 mm |
+| perfect conductor, 100 000 W/(m K) | −0.47 mm |
+| both | +0.03 mm |
+
+Each makes about one half. Without the mesh, the plate has one temperature and expands freely, nothing turns, and the error is −0.45 mm where it is largest.
+
+**What to do about it?** The interval goes from −2.78 to −1.13 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
 
 | Contact under the feet, W/(m² K) | Error along z |
 |---|---|
-| 1000 | −2.73 mm |
-| 3000 | −1.59 mm |
-| 9000 | −1.20 mm |
-| 100 000 | −0.98 mm |
+| 1000 | −2.75 mm |
+| 3000 | −1.61 mm |
+| 9000 | −1.22 mm |
+| 100 000 | −1.00 mm |
 
-**How fine must the mesh be?** This one has 29 454 nodes. From 41 000 to 126 000 nodes, the error goes steadily from −1.49 to −1.58 mm and still changes a little. The coarse mesh is nearer to the end of this row than it deserves. Take its result as good to several per cent, far less than the interval
+**How fine must the mesh be?** This one has 29 454 nodes. From 41 000 to 126 000 nodes, the error goes steadily from −1.51 to −1.60 mm and still changes a little. The coarse mesh is nearer to the end of this row than it deserves. Take its result as good to several per cent, far less than the interval
 (*computed here*).
 
-**What is missing?** The air inside the box: it would carry a part of the heat from the plate and the cameras to the walls. Here everything inside gives heat only through its contacts, so the plate is too warm. The polycarbonate of the window is not there either, neither for the heat nor for the light.
+**What is missing?** The holes of the box: air can pass through three slots in a wall and a hole in the cover. And the air inside: it would carry a part of the heat from the plate and the cameras to the walls. Here everything inside gives heat only through its contacts, so the plate is too warm. The polycarbonate of the window is not there either, neither for the heat nor for the light.
 
 ## What supports it
 

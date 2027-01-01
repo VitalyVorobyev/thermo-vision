@@ -1,4 +1,5 @@
-// The box assembly of NIST (doi:10.18434/M32146: Box.STP, Plate.STP and Cover.STP) as one STEP file, with changes:
+// The box assembly of NIST (doi:10.18434/M32146: Box.STP, Plate.STP and Cover.STP) as one STEP file. NIST's terms are in
+// camera-box-notice.txt. Changed on 1 January 2027:
 // the three parts at their places in the assembly, engraved texts and round holes for screws and pins filled, two blocks for cameras added.
 //
 //   gmsh -parse_and_exit camera-box.geo -setstring parts folder/of/the/files

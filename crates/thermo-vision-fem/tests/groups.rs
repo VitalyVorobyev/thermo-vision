@@ -271,4 +271,22 @@ fn faces_within_a_box() {
     let start = json!({ "kind": "within", "region": "one", "low": low, "high": high });
     document["groups"]["surfaces"][1]["is"] = start;
     assert_eq!(response(&document, &numbered()), expected);
+
+    // One side of the cube after the other: each limit counts.
+    let (device, half) = (cubes(), SIDE / 2.0);
+    for (axis, at) in [(0, 0.0), (1, -half), (1, half), (2, -half), (2, half)] {
+        let (mut low, mut high) = ([-SIDE; 3], [SIDE; 3]);
+        (low[axis], high[axis]) = (at - 1e-4, at + 1e-4);
+        let mut document = good_map();
+        let side = json!({ "kind": "within", "region": "one", "low": low, "high": high });
+        document["groups"]["surfaces"][3]["is"] = side;
+        let (document, mesh) = (map(&document), numbered());
+        let meshed = MeshedDevice::new(&device, &document, &mesh).expect("the map fits");
+        let air = meshed.sizes().iter().find(|size| size.id == "air");
+        let area = air.expect("the film has a place").meshed;
+        assert!(
+            (area / (SIDE * SIDE) - 1.0).abs() < 1e-12,
+            "{axis} {at}: {area}"
+        );
+    }
 }
