@@ -79,6 +79,16 @@ pub enum SurfaceRule {
         #[serde(default)]
         without: Vec<String>,
     },
+    /// The part of the surface of a region towards the air that lies in a box along the axes of the mesh, for example the walls of a cavity.
+    /// An element's face belongs to it if the mean of its corners does.
+    Within {
+        /// Name of the region.
+        region: String,
+        /// The corner of the box with the smallest coordinates.
+        low: [f64; 3],
+        /// The corner of the box with the largest coordinates.
+        high: [f64; 3],
+    },
     /// Of the surfaces that the mesh itself has on a region, the one whose centre is nearest to a place. The centre of a ring lies in its hole.
     /// Two that are nearly as near, within 1 % of the distance, are an error.
     Nearest {
@@ -166,6 +176,20 @@ pub(crate) fn named(
                         faces.remove(&key);
                     }
                 }
+                faces
+            }
+            SurfaceRule::Within {
+                region: name,
+                low,
+                high,
+            } => {
+                let mut faces = sides.between(region(name)?, None);
+                faces.retain(|corners, _| {
+                    (0..3).all(|axis| {
+                        let sum: f64 = corners.iter().map(|&node| data.nodes[node][axis]).sum();
+                        (low[axis]..=high[axis]).contains(&(sum / 3.0))
+                    })
+                });
                 faces
             }
             SurfaceRule::Nearest { region: name, to } => {

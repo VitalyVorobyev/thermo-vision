@@ -299,6 +299,45 @@
         },
         {
           "additionalProperties": false,
+          "description": "The part of the surface of a region towards the air that lies in a box along the axes of the mesh, for example the walls of a cavity.\nAn element's face belongs to it if the mean of its corners does.",
+          "properties": {
+            "high": {
+              "description": "The corner of the box with the largest coordinates.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "const": "within",
+              "type": "string"
+            },
+            "low": {
+              "description": "The corner of the box with the smallest coordinates.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "region": {
+              "description": "Name of the region.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "region",
+            "low",
+            "high"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Of the surfaces that the mesh itself has on a region, the one whose centre is nearest to a place. The centre of a ring lies in its hole.\nTwo that are nearly as near, within 1 % of the distance, are an error.",
           "properties": {
             "kind": {

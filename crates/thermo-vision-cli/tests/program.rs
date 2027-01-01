@@ -59,7 +59,7 @@ fn the_example_of_a_compensation() {
 
 #[test]
 fn the_example_on_a_mesh() {
-    assert_eq!(shown_commands(MESH_CHAPTER), 1);
+    assert_eq!(shown_commands(MESH_CHAPTER), 2);
 }
 
 const FRAME: &str = "examples/closed-frame.json";

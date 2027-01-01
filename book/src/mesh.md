@@ -77,6 +77,7 @@ The map needs names for regions and surfaces. Where do they come from? A STEP fi
 | `at` | the region around a point |
 | `between` | all faces that two regions share: a joint |
 | `outside` | all faces of a region towards the air, except for those of other surfaces: a film |
+| `within` | the faces of a region towards the air that lie in a box: the walls of a cavity, so that `outside` can leave them out |
 | `nearest` | of the faces that the mesh itself has on a region, the one whose centre is nearest to a point or to a frame |
 
 Most surfaces of a device are joints or films, and need no coordinates. For the face of a frame, name the frame: its place is in the description already. The centre counts, not the nearest point, because a lens often sits in the middle of a ring. The library does not guess: a point in no region or in two, two names for one region, two faces that are nearly as near, a place farther away than the mesh is large, and a rule that finds
@@ -88,7 +89,7 @@ nothing or has nothing to leave out are errors.
 gmsh -3 examples/mesh-step.geo -setstring step device.step -setnumber size 0.01 -o device.msh
 ```
 
-`size` is the largest element in metres. The path of the STEP file is relative to the script, or absolute. Parts must touch in the drawing: a gap of 1 µm already separates them, and the rule `between` then finds nothing.
+`size` is the largest element in metres. Elements follow curved faces; around a small fillet they can fold, and the library refuses such a mesh. Then add `-setnumber curved 0` for straight edges. The path of the STEP file is relative to the script, or absolute. Parts must touch in the drawing: a gap of 1 µm already separates them, and the rule `between` then finds nothing.
 
 ## A wrong map
 
@@ -182,6 +183,57 @@ For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The 
 first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.08 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
 5 % here.
 
+## Try it: parts from public files
+
+The closed frame was drawn for this book. This device was not: a box of 152 mm × 102 mm × 95 mm with a cover and an inner plate, machined from aluminium, which [NIST publishes as STEP files](references.md#bernstein-2019). We thank NIST for it. The electronics and the two cameras are our addition, so this is a
+study of a device that nobody has built:
+
+- The plate stands on four feet in the box and carries the electronics on its back.
+- Two camera blocks stand on the plate, 52 mm apart, and look out of the window in the cover.
+- `examples/camera-box.geo` puts the parts at their places, fills engraved texts and round holes for screws and pins, and adds the blocks.
+
+The walls of the box are both inside and outside. The rule `within` finds the inner ones, and `outside` takes the rest for the film:
+
+```json
+{ "name": "box inside", "is": { "kind": "within", "region": "box", "low": [0.0077, 0.0077, 0.0037], "high": [0.1447, 0.0939, 0.075] } },
+{ "name": "box air", "is": { "kind": "outside", "region": "box", "without": ["box inside"] } }
+```
+
+```console
+$ thermo-vision budget examples/camera-box.json examples/camera-box-full-power.json \
+  --mesh examples/camera-box.msh --mesh-map examples/camera-box-map.json --samples 0
+Camera box with its electronics at 12 W instead of 2 W
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
+
+  load             change  rotation  translation  focal length  principal point  tilt      sum
+  electronics    +10.00 W   -1080.4       -364.6        -175.6            -11.6   0.0  -1632.2
+  ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
+  camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
+  camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
+  linear total              -1080.4       -364.6        -175.6            -11.6   0.0  -1632.2
+  full model                                                                           -1591.0
+  linear − full                                                                          -41.2
+...
+```
+
+**The plate bends.** All heat of the electronics leaves through the four feet, 12 cm² of contact. With the assumed 3000 W/(m² K), 10 W more make a step of 2.7 K there. The plate gets warmer than the box and wants to be longer, but its feet are held, on one side only. So it bends, and the cameras turn against
+each other. Without the mesh, the plate expands freely, nothing turns, and the error is −433 µm.
+
+**What to do about it?** The interval goes from −2.76 to −1.11 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
+
+| Contact under the feet, W/(m² K) | Error along z |
+|---|---|
+| 1000 | −2.73 mm |
+| 3000 | −1.59 mm |
+| 9000 | −1.20 mm |
+| 100 000 | −0.98 mm |
+
+**How fine must the mesh be?** This one has 29 454 nodes. From 41 000 to 126 000 nodes, the error goes steadily from −1.49 to −1.58 mm and still changes a little. The coarse mesh is nearer to the end of this row than it deserves. Take its result as good to several per cent, far less than the interval
+(*computed here*).
+
+**What is missing?** The air inside the box: it would carry a part of the heat from the plate and the cameras to the walls. Here everything inside gives heat only through its contacts, so the plate is too warm. The polycarbonate of the window is not there either, neither for the heat nor for the light.
+
 ## What supports it
 
 These cases run as tests (*computed here*):
@@ -224,4 +276,5 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
 - **Steady only.** There is no warm-up and no study of a correction from a mesh.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
+- **Air in a cavity** is missing. A film gives its heat to the room, so inner walls get none.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

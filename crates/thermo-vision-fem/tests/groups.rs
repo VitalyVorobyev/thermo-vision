@@ -159,6 +159,12 @@ fn rules_without_an_answer() {
             json!("end"),
             "surface `sides`: the mesh has no surface `end`",
         ),
+        // The corners of the box are exchanged.
+        (
+            "/groups/surfaces/3/is",
+            json!({ "kind": "within", "region": "one", "low": [0.02, 0.02, 0.02], "high": [-0.02, -0.02, -0.02] }),
+            "surface `sides`: no face is left for it",
+        ),
         (
             "/groups/surfaces/0/is/regions",
             json!(["one", "one"]),
@@ -248,4 +254,21 @@ fn exchanged_regions() {
     surfaces[2]["is"]["to"] = json!({ "point": [0.0, 0.0, 0.0] });
     // The frames at the joint touch both cubes.
     assert_eq!(astray(&document), ["rig", "end"]);
+}
+
+/// A box around all but the face at the start, and a smaller one around that face, which the sides then leave out.
+#[test]
+fn faces_within_a_box() {
+    let expected = response(&good_map(), &numbered());
+    let (low, high) = ([1e-4, -SIDE, -SIDE], [2.0 * SIDE, SIDE, SIDE]);
+    let mut document = good_map();
+    let sides = json!({ "kind": "within", "region": "one", "low": low, "high": high });
+    document["groups"]["surfaces"][3]["is"] = sides;
+    assert_eq!(response(&document, &numbered()), expected);
+
+    let mut document = good_map();
+    let (low, high) = ([-1e-4, -SIDE, -SIDE], [1e-4, SIDE, SIDE]);
+    let start = json!({ "kind": "within", "region": "one", "low": low, "high": high });
+    document["groups"]["surfaces"][1]["is"] = start;
+    assert_eq!(response(&document, &numbered()), expected);
 }
