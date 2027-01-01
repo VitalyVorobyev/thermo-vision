@@ -103,8 +103,9 @@ impl Air {
     }
 }
 
-/// Heat capacity of dry air at 1 atm in J/(m³ K), at constant pressure.
-pub(crate) fn volumetric_capacity(temperature: f64) -> f64 {
+/// Heat capacity of dry air at 1 atm in J/(m³ K), at constant pressure, at a temperature in kelvin.
+#[must_use]
+pub fn air_capacity(temperature: f64) -> f64 {
     Air::at(temperature).density * Air::SPECIFIC_HEAT
 }
 
@@ -171,7 +172,7 @@ mod tests {
     /// Evidence A: for an ideal gas of two-atomic molecules, `ρ c` is 7/2 of the pressure over the temperature, whatever the gas.
     #[test]
     fn stored_heat_of_air() {
-        let found = volumetric_capacity(296.15);
+        let found = air_capacity(296.15);
         assert!(
             (found / (3.5 * 101_325.0 / 296.15) - 1.0).abs() < 1e-14,
             "{found}"

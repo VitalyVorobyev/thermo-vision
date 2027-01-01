@@ -12,6 +12,7 @@
 #![warn(clippy::disallowed_methods)]
 
 mod astray;
+mod cavity;
 mod contents;
 mod course;
 mod error;
@@ -22,6 +23,7 @@ mod meshed;
 mod model;
 mod one_thread;
 mod report;
+mod state;
 
 pub use astray::AstrayFrame;
 pub use contents::{Contact, FaceContents, MeshContents, RegionContents};

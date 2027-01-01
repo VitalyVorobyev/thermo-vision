@@ -49,13 +49,18 @@ impl MeshedModel<'_> {
 
     fn follow(&self, history: &[LoadPoint], times: &[f64]) -> Result<PredictionOverTime, FemError> {
         let meshed = self.meshed;
+        if let Some(cavity) = meshed.enclosures.first() {
+            let cavity = cavity.id.clone();
+            return Err(FemError::CavityOverTime { cavity });
+        }
         let network = ThermalNetwork::new(meshed.device);
         let (first, last) = network.check_times(history, times)?;
         let capacities = meshed.capacities()?;
         let varies = meshed.films.iter().any(FilmPlace::depends_on_temperature);
 
-        let mut state = self.settled(&first.loads)?.temperatures;
-        let mut warnings = meshed.warnings(&state, first.loads.ambient_temperature, true);
+        let start = self.settled(&first.loads)?;
+        let mut warnings = meshed.warnings(&start.temperatures, &start.facing, true);
+        let (mut state, mut facing) = (start.temperatures, start.facing);
         warnings.extend(meshed.heat_not_in_mesh());
         let (mut temperatures, mut motions) = (Vec::new(), Vec::new());
         let mut remaining = times.iter().copied().peekable();
@@ -63,7 +68,7 @@ impl MeshedModel<'_> {
             while remaining.next_if(|&time| time <= now).is_some() {
                 let pairs = state.iter().zip(&self.reference);
                 let change: Vec<f64> = pairs.map(|(now, then)| now - then).collect();
-                temperatures.push(meshed.means(state));
+                temperatures.push(meshed.means(state, &[]));
                 motions.push(self.motions(&change)?.relative);
             }
             Ok(remaining.peek().copied())
@@ -127,7 +132,8 @@ impl MeshedModel<'_> {
                 let growth = (0.9 * (PIECE_ERROR / error).sqrt()).clamp(0.2, 5.0);
                 if error <= PIECE_ERROR {
                     (state, now) = (next, then);
-                    warnings.extend(meshed.warnings(&state, end.ambient_temperature, true));
+                    facing.room = end.ambient_temperature;
+                    warnings.extend(meshed.warnings(&state, &facing, true));
                     next_output = record(&state, now)?;
                     // A piece cut short by an output says little about the longest one possible.
                     proposal = if length < proposal {
@@ -218,7 +224,7 @@ impl Piece<'_> {
         let loads = ThermalLoads {
             fluxes: tables(&areas),
             sources: tables(&volumes),
-            ..meshed.surroundings(|_| Value::Table(&ambient), Value::Table(&ambient))
+            ..meshed.surroundings(|_| Value::Table(&ambient), |_| Value::Table(&ambient))
         };
 
         // The solver asks for the temperature of one node after the other, but only tells the position, and at a joint two nodes share it.
