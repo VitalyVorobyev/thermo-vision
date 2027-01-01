@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use nalgebra::{Point3, Vector3};
 use serde::Serialize;
 use thermo_vision_device::Device;
@@ -6,6 +8,7 @@ use thermo_vision_graph::{Prediction, ThermalResponse};
 use crate::curves::{Curves, Solution};
 use crate::propagation::CLEAR;
 use crate::random::Generator;
+use crate::several::for_each;
 use crate::{
     Budget, NonRepeatable, PropagationError, Sampling, Scenario, StereoBias, StudyError,
     UncertainNumber, propagate, random_device,
@@ -151,6 +154,9 @@ impl BudgetUncertainty {
     /// What this leaves out is that the effect of one input depends on the others, and curves that are no parabola. So the model
     /// also computes `checks` random devices, and [`Interpolation`] tells how far off the interpolation was. Eight are a good start.
     ///
+    /// `at_once` devices are computed at the same time, each on a thread of its own. Their number does not change the result. If
+    /// the system gives fewer threads, or none as in a browser, it takes longer.
+    ///
     /// Inputs that cannot matter to a settled device are not given to the model: heat capacities, densities, the cameras, and
     /// materials that neither a part nor a layer of a link is made of.
     ///
@@ -162,14 +168,15 @@ impl BudgetUncertainty {
         scenario: &Scenario,
         sampling: Sampling,
         checks: u32,
-        model: impl Fn(&Device) -> Result<(ThermalResponse, Prediction), StudyError>,
+        at_once: NonZeroUsize,
+        model: impl Fn(&Device) -> Result<(ThermalResponse, Prediction), StudyError> + Sync,
     ) -> Result<Self, PropagationError<StudyError>> {
         // Before the model computes for minutes.
         sampling.check().map_err(PropagationError::Sampling)?;
         let budget = |device: &Device, (response, full): &Solution, point| {
             Budget::of_response_at(device, scenario, response, full, point)
         };
-        let curves = Curves::new(device, &model)?;
+        let curves = Curves::new(device, at_once, &model)?;
         let mut uncertainty = Self::of_budgets(device, scenario, sampling, |device, point| {
             budget(device, &curves.at(device), point)
         })?;
@@ -182,16 +189,20 @@ impl BudgetUncertainty {
         let (mut checked, mut failed, mut first_failure) = (0, 0, None);
         // Other devices than the samples. The number is arbitrary.
         let mut seeds = Generator::new(sampling.seed ^ 0x6375_7276_6573);
-        for _ in 0..checks {
+        let devices = (0..checks).filter_map(|_| {
             // What is no device or has no cameras is missing in the samples too, and counted there.
-            let Ok(device) = random_device(device, seeds.seed()) else {
-                continue;
-            };
-            let Ok(interpolated) = budget(&device, &curves.at(&device), point) else {
-                continue;
-            };
-            let computed = curves.computed_for(&device, &model);
-            match computed.and_then(|found| budget(&device, &found, point)) {
+            let device = random_device(device, seeds.seed()).ok()?;
+            let interpolated = budget(&device, &curves.at(&device), point).ok()?;
+            Some((device, interpolated))
+        });
+        let devices: Vec<(Device, Budget)> = devices.collect();
+        let compute = |(device, _): &(Device, Budget)| {
+            let computed = curves.computed_for(device, &model)?;
+            budget(device, &computed, point)
+        };
+        let computed = for_each(&devices, at_once, compute, |_| false);
+        for ((_, interpolated), computed) in devices.iter().zip(computed) {
+            match computed {
                 Ok(computed) => {
                     let (found, expected) = (interpolated.full.bias[0], computed.full.bias[0]);
                     let position = (found.position - expected.position).abs();

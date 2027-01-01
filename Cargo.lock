@@ -1553,6 +1553,7 @@ name = "thermo-vision-fem"
 version = "0.4.0"
 dependencies = [
  "nalgebra",
+ "rayon",
  "schemars",
  "serde",
  "serde_json",

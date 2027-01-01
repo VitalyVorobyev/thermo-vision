@@ -188,4 +188,10 @@ pub enum FemError {
         /// What is wrong.
         error: SurfaceError,
     },
+    /// The system gave no thread for the solvers.
+    #[error("no thread for the solvers: {what}")]
+    NoThread {
+        /// The reason.
+        what: String,
+    },
 }

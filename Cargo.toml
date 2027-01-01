@@ -21,6 +21,8 @@ etendue-optics = { git = "https://github.com/VitalyVorobyev/etendue", tag = "v0.
 libm = "0.2"
 # The version that calibration-rs and etendue-optics expose.
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
+# Already used by the solvers of thermo-fem.
+rayon = "1"
 regex = "1"
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

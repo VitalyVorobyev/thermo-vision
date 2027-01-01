@@ -6,6 +6,9 @@ file formats.
 ## [Unreleased]
 
 - The material records have elastic modulus and Poisson's ratio, each with its source, and the examples on a mesh use them instead of guesses.
+- `budget --mesh` computes several devices at the same time: the closed frame with its interval takes 6 seconds instead of 46.
+- A result on a mesh no longer depends on the number of processors, not even in its last digits. In return, a single device with compact parts and a fine mesh can take up to twice as long.
+- `BudgetUncertainty::of_model` has a new argument `at_once`, and its model must be `Sync`. New: `MeshedModel::memory`, `FemError::NoThread`.
 
 ## [0.4.0] - 2027-01-01
 

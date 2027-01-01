@@ -29,6 +29,7 @@ mod question;
 mod random;
 mod response_report;
 mod scenario;
+mod several;
 mod stereo;
 mod trial;
 mod uncertainty;

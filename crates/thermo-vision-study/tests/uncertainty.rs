@@ -1,6 +1,7 @@
 //! How sure an error budget is. Evidence of kind A.
 
-use std::cell::Cell;
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use thermo_vision_device::{Device, Layer, LinkBody, Quantity, Source, SourceKind, WeightedNode};
 use thermo_vision_graph::LinearModel;
@@ -347,6 +348,10 @@ fn nothing_has_changed() {
     }
 }
 
+fn at_once(number: usize) -> NonZeroUsize {
+    NonZeroUsize::new(number).expect("the tests ask for one or more")
+}
+
 /// The network as if it were slow, and the same with each sample computed by itself. The samples are the same devices, so the intervals
 /// differ only by the interpolation. Gives both, and the number of computed devices.
 fn slow_and_exact(device: &Device, scenario: &Scenario) -> [BudgetUncertainty; 2] {
@@ -354,14 +359,14 @@ fn slow_and_exact(device: &Device, scenario: &Scenario) -> [BudgetUncertainty; 2
         samples: 1000,
         seed: 1,
     };
-    let computed = Cell::new(0);
+    let computed = AtomicU32::new(0);
     let model = |device: &Device| {
-        computed.set(computed.get() + 1);
+        computed.fetch_add(1, Ordering::Relaxed);
         let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
         let full = model.full(&scenario.loads_of(device)?)?;
         Ok((model.response().clone(), full))
     };
-    let found = BudgetUncertainty::of_model(device, scenario, sampling, 8, model)
+    let found = BudgetUncertainty::of_model(device, scenario, sampling, 8, at_once(4), model)
         .expect("the device has a budget");
     let exact =
         BudgetUncertainty::new(device, scenario, sampling).expect("the device has a budget");
@@ -370,7 +375,7 @@ fn slow_and_exact(device: &Device, scenario: &Scenario) -> [BudgetUncertainty; 2
         .as_ref()
         .expect("the samples are interpolated");
     assert_eq!(interpolation.checked, 8);
-    assert_eq!(computed.get(), interpolation.computed + 8);
+    assert_eq!(computed.load(Ordering::Relaxed), interpolation.computed + 8);
     assert!(exact.interpolation.is_none());
     for (found, exact) in found.full.position.iter().zip(&exact.full.position) {
         assert_eq!(found.nominal, exact.nominal);
@@ -482,13 +487,13 @@ fn a_material_that_only_a_layer_has() {
 #[test]
 fn a_slow_model_that_fails_now_and_then() {
     for nonsense in [false, true] {
-        let (calls, scenario) = (Cell::new(0), warm_room());
+        let (calls, scenario) = (AtomicU32::new(0), warm_room());
         let model = |device: &Device| {
-            calls.set(calls.get() + 1);
+            let call = calls.fetch_add(1, Ordering::Relaxed) + 1;
             let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
             let mut full = model.full(&scenario.loads_of(device)?)?;
             // The first 47 belong to the curves.
-            if calls.get() > 47 && calls.get() % 2 == 0 {
+            if call > 47 && call % 2 == 0 {
                 if !nonsense {
                     return Err(StudyError::OtherModel {
                         what: "no solution".to_owned(),
@@ -498,7 +503,8 @@ fn a_slow_model_that_fails_now_and_then() {
             }
             Ok((model.response().clone(), full))
         };
-        let found = BudgetUncertainty::of_model(&device(), &scenario, FEW, 8, model).unwrap();
+        let found =
+            BudgetUncertainty::of_model(&device(), &scenario, FEW, 8, at_once(1), model).unwrap();
         let found = found.interpolation.unwrap();
         assert_eq!((found.checked, found.failed, found.doubtful), (4, 4, true));
         let reason = if nonsense {
@@ -517,8 +523,24 @@ fn a_slow_model_that_fails_now_and_then() {
             model.full(&scenario.loads_of(device)?)?,
         ))
     };
-    let found = BudgetUncertainty::of_model(&device(), &scenario, FEW, 0, model).unwrap();
+    let found =
+        BudgetUncertainty::of_model(&device(), &scenario, FEW, 0, at_once(1), model).unwrap();
     assert!(found.interpolation.unwrap().doubtful);
+}
+
+/// Several devices at the same time do not change a result.
+#[test]
+fn a_slow_model_on_several_threads() {
+    let (device, scenario) = (device(), warm_room());
+    let model = |device: &Device| {
+        let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+        let full = model.full(&scenario.loads_of(device)?)?;
+        Ok((model.response().clone(), full))
+    };
+    let [one, six] = [1, 6].map(|number| {
+        BudgetUncertainty::of_model(&device, &scenario, FEW, 8, at_once(number), model).unwrap()
+    });
+    assert_eq!(one, six);
 }
 
 /// A model that fails says for which input.
@@ -540,10 +562,14 @@ fn a_slow_model_without_a_result() {
             model.full(&scenario.loads_of(device)?)?,
         ))
     };
-    let error = BudgetUncertainty::of_model(&device(), &warm_room(), FEW, 0, model).unwrap_err();
-    println!("{error}");
+    let error = |number| {
+        BudgetUncertainty::of_model(&device(), &warm_room(), FEW, 0, at_once(number), model)
+            .unwrap_err()
+    };
+    let first = error(1);
     assert!(
-        matches!(error, PropagationError::EndOfRange { .. }),
-        "{error}"
+        matches!(first, PropagationError::EndOfRange { .. }),
+        "{first}"
     );
+    assert_eq!(error(6).to_string(), first.to_string());
 }

@@ -1,7 +1,10 @@
 //! The device on a mesh.
 
 use std::io::{self, IsTerminal, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use clap::Args;
@@ -26,12 +29,31 @@ pub(crate) struct MeshFiles {
     mesh_map: Option<PathBuf>,
 }
 
+/// Memory in bytes that all devices computed at the same time may take together.
+const MEMORY: usize = 4_000_000_000;
+
 /// A mesh and its map. Both have been read, but not compared with a device.
 pub(crate) struct OnMesh {
     mesh: Mesh,
     map: MeshMap,
     /// The two files, for errors.
     files: String,
+}
+
+/// A device that has been computed for a scenario.
+pub(crate) struct Computed {
+    pub(crate) response: ThermalResponse,
+    pub(crate) full: Prediction,
+    report: MeshReport,
+    /// Estimate of the memory in bytes that it took.
+    memory: usize,
+}
+
+/// How many devices can be computed at the same time if each takes so many bytes: one per processor, as long as the memory suffices.
+fn devices_at_once(memory: usize) -> NonZeroUsize {
+    let processors = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+    let fitting = NonZeroUsize::new(MEMORY / memory.max(1));
+    processors.min(fitting.unwrap_or(NonZeroUsize::MIN))
 }
 
 /// A result with what the mesh is like, if there was one.
@@ -95,27 +117,32 @@ impl OnMesh {
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<(ThermalResponse, Prediction, MeshReport), StudyError> {
+    ) -> std::result::Result<Computed, StudyError> {
         let (datum, loads) = (scenario.datum(device)?, scenario.loads_of(device)?);
         let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
             let model = MeshedModel::new(&meshed, datum)?;
             let state = model.full(&loads)?;
             let report = MeshReport::new(&meshed, &model, Some(&state));
-            Ok((model.response().clone(), state.prediction, report))
+            Ok(Computed {
+                response: model.response().clone(),
+                full: state.prediction,
+                report,
+                memory: model.memory(),
+            })
         });
         found.map_err(|error| StudyError::OtherModel {
             what: format!("{}: {error}", self.files),
         })
     }
 
-    /// The budget of a scenario, without an interval.
+    /// The budget of a scenario, without an interval, and how many more devices can be computed at the same time.
     pub(crate) fn budget(
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<(Budget, MeshReport), StudyError> {
-        let (response, full, report) = self.state(device, scenario)?;
-        let budget = Budget::of_response(device, scenario, &response, &full);
+    ) -> std::result::Result<(Budget, MeshReport, NonZeroUsize), StudyError> {
+        let found = self.state(device, scenario)?;
+        let budget = Budget::of_response(device, scenario, &found.response, &found.full);
         let budget = budget.map_err(|error| match error {
             // The map has left it out.
             StudyError::Optics(OpticsError::MissingInResponse { .. }) => StudyError::OtherModel {
@@ -123,7 +150,7 @@ impl OnMesh {
             },
             other => other,
         })?;
-        Ok((budget, report))
+        Ok((budget, found.report, devices_at_once(found.memory)))
     }
 }
 
@@ -131,6 +158,7 @@ impl OnMesh {
 pub(crate) struct Progress {
     start: Instant,
     shown: bool,
+    computed: AtomicU32,
 }
 
 impl Progress {
@@ -138,15 +166,20 @@ impl Progress {
         Self {
             start: Instant::now(),
             shown: io::stderr().is_terminal(),
+            computed: AtomicU32::new(0),
         }
     }
 
-    pub(crate) fn devices(&self, count: u32) {
+    /// One more device has been computed, on any thread.
+    pub(crate) fn device(&self) {
         if self.shown {
+            // Held until the line is written, so that the numbers appear in order.
+            let mut out = io::stderr().lock();
+            let count = self.computed.fetch_add(1, Ordering::Relaxed) + 1;
             let seconds = self.start.elapsed().as_secs();
             // Nothing is lost if this fails.
             let _ = write!(
-                io::stderr(),
+                out,
                 "\r{count} devices computed with finite elements, {seconds} s "
             );
         }
