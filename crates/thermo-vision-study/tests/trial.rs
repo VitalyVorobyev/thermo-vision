@@ -1,12 +1,12 @@
 //! Corrections judged by runs that they do not know. Evidence of kind A: everything is computed, the "real" devices too.
 
-use nalgebra::{Point3, Vector3};
+use nalgebra::{Point3, Vector2, Vector3, Vector6};
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, Loads};
 use thermo_vision_optics::{CameraDrift, RigModel};
 use thermo_vision_study::{
     CompensationError, Conditions, DriftEstimator, Event, Judgement, MeasurementFrame,
-    ObservedState, Run, StereoPair, Thermometers, random_device,
+    ObservedState, Run, StereoPair, StudyError, Thermometers, random_device,
 };
 
 const NODES: [&str; 7] = [
@@ -274,6 +274,66 @@ fn the_judgement_by_hand() {
     assert!(close(wrong.remaining(), rms(both)), "{wrong:?}");
 }
 
+/// The error with a correction is of first order in the drift. Here it is compared with the full calculation, in both frames, and for more and
+/// fewer points than a pair has numbers that drift. Each of these has a part of its own: the one of state `i` is the `i`-th of 22.
+#[test]
+fn the_first_order_is_enough() {
+    let device = device();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let rig = RigModel::new(&device, model.response()).unwrap();
+    // 0.1 mrad, 10 µm or 0.2 pixels, about what heat does here, and less for everything else.
+    let drift = |number: usize, size: f64| {
+        let of_camera = |camera: usize| {
+            let part = |index: usize| {
+                let own = number == 11 * camera + index;
+                size * if own {
+                    1.0
+                } else {
+                    0.03 * (1 + camera + index) as f64 / 12.0
+                }
+            };
+            let mut drift = CameraDrift::default();
+            drift.motion = Vector6::from_fn(|i, _| part(i) * if i < 3 { 1e-4 } else { 1e-5 });
+            drift.focal_length = 0.2 * part(6);
+            drift.principal_point = Vector2::new(0.2 * part(7), 0.2 * part(8));
+            drift.tilt = Vector2::new(1e-4 * part(9), 1e-4 * part(10));
+            drift
+        };
+        vec![of_camera(0), of_camera(1)]
+    };
+    // The estimate is 0.9 or 0.3 of the truth.
+    for right in [0.9, 0.3] {
+        let state = |number: usize, size: f64| ObservedState {
+            readings: (0..22).map(|i| f64::from(u8::from(i == number))).collect(),
+            drifts: drift(number, size),
+        };
+        let known: Vec<_> = (0..22).map(|number| state(number, right)).collect();
+        let estimator = DriftEstimator::fit(&known, 0.0).unwrap();
+        for frame in [MeasurementFrame::Datum, MeasurementFrame::FirstCamera] {
+            let pair = StereoPair::new(&rig, "left", "right", frame).unwrap();
+            for number in 0..22 {
+                let truth = state(number, 1.0);
+                for points in [&corners()[..], &corners()[..2], &corners().repeat(4)] {
+                    let estimated = estimator.drift(&truth.readings).unwrap();
+                    let left = pair.remaining_bias(&truth.drifts, &estimated, points);
+                    let squares = left.unwrap().into_iter();
+                    let sum: Vector3<f64> = squares
+                        .map(|bias| bias.position.component_mul(&bias.position))
+                        .sum();
+                    let full = (sum / points.len() as f64).map(f64::sqrt);
+                    let states = std::slice::from_ref(&truth);
+                    let judged = Judgement::new(&pair, &estimator, states, points, 0.0).unwrap();
+                    let difference = (judged.after - full).norm() / full.norm();
+                    assert!(
+                        difference < 1.5e-3,
+                        "{frame:?} {number} {right}: {difference}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The error that is left does not depend on how many states of the new runs are looked at. It did if all runs had the same times: between these,
 /// the error was nearly twice as large, since the fit did not know of it.
 #[test]
@@ -433,9 +493,9 @@ fn the_tables_in_the_book() {
         ],
         &[
             [45.7, 82.5],
-            [42.9, 66.7],
+            [42.9, 66.6],
             [25.5, 73.5],
-            [28.1, 76.7],
+            [28.1, 76.8],
             [30.7, 64.0],
             [78.1, 128.6],
             [38.2, 100.2],
@@ -451,10 +511,10 @@ fn the_tables_in_the_book() {
         ],
         &[
             [37.1, 52.0],
-            [25.6, 66.5],
+            [25.6, 66.4],
             [24.1, 41.6],
             [23.0, 55.1],
-            [21.7, 50.7],
+            [21.6, 50.7],
             [71.4, 114.9],
             [37.2, 63.8],
         ],
@@ -469,7 +529,7 @@ fn the_tables_in_the_book() {
         ],
         &[
             [13.8, 25.3],
-            [15.2, 23.7],
+            [15.2, 23.6],
             [11.3, 23.8],
             [4.5, 13.5],
             [13.5, 26.4],
@@ -603,5 +663,15 @@ fn errors() {
     assert!(matches!(
         judge(&states, &points, -0.1),
         Err(CompensationError::InvalidNoise { .. })
+    ));
+    // The drift is small, but the estimate is not.
+    let far_off = ObservedState {
+        readings: vec![0.11 / 0.2],
+        ..steep.clone()
+    };
+    let error = Judgement::new(&pair, &steep_fit, &[far_off], &points, 0.0).unwrap_err();
+    assert!(matches!(
+        error,
+        CompensationError::Study(StudyError::DriftNotSmall { .. })
     ));
 }

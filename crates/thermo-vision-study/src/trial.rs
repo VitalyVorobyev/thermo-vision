@@ -3,6 +3,7 @@ use serde::Serialize;
 use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, Warning};
 
+use crate::mean_square::MeanSquare;
 use crate::random::Generator;
 use crate::{
     CompensationError, DriftEstimator, ObservedState, StereoBias, StereoPair, StudyError,
@@ -243,12 +244,18 @@ impl Judgement {
     }
 
     /// Judges an estimator by `states`, which should not be those of its fit. `noise` is the standard deviation of the
-    /// readings in kelvin; its effect is computed to first order in the drift. `points` are in the frame of the pair.
+    /// readings in kelvin. `points` are in the frame of the pair.
+    ///
+    /// The error without a correction is computed in full, the one with a correction to first order in the drift. This is good if the
+    /// drift, and the drift that the estimator gives, turn or shift the rays to a point by much less than the angle between them. For
+    /// 0.1 mrad and 0.3 rad, the difference to the full calculation is typically 0.1 %, and a larger part of an error whose causes cancel. For points
+    /// so far away that the rays are nearly parallel, the two errors cannot be compared.
+    /// An estimate that would turn the rays apart is not refused: the error is then large, but not right.
     ///
     /// # Errors
     ///
     /// [`CompensationError::NoStates`], [`CompensationError::NoPoints`], [`CompensationError::InvalidNoise`], and what
-    /// [`DriftEstimator::drift`], [`StereoPair::bias`] and [`StereoPair::remaining_bias`] refuse.
+    /// [`DriftEstimator::drift`] and [`StereoPair::bias`] refuse.
     pub fn new(
         pair: &StereoPair<'_, '_>,
         estimator: &DriftEstimator,
@@ -265,49 +272,73 @@ impl Judgement {
         if !(noise.is_finite() && noise >= 0.0) {
             return Err(CompensationError::InvalidNoise { noise });
         }
+        let before = error_before(pair, states, points)?;
+        Self::after(
+            before,
+            &MeanSquare::new(pair, points)?,
+            estimator,
+            states,
+            noise,
+        )
+    }
+
+    /// As [`Self::new`], with an error without a correction that is known already.
+    pub(crate) fn after(
+        before: Vector3<f64>,
+        mean_square: &MeanSquare<'_>,
+        estimator: &DriftEstimator,
+        states: &[ObservedState],
+        noise: f64,
+    ) -> Result<Self, CompensationError> {
         Ok(Self {
-            before: position_error(pair, None, states, points)?,
-            after: position_error(pair, Some(estimator), states, points)?,
-            from_noise: error_from_noise(pair, estimator, points, noise)?,
+            before,
+            after: error_after(mean_square, estimator, states)?,
+            from_noise: error_from_noise(mean_square, estimator, noise)?,
         })
     }
 }
 
-/// Root of the mean square along each axis over all states and points, with the correction by an estimator if there is one.
-pub(crate) fn position_error(
+/// Root of the mean square along each axis over all states and points, without a correction.
+pub(crate) fn error_before(
     pair: &StereoPair<'_, '_>,
-    estimator: Option<&DriftEstimator>,
     states: &[ObservedState],
     points: &[Point3<f64>],
 ) -> Result<Vector3<f64>, CompensationError> {
     let mut sum = Vector3::zeros();
     for state in states {
-        sum += squares(&match estimator {
-            None => pair.bias(&state.drifts, points)?,
-            Some(estimator) => {
-                let estimated = estimator.drift(&state.readings)?;
-                pair.remaining_bias(&state.drifts, &estimated, points)?
-            }
-        });
+        sum += squares(&pair.bias(&state.drifts, points)?);
     }
     let count = points.len() as f64 * states.len() as f64;
     Ok((sum / count).map(f64::sqrt))
 }
 
+/// The same with the correction by an estimator and exact readings.
+pub(crate) fn error_after(
+    mean_square: &MeanSquare<'_>,
+    estimator: &DriftEstimator,
+    states: &[ObservedState],
+) -> Result<Vector3<f64>, CompensationError> {
+    let mut sum = Vector3::zeros();
+    for state in states {
+        let estimated = estimator.drift(&state.readings)?;
+        sum += mean_square.of(&state.drifts, Some(&estimated))?;
+    }
+    Ok((sum / states.len() as f64).map(f64::sqrt))
+}
+
 /// Root of the mean square over the points of what the noise of the thermometers adds. It is the same for all states.
 pub(crate) fn error_from_noise(
-    pair: &StereoPair<'_, '_>,
+    mean_square: &MeanSquare<'_>,
     estimator: &DriftEstimator,
-    points: &[Point3<f64>],
     noise: f64,
 ) -> Result<Vector3<f64>, CompensationError> {
     let mut sum = Vector3::zeros();
     for per_kelvin in estimator.per_kelvin() {
         // A drift per kelvin need not be small, but its product with the noise is.
         let drifts: Vec<_> = per_kelvin.iter().map(|drift| *drift * noise).collect();
-        sum += squares(&pair.linear_total(&drifts, points)?);
+        sum += mean_square.of(&drifts, None)?;
     }
-    Ok((sum / points.len() as f64).map(f64::sqrt))
+    Ok(sum.map(f64::sqrt))
 }
 
 fn squares(bias: &[StereoBias]) -> Vector3<f64> {

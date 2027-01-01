@@ -4,10 +4,11 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::{LinearModel, LoadPoint, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
+use crate::mean_square::MeanSquare;
 use crate::propagation::quantile;
 use crate::question::Question;
 use crate::random::Generator;
-use crate::trial::{error_from_noise, observe, position_error};
+use crate::trial::{error_after, error_before, error_from_noise, observe};
 use crate::{
     CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable, ObservedState,
     Placement, Run, Scenario, StudyError, Thermometers, random_device,
@@ -44,6 +45,8 @@ pub struct CompensationPlan {
 /// No real device is needed. The nominal device chooses the [places](Placement). Then other devices are drawn from the ranges of the
 /// manifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,
 /// and judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.
+///
+/// What is left with a correction is computed to first order in the drift, as in [`Judgement::new`](crate::Judgement::new).
 ///
 /// ```
 /// use thermo_vision_device::Device;
@@ -500,18 +503,22 @@ impl Trial<'_> {
             let pair = self.question.pair(&rig)?;
             let observed = self.observe(&device, &model, &rig, &mut Generator::new(seed))?;
             let own = self.fits(&observed.fit, chosen)?;
+            let mean_square = MeanSquare::new(&pair, points)?;
+            // Without a correction, the error has no approximation.
+            let before = observed.judge.iter();
+            let before = before.map(|states| error_before(&pair, states, points));
+            let before = before.collect::<Result<Vec<_>, _>>()?;
             let judge = |corrections: &[Correction]| {
                 let of_set = |Correction {
                                   readings,
                                   estimator,
                               }: &Correction| {
-                    let noise = match estimator {
-                        Some(known) => error_from_noise(&pair, known, points, self.plan.noise)?,
-                        None => Vector3::zeros(),
+                    let Some(estimator) = estimator else {
+                        return Ok(before.clone());
                     };
+                    let noise = error_from_noise(&mean_square, estimator, self.plan.noise)?;
                     let of_case = |states: &Vec<ObservedState>| {
-                        let states = only(states, readings)?;
-                        let after = position_error(&pair, estimator.as_ref(), &states, points)?;
+                        let after = error_after(&mean_square, estimator, &only(states, readings)?)?;
                         Ok(after.zip_map(&noise, |a, b| (a * a + b * b).sqrt()))
                     };
                     observed.judge.iter().map(of_case).collect()
@@ -519,12 +526,11 @@ impl Trial<'_> {
                 let sets = corrections.iter().map(of_set);
                 sets.collect::<Result<_, CompensationError>>()
             };
-            let before = observed.judge.iter();
-            let before = before.map(|states| position_error(&pair, None, states, points));
+            let (nominal_model, own_runs) = (judge(from_model)?, judge(&own)?);
             Ok(OfDevice {
-                before: before.collect::<Result<_, _>>()?,
-                nominal_model: judge(from_model)?,
-                own_runs: judge(&own)?,
+                before,
+                nominal_model,
+                own_runs,
             })
         };
         errors().map_err(|error| error.to_string())

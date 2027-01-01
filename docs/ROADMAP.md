@@ -13,7 +13,7 @@ same JSON as the program with `--json`. Components come from lab-ui. It is publi
 
 What phase 4 taught, for the page:
 
-- A budget takes 10 ms, with its interval 0.15 s, a compensation study 10 s or more. So everything long runs in a worker, which the user can stop.
+- A budget takes 10 ms, with its interval 0.15 s, a compensation study 3 s natively and more in wasm. So everything long runs in a worker, which the user can stop.
 - Results from few draws look more certain than they are. The page shows the interval and the number of devices with each result, not only the median.
 - Everything is computed. The page says so where the numbers are, as the program does.
 

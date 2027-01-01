@@ -187,11 +187,11 @@ impl<T> LinearBias<T> {
 
 /// How the two cameras of a pair have drifted.
 #[derive(Default)]
-struct PairDrift {
+pub(crate) struct PairDrift {
     /// Their motions against the measurement frame.
-    motions: [Vector6<f64>; 2],
+    pub(crate) motions: [Vector6<f64>; 2],
     /// Everything else. The motions in here do not count.
-    drifts: [CameraDrift; 2],
+    pub(crate) drifts: [CameraDrift; 2],
 }
 
 /// Two cameras of a rig that measure points together.
@@ -307,14 +307,17 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         points: &[Point3<f64>],
     ) -> Result<LinearBias<Vec<StereoBias>>, StudyError> {
         let PairDrift { motions, drifts } = self.of_the_pair(drifts)?;
-        let at_rest = [Vector6::zeros(); 2];
         // Rows 0 to 2 are the rotation, 3 to 5 the translation.
         let of_motions_without = |rows: usize| {
             let part = motions.map(|mut motion| {
                 motion.fixed_rows_mut::<3>(rows).fill(0.0);
                 motion
             });
-            self.derivative(&part, &[CameraDrift::default(); 2], points)
+            let drift = PairDrift {
+                motions: part,
+                ..PairDrift::default()
+            };
+            self.derivative(&drift, points)
         };
         let of_intrinsics = |copy: fn(&mut CameraDrift, &CameraDrift)| {
             let part = drifts.map(|drift| {
@@ -322,7 +325,11 @@ impl<'m, 'r> StereoPair<'m, 'r> {
                 copy(&mut part, &drift);
                 part
             });
-            self.derivative(&at_rest, &part, points)
+            let drift = PairDrift {
+                drifts: part,
+                ..PairDrift::default()
+            };
+            self.derivative(&drift, points)
         };
         let rotation = of_motions_without(3)?;
         let translation = of_motions_without(0)?;
@@ -347,21 +354,10 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         })
     }
 
-    /// The total of [`Self::linear_bias`] without its parts, five times as fast.
-    pub(crate) fn linear_total(
-        &self,
-        drifts: &[CameraDrift],
-        points: &[Point3<f64>],
-    ) -> Result<Vec<StereoBias>, StudyError> {
-        let PairDrift { motions, drifts } = self.of_the_pair(drifts)?;
-        self.derivative(&motions, &drifts, points)
-    }
-
     /// The derivative of [`Self::measure`] at zero drift, times the given drift.
-    fn derivative(
+    pub(crate) fn derivative(
         &self,
-        motions: &[Vector6<f64>; 2],
-        drifts: &[CameraDrift; 2],
+        PairDrift { motions, drifts }: &PairDrift,
         points: &[Point3<f64>],
     ) -> Result<Vec<StereoBias>, StudyError> {
         let baseline = self.poses[0]
@@ -503,7 +499,7 @@ impl<'m, 'r> StereoPair<'m, 'r> {
     }
 
     /// The motion of each camera against the measurement frame, and its drift. The drifts are small.
-    fn of_the_pair(&self, drifts: &[CameraDrift]) -> Result<PairDrift, StudyError> {
+    pub(crate) fn of_the_pair(&self, drifts: &[CameraDrift]) -> Result<PairDrift, StudyError> {
         let [a, b] = self.cameras;
         let wrong_number = || StudyError::WrongNumberOfDrifts {
             expected: self.rig.cameras().len(),
