@@ -14,6 +14,10 @@ pub(crate) fn for_each<T: Sync, R: Send>(
 ) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let work = || {
+        // Also if `compute` panics: the others need not go on.
+        let _end = AtEnd(|| {
+            next.fetch_max(items.len(), Ordering::Relaxed);
+        });
         let mut found = Vec::new();
         loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
@@ -27,23 +31,34 @@ pub(crate) fn for_each<T: Sync, R: Send>(
             found.push((index, result));
         }
     };
-    let threads = at_once.get().min(items.len());
-    let mut results = if threads <= 1 {
-        work()
-    } else {
-        thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
-            let results = workers.into_iter().map(|worker| match worker.join() {
-                Ok(found) => found,
+    let others = at_once.get().min(items.len()).saturating_sub(1);
+    let mut results = thread::scope(|scope| {
+        // If the system gives fewer threads, or none, this takes longer.
+        let workers =
+            (0..others).map_while(|_| thread::Builder::new().spawn_scoped(scope, work).ok());
+        let workers: Vec<_> = workers.collect();
+        let mut results = work();
+        for worker in workers {
+            match worker.join() {
+                Ok(found) => results.extend(found),
                 Err(panic) => std::panic::resume_unwind(panic),
-            });
-            results.flatten().collect()
-        })
-    };
+            }
+        }
+        results
+    });
     results.sort_unstable_by_key(|(index, _)| *index);
     let end = results.iter().position(|(_, result)| is_last(result));
     results.truncate(end.map_or(results.len(), |end| end + 1));
     results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// Runs a function when it goes out of scope.
+struct AtEnd<F: Fn()>(F);
+
+impl<F: Fn()> Drop for AtEnd<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
 }
 
 #[cfg(test)]
@@ -86,5 +101,24 @@ mod tests {
         let at_once = NonZeroUsize::new(4).unwrap();
         for_each(&items, at_once, compute, |_| true);
         assert!(started.load(Ordering::Relaxed) <= 4);
+    }
+
+    #[test]
+    fn a_panic_ends_all_and_is_passed_on() {
+        for at_once in [1, 4] {
+            let computed = AtomicUsize::new(0);
+            let items: Vec<usize> = (0..1000).collect();
+            let compute = |item: &usize| {
+                assert!(*item != 0, "the first one fails");
+                thread::sleep(Duration::from_millis(20));
+                computed.fetch_add(1, Ordering::Relaxed)
+            };
+            let at_once = NonZeroUsize::new(at_once).unwrap();
+            let all = || for_each(&items, at_once, compute, |_| false);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(all));
+            let panic = result.unwrap_err();
+            assert_eq!(panic.downcast_ref(), Some(&"the first one fails"));
+            assert!(computed.load(Ordering::Relaxed) < 500);
+        }
     }
 }

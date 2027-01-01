@@ -154,8 +154,8 @@ impl BudgetUncertainty {
     /// What this leaves out is that the effect of one input depends on the others, and curves that are no parabola. So the model
     /// also computes `checks` random devices, and [`Interpolation`] tells how far off the interpolation was. Eight are a good start.
     ///
-    /// `at_once` devices are computed at the same time, each on a thread of its own. Their number does not change the result. Without
-    /// threads, as in a browser, it has to be 1.
+    /// `at_once` devices are computed at the same time, each on a thread of its own. Their number does not change the result. If
+    /// the system gives fewer threads, or none as in a browser, it takes longer.
     ///
     /// Inputs that cannot matter to a settled device are not given to the model: heat capacities, densities, the cameras, and
     /// materials that neither a part nor a layer of a link is made of.

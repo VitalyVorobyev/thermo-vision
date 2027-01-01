@@ -365,14 +365,13 @@ impl Question {
         samples: u32,
     ) -> Result<(BudgetReport, Option<MeshReport>)> {
         let progress = Progress::new();
-        let (budget, report) = self.named(mesh.budget(device, scenario))?;
+        let (budget, report, at_once) = self.named(mesh.budget(device, scenario))?;
         progress.device();
-        let at_once = mesh.devices_at_once();
         let uncertainty = self.uncertainty(samples, |sampling| {
             BudgetUncertainty::of_model(device, scenario, sampling, CHECKS, at_once, |device| {
-                let (response, full, _) = mesh.state(device, scenario)?;
+                let found = mesh.state(device, scenario)?;
                 progress.device();
-                Ok((response, full))
+                Ok((found.response, found.full))
             })
         });
         progress.end();

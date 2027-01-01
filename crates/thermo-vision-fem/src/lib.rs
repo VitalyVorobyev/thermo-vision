@@ -16,6 +16,7 @@ mod contents;
 mod error;
 mod groups;
 mod map;
+mod measured;
 mod meshed;
 mod model;
 mod one_thread;

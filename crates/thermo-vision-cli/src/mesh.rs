@@ -29,8 +29,6 @@ pub(crate) struct MeshFiles {
     mesh_map: Option<PathBuf>,
 }
 
-/// Memory in bytes that one device takes, per node of the mesh: 25 000 were measured for 30 000 nodes and 31 000 for 126 000.
-const MEMORY_PER_NODE: usize = 32_000;
 /// Memory in bytes that all devices computed at the same time may take together.
 const MEMORY: usize = 4_000_000_000;
 
@@ -40,6 +38,22 @@ pub(crate) struct OnMesh {
     map: MeshMap,
     /// The two files, for errors.
     files: String,
+}
+
+/// A device that has been computed for a scenario.
+pub(crate) struct Computed {
+    pub(crate) response: ThermalResponse,
+    pub(crate) full: Prediction,
+    report: MeshReport,
+    /// Estimate of the memory in bytes that it took.
+    memory: usize,
+}
+
+/// How many devices can be computed at the same time if each takes so many bytes: one per processor, as long as the memory suffices.
+fn devices_at_once(memory: usize) -> NonZeroUsize {
+    let processors = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+    let fitting = NonZeroUsize::new(MEMORY / memory.max(1));
+    processors.min(fitting.unwrap_or(NonZeroUsize::MIN))
 }
 
 /// A result with what the mesh is like, if there was one.
@@ -82,13 +96,6 @@ impl OnMesh {
             .ok_or_else(|| format!("{}: no frame has a place in the mesh", self.files).into())
     }
 
-    /// How many devices can be computed at the same time: one per processor, as long as the memory suffices.
-    pub(crate) fn devices_at_once(&self) -> NonZeroUsize {
-        let processors = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
-        let fitting = MEMORY / (MEMORY_PER_NODE * self.mesh.nodes().len().max(1));
-        processors.min(NonZeroUsize::new(fitting).unwrap_or(NonZeroUsize::MIN))
-    }
-
     /// The response of a device. An error names the files.
     pub(crate) fn response(
         &self,
@@ -110,27 +117,32 @@ impl OnMesh {
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<(ThermalResponse, Prediction, MeshReport), StudyError> {
+    ) -> std::result::Result<Computed, StudyError> {
         let (datum, loads) = (scenario.datum(device)?, scenario.loads_of(device)?);
         let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
             let model = MeshedModel::new(&meshed, datum)?;
             let state = model.full(&loads)?;
             let report = MeshReport::new(&meshed, &model, Some(&state));
-            Ok((model.response().clone(), state.prediction, report))
+            Ok(Computed {
+                response: model.response().clone(),
+                full: state.prediction,
+                report,
+                memory: model.memory(),
+            })
         });
         found.map_err(|error| StudyError::OtherModel {
             what: format!("{}: {error}", self.files),
         })
     }
 
-    /// The budget of a scenario, without an interval.
+    /// The budget of a scenario, without an interval, and how many more devices can be computed at the same time.
     pub(crate) fn budget(
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<(Budget, MeshReport), StudyError> {
-        let (response, full, report) = self.state(device, scenario)?;
-        let budget = Budget::of_response(device, scenario, &response, &full);
+    ) -> std::result::Result<(Budget, MeshReport, NonZeroUsize), StudyError> {
+        let found = self.state(device, scenario)?;
+        let budget = Budget::of_response(device, scenario, &found.response, &found.full);
         let budget = budget.map_err(|error| match error {
             // The map has left it out.
             StudyError::Optics(OpticsError::MissingInResponse { .. }) => StudyError::OtherModel {
@@ -138,7 +150,7 @@ impl OnMesh {
             },
             other => other,
         })?;
-        Ok((budget, report))
+        Ok((budget, found.report, devices_at_once(found.memory)))
     }
 }
 

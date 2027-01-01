@@ -348,12 +348,12 @@ fn nothing_has_changed() {
     }
 }
 
-/// The network as if it were slow, and the same with each sample computed by itself. The samples are the same devices, so the intervals
-/// differ only by the interpolation. Gives both, and the number of computed devices.
 fn at_once(number: usize) -> NonZeroUsize {
     NonZeroUsize::new(number).expect("the tests ask for one or more")
 }
 
+/// The network as if it were slow, and the same with each sample computed by itself. The samples are the same devices, so the intervals
+/// differ only by the interpolation. Gives both, and the number of computed devices.
 fn slow_and_exact(device: &Device, scenario: &Scenario) -> [BudgetUncertainty; 2] {
     let sampling = Sampling {
         samples: 1000,

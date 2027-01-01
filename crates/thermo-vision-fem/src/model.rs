@@ -10,6 +10,7 @@ use thermo_vision_graph::{
     Coefficient, Influence, Loads, MechanicalTree, Prediction, ThermalResponse, Warning,
 };
 
+use crate::measured::MeasuredCholesky;
 use crate::meshed::{FilmPlace, HOLDS, Law, Mean, view};
 use crate::one_thread::on_one_thread;
 use crate::{FemError, MeshedDevice, Place};
@@ -22,6 +23,9 @@ const LARGEST_CHANGE: f64 = 100.0;
 /// Largest difference in kelvin between the mean temperature that a film assumes and the one that follows. Each round squares it.
 const SETTLED: f64 = 1e-9;
 const MOST_ROUNDS: usize = 50;
+
+/// Memory in bytes besides the factorized elastic problem and the half of it that is needed on the way: matrices, mesh and temperatures.
+const MEMORY_PER_NODE: usize = 16_000;
 
 /// A device computed with finite elements: heat conduction in the mesh, then the deformation that it causes.
 ///
@@ -38,10 +42,12 @@ const MOST_ROUNDS: usize = 50;
 /// - **Frames.** Each moves with the rigid motion that fits best to its face. The way between the centre of the face and the origin of
 ///   the frame is taken as rigid: it turns with the face but does not expand, see [`MeshedModel::distances`].
 ///
-/// Each model computes on one thread, so the number of processors does not change a result. Several models can be computed at the same time.
+/// Each model computes on a thread of its own, and only on one, so the number of processors does not change a result. Several models can be
+/// computed at the same time. Where there are no threads, as in a browser, there is no model.
 pub struct MeshedModel<'m> {
     meshed: &'m MeshedDevice<'m>,
     elastic: Elastostatics<'m>,
+    memory: usize,
     datum: usize,
     /// `mesh_se3_frame` of each frame in the reference state.
     poses: Vec<Isometry3<f64>>,
@@ -138,8 +144,10 @@ impl<'m> MeshedModel<'m> {
         let load_ids: Vec<String> = std::iter::once(AMBIENT.to_owned()).chain(sources).collect();
 
         let datum_se3_mesh = poses[datum_position].inverse();
+        let solver = MeasuredCholesky::default();
         let mut model = Self {
-            elastic: Elastostatics::new(&meshed.mesh, &meshed.elasticity()?, &SparseCholesky)?,
+            elastic: Elastostatics::new(&meshed.mesh, &meshed.elasticity()?, &solver)?,
+            memory: solver.bytes() / 2 * 3 + meshed.mesh.nodes().len() * MEMORY_PER_NODE,
             datum: datum_position,
             response: ThermalResponse {
                 reference_temperatures: meshed.means(&field.temperatures),
@@ -214,6 +222,16 @@ impl<'m> MeshedModel<'m> {
     /// Distance in metres from the centre of each frame's face to its farthest point, to compare with [`Self::distances`].
     pub(crate) fn face_radii(&self) -> &[f64] {
         &self.face_radii
+    }
+
+    /// Estimate of the most memory in bytes that this device takes while it is computed, to decide how many to compute at the same time.
+    ///
+    /// Half of it or more is the factorized elastic problem, whose size is known. It depends on the shape: a compact part needs more for
+    /// the same number of nodes than one with thin walls. For a cube and a box with thin walls, with 9 000 to 123 000 nodes, the estimate is 5 to
+    /// 22 % above the measured memory.
+    #[must_use]
+    pub fn memory(&self) -> usize {
+        self.memory
     }
 
     /// The state after the device has settled under some loads, without the linear approximation of films and radiation.

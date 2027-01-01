@@ -210,8 +210,11 @@ For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The 
 first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.09 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
 5 % here.
 
-**Time and memory.** The program computes several devices at the same time, each on one thread. The closed frame with its interval takes 6 seconds on a laptop with 12 processors, the larger device of the next section a minute. A device needs about 30 kB of memory per node of its mesh. The program starts only as many as fit into 4 GB, so a mesh
-of more than 62 500 nodes is computed one device at a time. Neither number changes the result: more threads for one device would add the same numbers in another order, which changes the last digits, and would save little: a fifth of the time with 126 000 nodes, nothing with 30 000.
+**Time and memory.** The program computes several devices at the same time. The closed frame with its interval takes 6 seconds on a laptop with 12 processors, the larger device of the next section a minute. It starts one device per processor, but only as many as fit into 4 GB by an estimate from the first one. The memory depends on the size of the mesh
+and on the shape: a cube of 60 000 nodes needs 3.3 GB, a box with thin walls and 66 000 nodes 1.6 GB.
+
+Each device is computed on one thread. Several threads would add the same numbers in another order, and then the last digits of a result would depend on the number of processors. The price is time where only one device is computed, as with `response` or `--samples 0`: a compact part of 60 000 nodes would be almost twice as fast on several threads, the
+box with thin walls hardly faster.
 
 ## Try it: parts from public files
 
