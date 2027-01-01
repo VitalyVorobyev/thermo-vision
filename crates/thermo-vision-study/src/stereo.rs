@@ -90,6 +90,12 @@ pub enum StudyError {
     /// A camera of the device cannot be modelled.
     #[error(transparent)]
     Optics(#[from] OpticsError),
+    /// A thermal response belongs to another device or to another question.
+    #[error("the thermal response does not fit: {what}")]
+    OtherResponse {
+        /// What is different.
+        what: String,
+    },
     /// Nothing can move, since the device has no mechanics.
     #[error("the device has no frames")]
     NoFrames,

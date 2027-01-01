@@ -7,6 +7,8 @@ use thermo_vision_device::{
 };
 use thermo_vision_graph::{LoadPoint, Loads};
 
+use crate::StudyError;
+use crate::question::Question;
 use crate::violations::{LARGEST, Violations, unknown};
 
 /// The newest version of a [`Scenario`] that this crate reads, and the one to write.
@@ -363,6 +365,27 @@ impl NewLoads {
             }
         }
         loads
+    }
+}
+
+impl Scenario {
+    /// Id of the frame against which the motions of a device have to be measured for this scenario.
+    ///
+    /// # Errors
+    ///
+    /// [`StudyError::Scenario`] if the scenario does not fit the device.
+    pub fn datum<'a>(&'a self, device: &'a Device) -> Result<&'a str, StudyError> {
+        Ok(Question::new(device, self)?.datum())
+    }
+
+    /// The loads of a device in this scenario: those of the calibration, with the new values where there are some.
+    ///
+    /// # Errors
+    ///
+    /// [`StudyError::Scenario`] if the scenario does not fit the device.
+    pub fn loads_of(&self, device: &Device) -> Result<Loads, StudyError> {
+        self.check(device)?;
+        Ok(self.loads.of(device))
     }
 }
 

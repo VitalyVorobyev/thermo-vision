@@ -2,7 +2,9 @@
 
 use nalgebra::{Isometry3, Point3, Vector3};
 use thermo_vision_device::{Coupling, Device, Manifest, Pose, Source, SourceKind};
-use thermo_vision_graph::{LinearModel, Loads, MechanicalTree, ThermalNetwork, Warning};
+use thermo_vision_graph::{
+    LinearModel, Loads, MechanicalTree, Prediction, ThermalNetwork, ThermalResponse, Warning,
+};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 use thermo_vision_study::{
     BiasField, Budget, LinearBias, MeasurementFrame, NonRepeatable, Scenario, ScenarioFrame,
@@ -716,4 +718,70 @@ fn where_an_error_belongs() {
     scenario.volume.points = [1; 3];
     let error = Budget::new(&device(), &scenario).unwrap_err().to_string();
     assert!(error.contains("[0.12, 0.0, 1000000.0] m"), "{error}");
+}
+
+/// The response may come from any model of the device. That of the network gives the budget that the library computes alone.
+#[test]
+fn a_response_from_elsewhere() {
+    let device = device();
+    for scenario in [warm_room(), in_the_frame(&warm_and_off(), "rig")] {
+        let datum = scenario.datum(&device).unwrap();
+        let model = LinearModel::new(&device, datum, &[]).unwrap();
+        let full = model.full(&scenario.loads_of(&device).unwrap()).unwrap();
+        let mut response = model.response().clone();
+        let budget = Budget::of_response(&device, &scenario, &response, &full).unwrap();
+        assert_eq!(budget, Budget::new(&device, &scenario).unwrap());
+
+        let refused = |response: &ThermalResponse, full: &Prediction| {
+            let error = Budget::of_response(&device, &scenario, response, full).unwrap_err();
+            error.to_string()
+        };
+        let short = Prediction::new(
+            full.temperatures.clone(),
+            full.motions[1..].to_vec(),
+            vec![],
+        );
+        assert!(refused(&response, &short).contains("motions"));
+        let whole = response.clone();
+        response.steady.motions = whole.steady.motions.clone().remove_column(0);
+        assert!(refused(&response, &full).contains("the motions do not fit"));
+        response = whole.clone();
+        response.reference_temperatures.insert(0, 300.0);
+        assert!(refused(&response, &full).contains("the reference temperatures do not fit"));
+        response = whole;
+        response.reference_loads.source_powers[0] += 1.0;
+        assert!(
+            refused(&response, &full).contains("its reference loads are not those of the device")
+        );
+        response.load_ids.swap(1, 2);
+        assert!(refused(&response, &full).contains("its loads are not those of the device"));
+        response.datum = "elsewhere".into();
+        assert!(refused(&response, &full).contains("measured against `elsewhere`, not against"));
+    }
+}
+
+/// Of several things that are wrong, the first one on the way from the device to the error is named, and a load alone before all of them.
+#[test]
+fn the_first_cause_is_named() {
+    let device = device();
+    let mut scenario = warm_room();
+    let power = |source: &str, power: f64| SourcePower {
+        source: source.to_owned(),
+        power,
+    };
+    scenario.loads.sources = vec![power("board", -1e4), power("camera_left", 1e4)];
+    let error = Budget::new(&device, &scenario).unwrap_err();
+    assert!(
+        matches!(&error, StudyError::Load { load, .. } if load == "board"),
+        "{error:?}"
+    );
+
+    scenario.loads.sources = vec![power("board", -500.0)];
+    let Volume { min, max, .. } = &mut scenario.volume;
+    (min[2], max[2]) = (-max[2], -min[2]);
+    let error = Budget::new(&device, &scenario).unwrap_err();
+    assert!(
+        matches!(error, StudyError::NothingInView { .. }),
+        "{error:?}"
+    );
 }

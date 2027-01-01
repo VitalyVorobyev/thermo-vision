@@ -38,6 +38,12 @@ pub enum ResponseError {
         /// Id of the frame.
         frame: String,
     },
+    /// The lists or matrices of a response do not fit together.
+    #[error("the {what} do not fit the nodes, frames and loads of the thermal response")]
+    WrongSize {
+        /// Name of the numbers.
+        what: &'static str,
+    },
     /// The course over time cannot be computed precisely enough.
     #[error(
         "the heat capacities of the nodes, {smallest:e} to {largest:e} J/K, are too different for a \
@@ -76,6 +82,18 @@ pub struct Prediction {
     pub motions: Vec<Vector6<f64>>,
     /// Reasons to trust these numbers less.
     pub warnings: Vec<Warning>,
+}
+
+impl Prediction {
+    /// The result of a model of its own, for the nodes and frames of its [`ThermalResponse`].
+    #[must_use]
+    pub fn new(temperatures: Vec<f64>, motions: Vec<Vector6<f64>>, warnings: Vec<Warning>) -> Self {
+        Self {
+            temperatures,
+            motions,
+            warnings,
+        }
+    }
 }
 
 /// Temperatures and motions over time by the full model.
@@ -137,6 +155,83 @@ pub struct ThermalResponse {
     pub after: Vec<(f64, Influence)>,
     /// Reasons to trust the response less, found in the reference state.
     pub warnings: Vec<Warning>,
+}
+
+impl ThermalResponse {
+    /// The settled temperatures and motions for some loads, in the linear approximation. Whether the device can be described in this way
+    /// at these temperatures is not checked: there are no warnings. [`LinearModel::predict`] has them.
+    ///
+    /// # Errors
+    ///
+    /// Loads that do not fit the device or are not possible, [`ResponseError::Impossible`],
+    /// [`ResponseError::InfiniteMotion`], and [`ResponseError::WrongSize`] if the lists and matrices do not fit together.
+    pub fn predict(&self, loads: &Loads) -> Result<Prediction, ResponseError> {
+        let (nodes, frames, columns) = (
+            self.node_ids.len(),
+            self.frame_ids.len(),
+            self.load_ids.len(),
+        );
+        let powers = self.reference_loads.source_powers.len();
+        for (what, fits) in [
+            ("reference powers", powers + 1 == columns),
+            (
+                "reference temperatures",
+                self.reference_temperatures.len() == nodes,
+            ),
+            (
+                "temperatures",
+                self.steady.temperatures.shape() == (nodes, columns),
+            ),
+            (
+                "motions",
+                self.steady.motions.shape() == (6 * frames, columns),
+            ),
+        ] {
+            if !fits {
+                return Err(ResponseError::WrongSize { what });
+            }
+        }
+        loads.check(self.load_ids[1..].iter().map(String::as_str))?;
+        let ambient = loads.ambient_temperature;
+        let powers = loads.source_powers.iter();
+        let changes = DVector::from_iterator(
+            self.load_ids.len(),
+            std::iter::once(ambient - self.reference_loads.ambient_temperature).chain(
+                powers
+                    .zip(&self.reference_loads.source_powers)
+                    .map(|(now, then)| now - then),
+            ),
+        );
+        let temperatures: Vec<f64> = self
+            .reference_temperatures
+            .iter()
+            .zip(&(&self.steady.temperatures * &changes))
+            .map(|(reference, change)| reference + change)
+            .collect();
+        for (node, &temperature) in self.node_ids.iter().zip(&temperatures) {
+            if temperature <= 0.0 || !temperature.is_finite() {
+                return Err(ResponseError::Impossible {
+                    node: node.clone(),
+                    temperature,
+                });
+            }
+        }
+        let motions = &self.steady.motions * &changes;
+        for (frame, motion) in self.frame_ids.iter().zip(motions.as_slice().chunks(6)) {
+            if !motion.iter().all(|value| value.is_finite()) {
+                return Err(ResponseError::InfiniteMotion {
+                    frame: frame.clone(),
+                });
+            }
+        }
+        Ok(Prediction {
+            motions: (0..self.frame_ids.len())
+                .map(|frame| motions.fixed_rows::<6>(6 * frame).into_owned())
+                .collect(),
+            temperatures,
+            warnings: Vec::new(),
+        })
+    }
 }
 
 /// A device in the linear approximation.
@@ -243,50 +338,14 @@ impl<'a> LinearModel<'a> {
     /// Loads that do not fit the device or are not possible, [`ResponseError::Impossible`] and
     /// [`ResponseError::InfiniteMotion`].
     pub fn predict(&self, loads: &Loads) -> Result<Prediction, ResponseError> {
-        let response = &self.response;
-        loads.check(response.load_ids[1..].iter().map(String::as_str))?;
+        let mut prediction = self.response.predict(loads)?;
         let ambient = loads.ambient_temperature;
-        let powers = loads.source_powers.iter();
-        let changes = DVector::from_iterator(
-            response.load_ids.len(),
-            std::iter::once(ambient - response.reference_loads.ambient_temperature).chain(
-                powers
-                    .zip(&response.reference_loads.source_powers)
-                    .map(|(now, then)| now - then),
-            ),
-        );
-        let temperatures: Vec<f64> = response
-            .reference_temperatures
-            .iter()
-            .zip(&(&response.steady.temperatures * &changes))
-            .map(|(reference, change)| reference + change)
-            .collect();
-        for (node, &temperature) in response.node_ids.iter().zip(&temperatures) {
-            if temperature <= 0.0 || !temperature.is_finite() {
-                return Err(ResponseError::Impossible {
-                    node: node.clone(),
-                    temperature,
-                });
-            }
-        }
-        let motions = &response.steady.motions * &changes;
-        for (frame, motion) in response.frame_ids.iter().zip(motions.as_slice().chunks(6)) {
-            if !motion.iter().all(|value| value.is_finite()) {
-                return Err(ResponseError::InfiniteMotion {
-                    frame: frame.clone(),
-                });
-            }
-        }
+        let temperatures = &prediction.temperatures;
         let rise = DVector::from_vec(temperatures.clone()).add_scalar(-ambient);
         let (_, mut warnings) = self.network.validity(&rise, ambient);
-        warnings.extend(limits(&self.network, &self.tree, false, &temperatures));
-        Ok(Prediction {
-            motions: (0..response.frame_ids.len())
-                .map(|frame| motions.fixed_rows::<6>(6 * frame).into_owned())
-                .collect(),
-            temperatures,
-            warnings,
-        })
+        warnings.extend(limits(&self.network, &self.tree, false, temperatures));
+        prediction.warnings = warnings;
+        Ok(prediction)
     }
 
     /// The settled temperatures and motions for some loads by the full model, in which convection and radiation are not

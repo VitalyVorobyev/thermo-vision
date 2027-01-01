@@ -255,6 +255,22 @@ fn check(response: &ThermalResponse) -> Result<(), OpticsError> {
             return Err(OpticsError::InvalidTime { time });
         }
     }
+    for (what, found, expected) in [
+        (
+            "reference temperatures",
+            response.reference_temperatures.len(),
+            nodes,
+        ),
+        (
+            "reference powers",
+            response.reference_loads.source_powers.len() + 1,
+            loads,
+        ),
+    ] {
+        if found != expected {
+            return Err(OpticsError::WrongSize { what });
+        }
+    }
     if response.reference_poses.len() != frames {
         let what = "reference poses";
         return Err(OpticsError::WrongSize { what });

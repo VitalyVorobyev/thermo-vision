@@ -42,6 +42,11 @@ impl<'a> Question<'a> {
         })
     }
 
+    /// The frame against which motions are measured.
+    pub(crate) fn datum(&self) -> &'a str {
+        self.datum
+    }
+
     pub(crate) fn model(&self, device: &'a Device) -> Result<LinearModel<'a>, StudyError> {
         Ok(LinearModel::new(device, self.datum, &[])?)
     }
