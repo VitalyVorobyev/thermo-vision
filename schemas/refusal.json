@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Argument": {
+      "description": "An argument.",
+      "oneOf": [
+        {
+          "const": "device",
+          "description": "The device.",
+          "type": "string"
+        },
+        {
+          "const": "scenario",
+          "description": "The scenario.",
+          "type": "string"
+        },
+        {
+          "const": "sampling",
+          "description": "The number of random devices and their seed.",
+          "type": "string"
+        },
+        {
+          "const": "plan",
+          "description": "The plan of a compensation.",
+          "type": "string"
+        },
+        {
+          "const": "datum",
+          "description": "The frame against which motions are measured.",
+          "type": "string"
+        },
+        {
+          "const": "times",
+          "description": "The times after a sudden change.",
+          "type": "string"
+        }
+      ]
+    },
+    "Violation": {
+      "description": "A broken rule.",
+      "properties": {
+        "id": {
+          "description": "Id of the element at this place, if it has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The rule.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Place in the document, for example `thermal.couplings[3].emissivity`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "id",
+        "message"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Why a call has no result.",
+  "properties": {
+    "argument": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Argument"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The argument that is wrong. `None` if all are valid, but there is no result."
+    },
+    "malformed": {
+      "description": "The argument does not have the form that its schema describes: a field is missing, unknown or of another type, or the text is not JSON. Otherwise\nit breaks other rules, at the places in `violations`.",
+      "type": "boolean"
+    },
+    "message": {
+      "description": "The whole reason as a text.",
+      "type": "string"
+    },
+    "violations": {
+      "description": "The broken rules, each with its place in the document.",
+      "items": {
+        "$ref": "#/$defs/Violation"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "message",
+    "argument",
+    "malformed",
+    "violations"
+  ],
+  "title": "Refusal",
+  "type": "object"
+}

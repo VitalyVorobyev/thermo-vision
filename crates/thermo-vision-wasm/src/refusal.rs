@@ -6,6 +6,7 @@ use wasm_bindgen::JsValue;
 
 /// Why a call has no result.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct Refusal {
     /// The whole reason as a text.
     pub message: String,
@@ -20,6 +21,7 @@ pub struct Refusal {
 
 /// An argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Argument {
     /// The device.
@@ -38,6 +40,7 @@ pub enum Argument {
 
 /// A broken rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct Violation {
     /// Place in the document, for example `thermal.couplings[3].emissivity`.
     pub path: String,

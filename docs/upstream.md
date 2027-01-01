@@ -8,7 +8,7 @@ What this project takes from the sibling repositories and what they still lack. 
 |---|---|---|
 | `vision-calibration-core`, `vision-geometry` | crates.io 1.9 | nalgebra 0.34. In published 1.9.0, a custom residual fails in wasm; fixed on its main branch |
 | `etendue-optics` | git tag `v0.5.1` | not on crates.io. Issue 189: its far focus loses digits, without effect below 10 m |
-| `@vitavision/*` | npm, with the studio | React 19, Tailwind 4 |
+| `@vitavision/*` | npm, `web/package.json` | React 19, Tailwind 4 |
 
 ## Gaps
 
@@ -19,8 +19,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | calibration-rs | least squares by QR with several right-hand sides and a test for dependent columns: `ridge_lstsq` of `vision-calibration-linear` uses normal equations, which lose half of the digits without noise, so `study` has its own | phase 4 | not requested |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
 | thermo-fem | several load cases per solve; integration points and weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
-| lab-ui | signed contribution chart (tornado) | phase 5 | not requested |
-| lab-ui | mesh with scalar colours and displacement; picking of faces | phases 5, 7 | not requested |
+| lab-ui | mesh with scalar colours and displacement; picking of faces | phases 6, 7 | not requested |
 
 ## Traps
 

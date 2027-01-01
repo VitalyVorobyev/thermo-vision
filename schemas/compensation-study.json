@@ -1,0 +1,734 @@
+{
+  "$defs": {
+    "BeyondRuns": {
+      "description": "A load of the scenario that is outside of the range of all runs, for the nominal device.",
+      "properties": {
+        "load": {
+          "description": "Id of the load: `ambient` or a heat source.",
+          "type": "string"
+        },
+        "range": {
+          "description": "Smallest and largest value in the runs.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "value": {
+          "description": "Its value in the scenario that is farthest outside, in kelvin or watts.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "load",
+        "value",
+        "range"
+      ],
+      "type": "object"
+    },
+    "CompensationPlan": {
+      "additionalProperties": false,
+      "description": "How a correction from thermometers shall be tried out on the computer.",
+      "properties": {
+        "candidates": {
+          "description": "Ids of the nodes where a thermometer can sit, at least one and each of them once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "$ref": "#/$defs/Conditions",
+          "description": "What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that\nchange it.\nThe fit sees this number of states in each run. The new runs that judge it are looked at four times as densely."
+        },
+        "devices": {
+          "description": "How many devices are drawn, from 10 to 10000.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "known_loads": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnownLoads"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Loads that the correction can use in addition, if the device knows them."
+        },
+        "most": {
+          "description": "The most thermometers to use. It can be zero if there are known loads.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "noise": {
+          "description": "Standard deviation of a reading in kelvin, above zero.",
+          "type": "number"
+        },
+        "runs": {
+          "description": "How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Start of the random numbers.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "candidates",
+        "most",
+        "known_loads",
+        "noise",
+        "conditions",
+        "runs",
+        "devices",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "Conditions": {
+      "additionalProperties": false,
+      "description": "What a device may meet in use. All ranges are uniform.",
+      "properties": {
+        "duration": {
+          "description": "How long a run is watched, in seconds.",
+          "type": "number"
+        },
+        "power": {
+          "description": "Smallest and largest power of a heat source that is on, above zero, at most 1000 and relative to its power in the reference state of the device for which\nthe runs are drawn.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "room": {
+          "description": "Lowest and highest temperature of the room in kelvin, from 100 to 1000.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "states": {
+          "description": "How many states of a run are looked at, from 2 to 1000. The first is the settled one before the event. The state `i`, counted from 0, is at a\nrandom time between the parts `((i - 1) / (states - 1))²` and `(i / (states - 1))²` of the duration, so that the fast beginning gets more of\nthem. Every run has times of its own: otherwise a fit would only have to be right at the times at which it is judged.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "room",
+        "power",
+        "duration",
+        "states"
+      ],
+      "type": "object"
+    },
+    "Event": {
+      "description": "What happens at the beginning of a `Run`. Before it, the device has settled.",
+      "oneOf": [
+        {
+          "description": "All heat sources go on together.",
+          "properties": {
+            "kind": {
+              "const": "warm_up",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The room gets another temperature at once.",
+          "properties": {
+            "kind": {
+              "const": "room_step",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The room gets another temperature, evenly over the whole run.",
+          "properties": {
+            "kind": {
+              "const": "room_ramp",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A single heat source goes on or off, while the others stay on.",
+          "properties": {
+            "kind": {
+              "const": "switched",
+              "type": "string"
+            },
+            "source": {
+              "description": "Its id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EventError": {
+      "description": "The error in a run that begins with this event.",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/RemainingError",
+          "description": "The error over the states of a run."
+        },
+        "event": {
+          "$ref": "#/$defs/Event",
+          "description": "The event."
+        }
+      },
+      "required": [
+        "event",
+        "error"
+      ],
+      "type": "object"
+    },
+    "KnownLoads": {
+      "additionalProperties": false,
+      "description": "Loads that a device knows while it is in use: the temperature of the room from a thermometer in the air, and the power of each heat\nsource. A correction can use them like thermometers.\n\nWhat counts is the change since the calibration. So the loads must be known there, too, in the settled state that is the reference of the\ndevice. The thermometers follow the loads only after some time. So each load can come with slow copies of itself, as if it had a large\nthermal mass: `τ · dy/dt = load − y`. A fit to them learns a linear thermal network without knowing its parts.",
+      "properties": {
+        "ambient_noise": {
+          "description": "Standard deviation of the temperature of the room in kelvin, above zero.",
+          "type": "number"
+        },
+        "memory": {
+          "description": "Time constants of the slow copies in seconds, at most 10. Without any, only the loads of the moment are known.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "power_noise": {
+          "description": "Standard deviation of the power of each heat source in watts, above zero. An error that is always the same part of the power does\nnot count for a fit to runs of the device, which absorbs it. For a fit to the nominal model it does.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ambient_noise",
+        "power_noise",
+        "memory"
+      ],
+      "type": "object"
+    },
+    "NonRepeatable": {
+      "additionalProperties": false,
+      "description": "What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several\nthermal cycles that end in the same state.",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where the numbers come from."
+        },
+        "standard_deviation": {
+          "description": "Standard deviation of the measured position after a cycle, along the axes `[x, y, z]` of the frame, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "standard_deviation",
+        "source"
+      ],
+      "type": "object"
+    },
+    "OpticsWarning": {
+      "description": "A reason to trust the drift of a camera less.",
+      "oneOf": [
+        {
+          "description": "A heat source belongs to a node that gives the lens its temperature. The glass next to it is then warmer on\none side or at its edge. Such a gradient can change the focal length much more than a uniform change of\ntemperature, and is not in the model.",
+          "properties": {
+            "camera": {
+              "description": "Id of the camera.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "heated_lens",
+              "type": "string"
+            },
+            "source": {
+              "description": "Id of the heat source.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "camera",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RemainingError": {
+      "description": "The error of a measured position before and after a correction, over the drawn devices.",
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/Spread",
+          "description": "Without a correction."
+        },
+        "nominal_model": {
+          "description": "With an estimator from the nominal model. The position in the list is the number of thermometers. At 0, only the\n[known loads](CompensationPlan::known_loads) are used, or nothing is corrected.",
+          "items": {
+            "$ref": "#/$defs/Spread"
+          },
+          "type": "array"
+        },
+        "own_runs": {
+          "description": "With an estimator from runs of the device itself, in the same order.",
+          "items": {
+            "$ref": "#/$defs/Spread"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "before",
+        "nominal_model",
+        "own_runs"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Origin of a value.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SourceKind",
+          "description": "What supports the value."
+        },
+        "reference": {
+          "description": "Publication, part number, date or reason. May be empty only for an assumed value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "SourceKind": {
+      "description": "What supports a value.",
+      "oneOf": [
+        {
+          "const": "measured",
+          "description": "A measurement on this device or this part.",
+          "type": "string"
+        },
+        {
+          "const": "datasheet",
+          "description": "The data sheet of a supplier.",
+          "type": "string"
+        },
+        {
+          "const": "literature",
+          "description": "A publication or a handbook.",
+          "type": "string"
+        },
+        {
+          "const": "assumed",
+          "description": "A guess. Results that depend on it say so.",
+          "type": "string"
+        }
+      ]
+    },
+    "Spread": {
+      "description": "How an error differs between devices. For each device it is the root of the mean square over states and points, along x, y and z in metres.",
+      "properties": {
+        "median": {
+          "description": "Half of the devices are better.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "one_in_ten": {
+          "description": "One device in ten is worse. Each axis is taken for itself.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "median",
+        "one_in_ten"
+      ],
+      "type": "object"
+    },
+    "Warning": {
+      "description": "A reason to trust a result less. The numbers are still those of the model.",
+      "oneOf": [
+        {
+          "description": "The temperature varies across the part: `NodeCheck::across` is too large.",
+          "properties": {
+            "biot": {
+              "description": "The Biot number.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "thick_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "biot"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The temperature varies along the part: `NodeCheck::along` is too large.",
+          "properties": {
+            "kind": {
+              "const": "long_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "ratio": {
+              "description": "The ratio of conductances.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The two checks need a conductivity that the material does not have.",
+          "properties": {
+            "kind": {
+              "const": "not_checked",
+              "type": "string"
+            },
+            "material": {
+              "description": "Id of the material.",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "material"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A value is used at a temperature for which it is not meant.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling that uses the value.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "outside_validity",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Name of the value.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Temperature of the node in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which the value is meant.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "quantity",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the\nexpansion coefficient or elastic modulus of a link that follows it.",
+          "properties": {
+            "kind": {
+              "const": "node_outside_validity",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Its temperature in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which all of these values are meant. If they have none in common, the first\nnumber is the larger one.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air at a wall is colder or warmer than the data on air are meant for.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unusual_air",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "temperature"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air along a wall is turbulent, where the correlation for natural convection does not hold.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "turbulent_air",
+              "type": "string"
+            },
+            "rayleigh": {
+              "description": "The Rayleigh number. The correlation holds up to 10⁹.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "rayleigh"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No node stands for a part, so the heat that it stores is not in a warm-up.",
+          "properties": {
+            "capacity": {
+              "description": "Its heat capacity in J/K, if the material has the values for it.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "part_without_node",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "capacity"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a correction from thermometers can be expected to achieve for a stereo measurement.\n\nNo real device is needed. The nominal device chooses the [places](Placement). Then other devices are drawn from the ranges of the\nmanifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,\nand judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.\n\nWhat is left with a correction is computed to first order in the drift, as in `Judgement::new`(crate::Judgement::new).",
+  "properties": {
+    "all_events": {
+      "$ref": "#/$defs/RemainingError",
+      "description": "The error over the runs of all events, each of them with the same weight."
+    },
+    "beyond_runs": {
+      "description": "Loads of the scenario that no run reaches. No fit has seen them, so the error in the scenario comes from an extrapolation: it can\nbe much larger than that in the runs, and grow with the number of thermometers.",
+      "items": {
+        "$ref": "#/$defs/BeyondRuns"
+      },
+      "type": "array"
+    },
+    "devices": {
+      "description": "Number of drawn devices with a result.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "events": {
+      "description": "The error in new runs, for each kind of event.",
+      "items": {
+        "$ref": "#/$defs/EventError"
+      },
+      "type": "array"
+    },
+    "failed": {
+      "description": "Number of drawn devices without one. They can be those with the largest errors.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "first_failure": {
+      "description": "What went wrong with the first of them.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "non_repeatable": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NonRepeatable"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number, and no\ncorrection removes it."
+    },
+    "optical_warnings": {
+      "description": "Reasons to trust the drift of the two cameras less, for the nominal device.",
+      "items": {
+        "$ref": "#/$defs/OpticsWarning"
+      },
+      "type": "array"
+    },
+    "plan": {
+      "$ref": "#/$defs/CompensationPlan",
+      "description": "What was asked for."
+    },
+    "points": {
+      "description": "The points of the volume that both calibrated cameras see, in the frame of the scenario in metres.",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "released_joints": {
+      "description": "Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scenario": {
+      "$ref": "#/$defs/RemainingError",
+      "description": "The error in the scenario itself: over its history if it has one, otherwise in its settled state."
+    },
+    "thermal_warnings": {
+      "description": "Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs.",
+      "items": {
+        "$ref": "#/$defs/Warning"
+      },
+      "type": "array"
+    },
+    "thermometers": {
+      "description": "Ids of the nodes that were chosen, in the order of the choice.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unseen_points": {
+      "description": "Number of points of the volume that are left out, because they are not in both images.",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "plan",
+    "points",
+    "unseen_points",
+    "thermometers",
+    "scenario",
+    "beyond_runs",
+    "events",
+    "all_events",
+    "non_repeatable",
+    "devices",
+    "failed",
+    "first_failure",
+    "released_joints",
+    "thermal_warnings",
+    "optical_warnings"
+  ],
+  "title": "CompensationStudy",
+  "type": "object"
+}

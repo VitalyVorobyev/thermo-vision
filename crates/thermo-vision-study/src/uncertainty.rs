@@ -33,9 +33,11 @@ use crate::{
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct BudgetUncertainty {
     /// The point, in the frame of the scenario in metres.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub point: Point3<f64>,
     /// The error there by the full model.
     pub full: UncertainBias,
@@ -53,6 +55,7 @@ pub struct BudgetUncertainty {
 
 /// The error of a measured point with its uncertainty.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct UncertainBias {
     /// Measured minus true position along x, y and z, in metres.
@@ -63,6 +66,7 @@ pub struct UncertainBias {
 
 /// What one load contributes to the error, with its uncertainty.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LoadUncertainty {
     /// Id of the load: `ambient` or a heat source.
@@ -73,6 +77,7 @@ pub struct LoadUncertainty {
 
 /// A budget together with its uncertainty.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct BudgetReport {
     /// For the nominal device.

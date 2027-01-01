@@ -9,6 +9,7 @@ use crate::StudyError;
 /// The response of a device per load with the name of every number, to be read by people and other programs. A [`RigModel`] has the same for
 /// calculations. Numbers are in SI units, with the focal length and the principal point in pixels.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct ResponseReport {
     /// The frame against which the motions are measured.
@@ -27,6 +28,7 @@ pub struct ResponseReport {
 
 /// The temperature of a node.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct NodeTemperature {
     /// Id of the node.
@@ -37,6 +39,7 @@ pub struct NodeTemperature {
 
 /// How much warmer a node gets per unit of a load.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct NodeChange {
     /// Id of the node.
@@ -47,6 +50,7 @@ pub struct NodeChange {
 
 /// The response at one time after a sudden change, or settled.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct ResponseState {
     /// Seconds after the change. `None` is the settled state.
@@ -57,6 +61,7 @@ pub struct ResponseState {
 
 /// What one unit of a load does.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LoadResponse {
     /// `ambient` or the id of a heat source.
@@ -73,16 +78,19 @@ pub struct LoadResponse {
 
 /// The motion of a frame.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct FrameMotion {
     /// Id of the frame.
     pub frame: String,
     /// `[rx, ry, rz, tx, ty, tz]` against the datum.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 6]"))]
     pub motion: Vector6<f64>,
 }
 
 /// The drift of a camera.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct CameraChange {
     /// Id of the camera.

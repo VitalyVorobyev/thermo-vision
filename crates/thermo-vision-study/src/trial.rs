@@ -19,6 +19,7 @@ const MOST_STATES: u32 = 1000;
 
 /// What a device may meet in use. All ranges are uniform.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Conditions {
     /// Lowest and highest temperature of the room in kelvin, from 100 to 1000.
@@ -36,6 +37,7 @@ pub struct Conditions {
 
 /// What happens at the beginning of a [`Run`]. Before it, the device has settled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
     /// All heat sources go on together.

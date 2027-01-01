@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use schemars::{JsonSchema, schema_for};
+use schemars::{JsonSchema, generate::SchemaSettings, schema_for};
 use serde_json::Value;
 
 /// Every schema: file name and text.
@@ -13,15 +13,58 @@ fn schemas() -> Vec<(&'static str, String)> {
             render::<thermo_vision_device::Manifest>(),
         ),
         ("scenario.json", render::<thermo_vision_study::Scenario>()),
+        (
+            "budget-report.json",
+            result::<thermo_vision_study::BudgetReport>(),
+        ),
+        ("warm-up.json", result::<thermo_vision_study::WarmUp>()),
+        (
+            "response-report.json",
+            result::<thermo_vision_study::ResponseReport>(),
+        ),
+        (
+            "compensation-study.json",
+            result::<thermo_vision_study::CompensationStudy>(),
+        ),
+        ("refusal.json", result::<thermo_vision_wasm::Refusal>()),
     ]
 }
 
+/// A document that is read.
 fn render<T: JsonSchema>() -> String {
-    let mut schema = schema_for!(T).to_value();
+    text(schema_for!(T).to_value())
+}
+
+/// A document that is only written. Fields without a value are there, as `null`.
+fn result<T: JsonSchema>() -> String {
+    let settings = SchemaSettings::draft2020_12().for_serialize();
+    let mut schema = settings
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value();
+    remove_links(&mut schema);
+    text(schema)
+}
+
+fn text(mut schema: Value) -> String {
     remove_rust_formats(&mut schema);
     let mut text = serde_json::to_string_pretty(&schema).expect("a schema is plain JSON");
     text.push('\n');
     text
+}
+
+/// The descriptions of results are written for the readers of the library, where a name in brackets is a link.
+fn remove_links(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(text)) = map.get_mut("description") {
+                *text = text.replace("[`", "`").replace("`]", "`");
+            }
+            map.values_mut().for_each(remove_links);
+        }
+        Value::Array(items) => items.iter_mut().for_each(remove_links),
+        _ => {}
+    }
 }
 
 /// Removes what only a reader of the Rust types needs: examples in descriptions, and `format` entries such as `double` and `uint32`. JSON Schema does not define them, and strict

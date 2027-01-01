@@ -34,10 +34,12 @@ const CLEARLY: f64 = 1.0 + 1e-6;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct Budget {
     /// The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of
     /// biases have this order.
+    #[cfg_attr(feature = "schemars", schemars(with = "Vec<[f64; 3]>"))]
     pub points: Vec<Point3<f64>>,
     /// Number of points of the volume that are left out, because they are not in both images.
     pub unseen_points: usize,
@@ -62,6 +64,7 @@ pub struct Budget {
 
 /// What one load contributes to the error.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LoadBias {
     /// Id of the load: `ambient` or a heat source.
@@ -74,6 +77,7 @@ pub struct LoadBias {
 
 /// The error at all points of a budget.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct BiasField {
     /// The error at each point.
@@ -82,8 +86,10 @@ pub struct BiasField {
     /// several that are equal but for rounding.
     pub worst_point: usize,
     /// Measured minus true position there, in metres.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub worst: Vector3<f64>,
     /// Root mean square over the points, per axis, in metres.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub rms: Vector3<f64>,
     /// The epipolar error with the largest magnitude, with its sign, in pixels. It may belong to another point.
     pub largest_epipolar_error: f64,

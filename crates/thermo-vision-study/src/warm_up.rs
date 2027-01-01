@@ -27,10 +27,12 @@ use crate::{BiasField, NonRepeatable, Scenario, StudyError};
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct WarmUp {
     /// The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of
     /// biases have this order.
+    #[cfg_attr(feature = "schemars", schemars(with = "Vec<[f64; 3]>"))]
     pub points: Vec<Point3<f64>>,
     /// Number of points of the volume that are left out, because they are not in both images.
     pub unseen_points: usize,
@@ -50,6 +52,7 @@ pub struct WarmUp {
 
 /// The error at one time of a warm-up.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct WarmUpStep {
     /// Time in seconds, on the clock of the history.

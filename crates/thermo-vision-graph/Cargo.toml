@@ -9,9 +9,14 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# JSON Schema of the results.
+schemars = ["dep:schemars"]
+
 [dependencies]
 libm = { workspace = true }
 nalgebra = { workspace = true }
+schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 thermo-vision-device = { workspace = true }
 thiserror = { workspace = true }

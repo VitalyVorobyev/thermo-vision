@@ -1,0 +1,9 @@
+{
+  "extends": "@vitavision/config-ts/tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "bun"],
+    "resolveJsonModule": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"]
+  },
+  "include": ["src", "tests", "scripts", "*.config.ts"]
+}

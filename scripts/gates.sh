@@ -18,23 +18,40 @@ gate_schema() { cargo xtask schemas --check; }
 # optimised and the native one is not at all, unlike the tests, so this also compares the two profiles.
 gate_wasm() {
     local target
-    target=$(cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/') &&
+    target=$(target) &&
         CARGO_PROFILE_DEV_OPT_LEVEL=0 cargo run --locked --quiet -p agreement >"$target/agreement.txt" &&
         cargo build --locked --quiet --release --target wasm32-unknown-unknown -p agreement &&
         node tools/agreement/compare.mjs "$target/agreement.txt" "$target/wasm32-unknown-unknown/release/agreement.wasm"
 }
 # The package for browsers prints what the program prints.
 gate_browser() {
-    local target
-    target=$(cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/') &&
-        cargo build --locked --quiet -p thermo-vision-cli &&
-        wasm-pack --log-level warn build crates/thermo-vision-wasm --release --target web --no-pack --out-dir "$target/browser" --locked &&
-        node crates/thermo-vision-wasm/compare.mjs "$target/browser" "$target/debug/thermo-vision" examples
+    build_browser &&
+        node crates/thermo-vision-wasm/compare.mjs web/pkg "$(target)/debug/thermo-vision" examples
+}
+# The page shows what the program prints, in a real browser.
+gate_web() {
+    build_browser &&
+        (
+            cd web &&
+                bun install --frozen-lockfile &&
+                bun run types --check &&
+                bun run format --check &&
+                bun run lint &&
+                bun run typecheck &&
+                bun run test &&
+                bun run build &&
+                PROGRAM="$(target)/debug/thermo-vision" bun run test:browser
+        )
+}
+target() { cargo metadata --format-version 1 --no-deps --locked | sed 's/.*"target_directory":"\([^"]*\)".*/\1/'; }
+build_browser() {
+    cargo build --locked --quiet -p thermo-vision-cli &&
+        wasm-pack --log-level warn build crates/thermo-vision-wasm --release --target web --no-pack --out-dir ../../web/pkg --locked
 }
 gate_deny() { cargo deny --locked check; }
 gate_book() { mdbook build book; }
 
-all=(fmt clippy test doc text schema wasm browser deny book)
+all=(fmt clippy test doc text schema wasm browser web deny book)
 [ $# -gt 0 ] || set -- "${all[@]}"
 
 failed=()

@@ -1,0 +1,777 @@
+{
+  "$defs": {
+    "BiasField": {
+      "description": "The error at all points of a budget.",
+      "properties": {
+        "bias": {
+          "description": "The error at each point.",
+          "items": {
+            "$ref": "#/$defs/StereoBias"
+          },
+          "type": "array"
+        },
+        "largest_epipolar_error": {
+          "description": "The epipolar error with the largest magnitude, with its sign, in pixels. It may belong to another point.",
+          "type": "number"
+        },
+        "rms": {
+          "description": "Root mean square over the points, per axis, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "worst": {
+          "description": "Measured minus true position there, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "worst_point": {
+          "description": "Position in the list of the point with the largest distance between measured and true position; the first of\nseveral that are equal but for rounding.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bias",
+        "worst_point",
+        "worst",
+        "rms",
+        "largest_epipolar_error"
+      ],
+      "type": "object"
+    },
+    "Budget": {
+      "description": "The error of a stereo measurement in a `Scenario`, and what each load contributes to it.\n\nIt is the settled, repeatable error for the nominal values of the manifest. How uncertain it is because these are, tells\na `BudgetUncertainty`(crate::BudgetUncertainty).",
+      "properties": {
+        "full": {
+          "$ref": "#/$defs/BiasField",
+          "description": "The full model, in which convection, radiation and the measurement are not linear."
+        },
+        "linear_total": {
+          "$ref": "#/$defs/LinearBias",
+          "description": "The linear approximation for all loads together: the sum of `Self::loads`."
+        },
+        "linearisation_error": {
+          "$ref": "#/$defs/BiasField",
+          "description": "The linear total minus the full model."
+        },
+        "loads": {
+          "description": "What each load contributes, in the linear approximation. The one with the largest error at its worst point comes\nfirst; equal ones keep the order of the device.",
+          "items": {
+            "$ref": "#/$defs/LoadBias"
+          },
+          "type": "array"
+        },
+        "non_repeatable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonRepeatable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any total."
+        },
+        "optical_warnings": {
+          "description": "Reasons to trust the drift of the two cameras less.",
+          "items": {
+            "$ref": "#/$defs/OpticsWarning"
+          },
+          "type": "array"
+        },
+        "points": {
+          "description": "The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of\nbiases have this order.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "released_joints": {
+          "description": "Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thermal_warnings": {
+          "description": "Reasons to trust the temperatures and motions less, in the reference state or in the new one.",
+          "items": {
+            "$ref": "#/$defs/Warning"
+          },
+          "type": "array"
+        },
+        "unseen_points": {
+          "description": "Number of points of the volume that are left out, because they are not in both images.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "points",
+        "unseen_points",
+        "loads",
+        "linear_total",
+        "full",
+        "linearisation_error",
+        "non_repeatable",
+        "released_joints",
+        "thermal_warnings",
+        "optical_warnings"
+      ],
+      "type": "object"
+    },
+    "BudgetUncertainty": {
+      "description": "How sure a `Budget` is, and which inputs one would have to know better.\n\nThe numbers belong to one point: the one where the full model has its largest error, for the device as the manifest\ndescribes it. Its coordinates in the frame of the scenario are the same for all samples.\n\nA sample is another device, which was calibrated in its own reference state. A load that the scenario lists has the same new\nvalue for all samples, so the change since the calibration differs. A load that is not listed keeps the value of the sample.\n\nThe intervals of two loads do not add up to that of the total, because the same inputs act on both.",
+      "properties": {
+        "failed": {
+          "description": "Number of samples that are missing in the results, because they are no valid device or have no result.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "full": {
+          "$ref": "#/$defs/UncertainBias",
+          "description": "The error there by the full model."
+        },
+        "loads": {
+          "description": "What each load contributes there in the linear approximation, in the order of `Budget::loads`.",
+          "items": {
+            "$ref": "#/$defs/LoadUncertainty"
+          },
+          "type": "array"
+        },
+        "non_repeatable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonRepeatable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any interval."
+        },
+        "point": {
+          "description": "The point, in the frame of the scenario in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sampling": {
+          "$ref": "#/$defs/Sampling",
+          "description": "What the Monte Carlo method was asked for."
+        }
+      },
+      "required": [
+        "point",
+        "full",
+        "loads",
+        "non_repeatable",
+        "sampling",
+        "failed",
+        "first_failure"
+      ],
+      "type": "object"
+    },
+    "InputShare": {
+      "description": "What the uncertainty of one input does to a number.",
+      "properties": {
+        "effect": {
+          "description": "Change of the number if the input grows by one standard deviation, with its sign.",
+          "type": "number"
+        },
+        "place": {
+          "description": "Place of the input in the manifest, for example `thermal.couplings[mount_left].coefficient`.",
+          "type": "string"
+        },
+        "share": {
+          "description": "Part of the variance of the number, from 0 to 1. The shares of all inputs add up to 1, or are all zero if no input has\nan effect.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "place",
+        "effect",
+        "share"
+      ],
+      "type": "object"
+    },
+    "LinearBias": {
+      "description": "A bias that is linear in the drift, and what each kind of drift contributes to it. The five parts add up to the total.\n\nThe motions are those against the measurement frame. In the frame of the first camera, they are the motion of the\nsecond camera relative to the first. A camera rotates about its centre of projection, the entrance pupil.",
+      "properties": {
+        "focal_length": {
+          "$ref": "#/$defs/BiasField",
+          "description": "From the changes of the focal lengths in pixels."
+        },
+        "principal_point": {
+          "$ref": "#/$defs/BiasField",
+          "description": "From the shifts of the principal points."
+        },
+        "rotation": {
+          "$ref": "#/$defs/BiasField",
+          "description": "From the rotations of the cameras."
+        },
+        "tilt": {
+          "$ref": "#/$defs/BiasField",
+          "description": "From the tilts of the image planes."
+        },
+        "total": {
+          "$ref": "#/$defs/BiasField",
+          "description": "All parts together."
+        },
+        "translation": {
+          "$ref": "#/$defs/BiasField",
+          "description": "From the translations of the cameras, for example a longer baseline."
+        }
+      },
+      "required": [
+        "total",
+        "rotation",
+        "translation",
+        "focal_length",
+        "principal_point",
+        "tilt"
+      ],
+      "type": "object"
+    },
+    "LoadBias": {
+      "description": "What one load contributes to the error.",
+      "properties": {
+        "bias": {
+          "$ref": "#/$defs/LinearBias",
+          "description": "The error from this change."
+        },
+        "change": {
+          "description": "Change since the reference state: in kelvin for `ambient`, in watts for a heat source.",
+          "type": "number"
+        },
+        "load": {
+          "description": "Id of the load: `ambient` or a heat source.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "load",
+        "change",
+        "bias"
+      ],
+      "type": "object"
+    },
+    "LoadUncertainty": {
+      "description": "What one load contributes to the error, with its uncertainty.",
+      "properties": {
+        "bias": {
+          "$ref": "#/$defs/UncertainBias",
+          "description": "The error from the change of this load."
+        },
+        "load": {
+          "description": "Id of the load: `ambient` or a heat source.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "load",
+        "bias"
+      ],
+      "type": "object"
+    },
+    "NonRepeatable": {
+      "additionalProperties": false,
+      "description": "What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several\nthermal cycles that end in the same state.",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where the numbers come from."
+        },
+        "standard_deviation": {
+          "description": "Standard deviation of the measured position after a cycle, along the axes `[x, y, z]` of the frame, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "standard_deviation",
+        "source"
+      ],
+      "type": "object"
+    },
+    "OpticsWarning": {
+      "description": "A reason to trust the drift of a camera less.",
+      "oneOf": [
+        {
+          "description": "A heat source belongs to a node that gives the lens its temperature. The glass next to it is then warmer on\none side or at its edge. Such a gradient can change the focal length much more than a uniform change of\ntemperature, and is not in the model.",
+          "properties": {
+            "camera": {
+              "description": "Id of the camera.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "heated_lens",
+              "type": "string"
+            },
+            "source": {
+              "description": "Id of the heat source.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "camera",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Sampling": {
+      "additionalProperties": false,
+      "description": "How many random devices to compute, and which ones.",
+      "properties": {
+        "samples": {
+          "description": "Number of samples, from 146 to 1000000.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Start of the random numbers. The same seed gives the same result, bit by bit, on every platform.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "samples",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Origin of a value.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SourceKind",
+          "description": "What supports the value."
+        },
+        "reference": {
+          "description": "Publication, part number, date or reason. May be empty only for an assumed value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "SourceKind": {
+      "description": "What supports a value.",
+      "oneOf": [
+        {
+          "const": "measured",
+          "description": "A measurement on this device or this part.",
+          "type": "string"
+        },
+        {
+          "const": "datasheet",
+          "description": "The data sheet of a supplier.",
+          "type": "string"
+        },
+        {
+          "const": "literature",
+          "description": "A publication or a handbook.",
+          "type": "string"
+        },
+        {
+          "const": "assumed",
+          "description": "A guess. Results that depend on it say so.",
+          "type": "string"
+        }
+      ]
+    },
+    "StereoBias": {
+      "description": "The error of one measured point.",
+      "properties": {
+        "epipolar_error": {
+          "description": "What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the\ncalibration expects it, given the image in the first. For parallel cameras side by side, with the second one on\nthe right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.",
+          "type": "number"
+        },
+        "position": {
+          "description": "Measured minus true position in metres, in the axes of the measurement frame.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "position",
+        "epipolar_error"
+      ],
+      "type": "object"
+    },
+    "UncertainBias": {
+      "description": "The error of a measured point with its uncertainty.",
+      "properties": {
+        "epipolar_error": {
+          "$ref": "#/$defs/UncertainNumber",
+          "description": "The [epipolar error](StereoBias::epipolar_error) in pixels."
+        },
+        "position": {
+          "description": "Measured minus true position along x, y and z, in metres.",
+          "items": {
+            "$ref": "#/$defs/UncertainNumber"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "position",
+        "epipolar_error"
+      ],
+      "type": "object"
+    },
+    "UncertainNumber": {
+      "description": "A number with its uncertainty, by two methods. All intervals hold the true value with 95 % probability, as far as the ranges of\nthe inputs and the model are right.",
+      "properties": {
+        "difference": {
+          "description": "The largest distance of an end of `Self::linear` from the same end in `Self::interval_ends`, divided by the width of the\nwider interval. Zero if the statistical error explains the difference.",
+          "type": "number"
+        },
+        "inputs": {
+          "description": "What each uncertain input contributes by linear propagation, the largest share first.",
+          "items": {
+            "$ref": "#/$defs/InputShare"
+          },
+          "type": "array"
+        },
+        "interval": {
+          "description": "Interval by the Monte Carlo method: 2.5 % of the samples lie below it and 2.5 % above.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "interval_ends": {
+          "description": "The statistical error of the two ends of `Self::interval`: with 95 % confidence, infinitely many samples would give a lower\nend inside the first pair and an upper end inside the second.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "linear": {
+          "description": "Interval by linear propagation. It lies symmetrically around the nominal number.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "median": {
+          "description": "Median of the samples.",
+          "type": "number"
+        },
+        "methods_differ": {
+          "description": "True if `Self::difference` exceeds 0.05. Either the numbers are not linear within the ranges of the inputs, or an\nimportant input is uniform or has two different sides. Use `Self::interval` then, and take the shares as a guide.\n\nFalse does not mean that the methods agree: with few samples, the statistical error can hide a difference. The spans in\n`Self::interval_ends` tell how large it can be.\n\nA twentieth of the width is a fifth of the standard deviation. For comparison, the test in section 8 of JCGM 101:2008\nallows, for one significant digit, between a twentieth and a half of it, depending on the digit.",
+          "type": "boolean"
+        },
+        "nominal": {
+          "description": "The number for the device as it is, with all quantities at their medians.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nominal",
+        "linear",
+        "median",
+        "interval",
+        "interval_ends",
+        "difference",
+        "methods_differ",
+        "inputs"
+      ],
+      "type": "object"
+    },
+    "Warning": {
+      "description": "A reason to trust a result less. The numbers are still those of the model.",
+      "oneOf": [
+        {
+          "description": "The temperature varies across the part: `NodeCheck::across` is too large.",
+          "properties": {
+            "biot": {
+              "description": "The Biot number.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "thick_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "biot"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The temperature varies along the part: `NodeCheck::along` is too large.",
+          "properties": {
+            "kind": {
+              "const": "long_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "ratio": {
+              "description": "The ratio of conductances.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The two checks need a conductivity that the material does not have.",
+          "properties": {
+            "kind": {
+              "const": "not_checked",
+              "type": "string"
+            },
+            "material": {
+              "description": "Id of the material.",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "material"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A value is used at a temperature for which it is not meant.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling that uses the value.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "outside_validity",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Name of the value.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Temperature of the node in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which the value is meant.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "quantity",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the\nexpansion coefficient or elastic modulus of a link that follows it.",
+          "properties": {
+            "kind": {
+              "const": "node_outside_validity",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Its temperature in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which all of these values are meant. If they have none in common, the first\nnumber is the larger one.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air at a wall is colder or warmer than the data on air are meant for.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unusual_air",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "temperature"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air along a wall is turbulent, where the correlation for natural convection does not hold.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "turbulent_air",
+              "type": "string"
+            },
+            "rayleigh": {
+              "description": "The Rayleigh number. The correlation holds up to 10⁹.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "rayleigh"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No node stands for a part, so the heat that it stores is not in a warm-up.",
+          "properties": {
+            "capacity": {
+              "description": "Its heat capacity in J/K, if the material has the values for it.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "part_without_node",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "capacity"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A budget together with its uncertainty.",
+  "properties": {
+    "budget": {
+      "$ref": "#/$defs/Budget",
+      "description": "For the nominal device."
+    },
+    "uncertainty": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BudgetUncertainty"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "`None` if it was not asked for."
+    }
+  },
+  "required": [
+    "budget",
+    "uncertainty"
+  ],
+  "title": "BudgetReport",
+  "type": "object"
+}

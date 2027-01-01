@@ -6,13 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 5: browser studio
 
-### TV-029 The page
-
-`web/`: React, Vite, `@vitavision/ui`, `workbench`, `forms`, `charts`; types generated from the schemas. Opens with the example; files can be dropped. Loads as inputs with their ranges; the budget as a signed chart of causes with the total, the
-interval and the share of each input; the warm-up over time with what is still to come. A design note with a sketch first. lab-ui has no signed chart of contributions: propose it there, or show that an existing chart does it. Gate `web`: types, lint, tests, build.
-
-Done when: a changed load changes all numbers without a button, and a contradiction in the device is shown at its field.
-
 ### TV-030 The device in 3D and the error in its volume
 
 `@vitavision/three-react`: frames, links and camera frusta of the device in the reference state, and displaced with a stated exaggeration; the nodes with their temperatures; the error at the points of the volume with a colour map and its scale.

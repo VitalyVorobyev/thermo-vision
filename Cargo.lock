@@ -780,6 +780,7 @@ version = "0.2.0"
 dependencies = [
  "libm",
  "nalgebra",
+ "schemars",
  "serde",
  "thermo-vision-device",
  "thiserror",
@@ -791,6 +792,7 @@ version = "0.2.0"
 dependencies = [
  "etendue-optics",
  "nalgebra",
+ "schemars",
  "serde",
  "thermo-vision-device",
  "thermo-vision-graph",
@@ -819,6 +821,7 @@ name = "thermo-vision-wasm"
 version = "0.2.0"
 dependencies = [
  "js-sys",
+ "schemars",
  "serde",
  "serde_json",
  "thermo-vision-device",
@@ -976,6 +979,7 @@ dependencies = [
  "serde_json",
  "thermo-vision-device",
  "thermo-vision-study",
+ "thermo-vision-wasm",
 ]
 
 [[package]]

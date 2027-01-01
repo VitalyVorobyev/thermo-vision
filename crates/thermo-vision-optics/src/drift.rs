@@ -23,17 +23,21 @@ pub struct CameraChange {
 ///
 /// The coefficients of the distortion do not change.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct CameraDrift {
     /// Change of `fx` and of `fy` in pixels.
     pub focal_length: f64,
     /// Change of `cx` and `cy` in pixels.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 2]"))]
     pub principal_point: Vector2<f64>,
     /// Tilt of the image plane about x and y in radians, as the tilted-sensor model of a calibration has it
     /// (OpenCV's `τx`, `τy`). The sensor itself is tilted by this times the pupil magnification.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 2]"))]
     pub tilt: Vector2<f64>,
     /// Small motion of the projection frame relative to the datum, `[rx, ry, rz, tx, ty, tz]`. Its origin is the
     /// entrance pupil. A rotation of the sensor about the optical axis counts as rotation of this frame.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 6]"))]
     pub motion: Vector6<f64>,
     /// Change of the reciprocal of the distance from the entrance pupil to the sharp plane, in 1/m. The distance itself is
     /// far from linear when it is long; [`CameraModel::sharp_distance`] gives it.

@@ -24,7 +24,16 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "md", "rs", "toml", "ts", "tsx", "css", "html", "json", "py", "yml",
 ];
 
-const SKIPPED_DIRS: &[&str] = &["target", "node_modules", ".git", "papers", "worktrees"];
+const SKIPPED_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    ".git",
+    "papers",
+    "worktrees",
+    "dist",
+    "pkg",
+    "test-results",
+];
 
 /// The most lines a developer document may have.
 const LINE_LIMITS: &[(&str, usize)] = &[
