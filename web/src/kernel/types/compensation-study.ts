@@ -151,6 +151,10 @@ valid: [number, number]
 export interface CompensationStudy {
 all_events: RemainingError
 /**
+ * The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+ */
+assumed: AssumedInput[]
+/**
  * Loads of the scenario that no run reaches. No fit has seen them, so the error in the scenario comes from an extrapolation: it can
  * be much larger than that in the runs, and grow with the number of thermometers.
  */
@@ -236,6 +240,31 @@ median: [number, number, number]
  * @maxItems 3
  */
 one_in_ten: [number, number, number]
+}
+/**
+ * A value of the manifest that somebody has assumed, and on which a result can depend.
+ */
+export interface AssumedInput {
+/**
+ * Its place in the manifest, for example `thermal.couplings[mount_left].coefficient`. The same as in the
+ * [shares](crate::InputShare::place) of an interval, which has those whose range has a width.
+ */
+place: string
+/**
+ * Its range.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+range: [number, number]
+/**
+ * The reason that the manifest gives. May be empty.
+ */
+reference: string
+/**
+ * The assumed value, in the unit of the manifest.
+ */
+value: number
 }
 /**
  * A load of the scenario that is outside of the range of all runs, for the nominal device.

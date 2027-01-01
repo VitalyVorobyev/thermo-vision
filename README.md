@@ -49,15 +49,15 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 Inputs whose ranges cause the interval of the full model, by their share of the variance
 
   input                                     share  µm per standard deviation
-  cameras[left].lens.focal_length_slope      70 %                      -37.4
-  thermal.ambient.reference_temperature      12 %                      +15.2
-  cameras[left].lens.principal_point_slope   11 %                      -14.7
+  cameras[left].lens.focal_length_slope      70 %                      -37.4  assumed
+  thermal.ambient.reference_temperature      12 %                      +15.2  assumed
+  cameras[left].lens.principal_point_slope   11 %                      -14.7  assumed
   materials[aluminium_6061_t6].expansion      4 %                       -8.9
-  cameras[right].lens.focal_length_slope      3 %                       -7.7
+  cameras[right].lens.focal_length_slope      3 %                       -7.7  assumed
 ...
 ```
 
-The error is about 0.3 mm in depth. If the ranges of the inputs are right, it is between 0.2 and 0.4 mm with a probability of 95 %. Most of this width comes from one of them: how the focal length of the left lens changes with temperature. It is the first thing to measure.
+The error is about 0.3 mm in depth. If the ranges of the inputs are right, it is between 0.2 and 0.4 mm with a probability of 95 %. Most of this width comes from one of them: how the focal length of the left lens changes with temperature. It is the first thing to measure. The report also lists every assumed value that can change this result. Here they cause 96 % of the variance.
 
 And how long does it take after it is switched on?
 

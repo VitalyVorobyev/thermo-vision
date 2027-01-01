@@ -3,8 +3,8 @@ use std::fmt::Display;
 use thermo_vision_device::AMBIENT;
 use thermo_vision_fem::{MeshReport, SizeCheck};
 use thermo_vision_study::{
-    BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, NonRepeatable,
-    RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
+    AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, InputShare,
+    NonRepeatable, RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
 };
 
 use crate::Axis;
@@ -75,6 +75,7 @@ pub(crate) fn response(response: &ResponseReport) -> String {
     text += "\nThe changes of focus and those of all nodes and frames are in the JSON.\n";
     text += NOMINAL;
     text += &assumptions(
+        &response.assumed,
         &response.released_joints,
         &response.thermal_warnings,
         &response.optical_warnings,
@@ -156,12 +157,13 @@ pub(crate) fn budget(
     let header = &header[..header.len() - usize::from(uncertainty.is_none())];
     let mut text = format!("{name}\n\n{}\n", heading(axis, &budget.points[point]));
     text += &table(header, &rows);
-    text += &uncertainty
-        .as_ref()
-        .map_or(NOMINAL.to_owned(), |found| causes(found, axis));
+    text += &uncertainty.as_ref().map_or(NOMINAL.to_owned(), |found| {
+        causes(found, &budget.assumed, axis)
+    });
     text += &volume(&budget.full, budget.points.len(), budget.unseen_points);
     text += &non_repeatable(budget.non_repeatable.as_ref());
     text += &assumptions(
+        &budget.assumed,
         &budget.released_joints,
         &budget.thermal_warnings,
         &budget.optical_warnings,
@@ -206,6 +208,7 @@ pub(crate) fn warm_up(name: &str, warm_up: &WarmUp, axis: Axis) -> String {
     text += NOMINAL;
     text += &non_repeatable(warm_up.non_repeatable.as_ref());
     text += &assumptions(
+        &warm_up.assumed,
         &warm_up.released_joints,
         &warm_up.thermal_warnings,
         &warm_up.optical_warnings,
@@ -332,6 +335,7 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
     text += &non_repeatable(study.non_repeatable.as_ref());
     text += "No correction from temperatures removes it.\n";
     text += &assumptions(
+        &study.assumed,
         &study.released_joints,
         &study.thermal_warnings,
         &study.optical_warnings,
@@ -344,9 +348,42 @@ fn short(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
+/// All assumed values, those of the same kind in one line.
+fn guesses(assumed: &[AssumedInput]) -> String {
+    if assumed.is_empty() {
+        return String::new();
+    }
+    // `thermal.couplings[mount_left].coefficient`: kind, element, value.
+    let split = |place: &str| -> (String, Option<String>) {
+        let element = place.split_once('[').and_then(|(list, rest)| {
+            let (id, value) = rest.split_once(']')?;
+            Some((format!("{list}[…]{value}"), Some(id.to_owned())))
+        });
+        element.unwrap_or_else(|| (place.to_owned(), None))
+    };
+    let mut kinds: Vec<(String, Vec<String>)> = Vec::new();
+    for (kind, id) in assumed.iter().map(|input| split(&input.place)) {
+        match kinds.iter_mut().find(|(known, _)| *known == kind) {
+            Some((_, ids)) => ids.extend(id),
+            None => kinds.push((kind, id.into_iter().collect())),
+        }
+    }
+    let mut text = format!(
+        "\nAssumed values that can change this result: {}\n",
+        assumed.len()
+    );
+    for (kind, ids) in kinds {
+        let ids = ids.join(", ");
+        let colon = if ids.is_empty() { "" } else { ": " };
+        text += &format!("  - {kind}{colon}{ids}\n");
+    }
+    text
+}
+
 /// Which inputs cause the width of the interval, and how the interval was made.
-fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
+fn causes(uncertainty: &BudgetUncertainty, assumed: &[AssumedInput], axis: Axis) -> String {
     let number = &uncertainty.full.position[axis as usize];
+    let is_assumed = |input: &InputShare| assumed.iter().any(|known| known.place == input.place);
     let inputs = number.inputs.iter();
     let rows: Vec<_> = inputs
         .filter(|input| input.share >= SMALLEST_SHARE)
@@ -355,6 +392,7 @@ fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
                 input.place.clone(),
                 format!("{:.0} %", input.share * 100.0),
                 micrometres(input.effect),
+                if is_assumed(input) { "assumed" } else { "" }.to_owned(),
             ]
         })
         .collect();
@@ -362,8 +400,14 @@ fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
         String::from("\nNo uncertain input has an effect on the full model here.\n")
     } else {
         let title = "Inputs whose ranges cause the interval of the full model, by their share of the variance";
-        let header = ["input", "share", "µm per standard deviation"];
-        format!("\n{title}\n\n{}", table(&header, &rows))
+        let header = ["input", "share", "µm per standard deviation", ""];
+        let guessed = number.inputs.iter().filter(|input| is_assumed(input));
+        let share: f64 = guessed.map(|input| input.share).sum();
+        format!(
+            "\n{title}\n\n{}\nAssumed values cause {:.0} % of the variance.\n",
+            table(&header, &rows),
+            share * 100.0
+        )
     };
     if number.methods_differ {
         text += "\nThe shares are only a guide: the error is not linear within these ranges, or an important input is uniform or\n\
@@ -531,8 +575,13 @@ fn non_repeatable(part: Option<&NonRepeatable>) -> String {
     }
 }
 
-fn assumptions(released: &[String], thermal: &[impl Display], optical: &[impl Display]) -> String {
-    let mut text = String::new();
+fn assumptions(
+    assumed: &[AssumedInput],
+    released: &[String],
+    thermal: &[impl Display],
+    optical: &[impl Display],
+) -> String {
+    let mut text = guesses(assumed);
     if !released.is_empty() {
         text += &format!(
             "\nJoints assumed to carry nothing: {}\n",

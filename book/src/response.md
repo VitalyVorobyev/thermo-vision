@@ -80,6 +80,8 @@ calibrated, because drift is counted from there. It contains
 - the same at chosen times after a load has changed suddenly;
 - the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
 
+A report of it also lists the [assumed values](uncertainty.md#assumed-values) on which it depends.
+
 A prediction checks the same limits as the full model: temperatures for which a value is not meant, and air outside the range of its data. It carries a warning for each.
 
 **Over time**, the network that is linearised in the reference state has an exact solution, so no time steps are needed. With the heat capacities $C$ and conductances $K$, the eigenvectors of $C^{1/2} K^{-1} C^{1/2}$ are

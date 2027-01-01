@@ -124,6 +124,14 @@ In both cases 7 of the 1000 samples failed, for one reason: the drawing has no u
 The ranking has two lists: the largest *contributions* and the largest *uncertainties*. The first says what to change in the design. The second says what to measure. A
 value that contributes much but is well known needs no measurement, and an unknown value that contributes nothing needs no attention.
 
+## Assumed values
+
+A value with the source `assumed` has a range like any other, but the range is a guess too. So each result lists **all** assumed values that can change it, also the small ones and those without a range. For a budget, the program and the page also say what part of the variance they cause. In the example, 33 assumed values can change the budget. In the warm room, they cause 96 % of the variance of the depth error. Its interval is as good as these guesses, not better.
+
+The list follows from what the library computes with. A material that nothing is made of is not in it, and heat capacities are in it only if the result depends on time. Some listed values have no effect on a result: those of a camera that the scenario does not use, or an elastic modulus that only matters on a mesh. None is missing.
+
+An input without any effect still takes its turn when the random devices are drawn, so adding one changes all later draws. The ends of an interval then move within their statistical error.
+
 ## Limits
 
 - The intervals describe the uncertainty of the **inputs**. An effect that the model does not contain is not in them.

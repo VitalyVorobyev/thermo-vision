@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "AssumedInput": {
+      "description": "A value of the manifest that somebody has assumed, and on which a result can depend.",
+      "properties": {
+        "place": {
+          "description": "Its place in the manifest, for example `thermal.couplings[mount_left].coefficient`. The same as in the\n[shares](crate::InputShare::place) of an interval, which has those whose range has a width.",
+          "type": "string"
+        },
+        "range": {
+          "description": "Its range.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "reference": {
+          "description": "The reason that the manifest gives. May be empty.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The assumed value, in the unit of the manifest.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "place",
+        "value",
+        "range",
+        "reference"
+      ],
+      "type": "object"
+    },
     "BiasField": {
       "description": "The error at all points of a budget.",
       "properties": {
@@ -448,6 +481,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.\n\nIt comes from the full model with the nominal values of the manifest, and ends at `Budget::full`(crate::Budget::full)\nof the same scenario.",
   "properties": {
+    "assumed": {
+      "description": "The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.",
+      "items": {
+        "$ref": "#/$defs/AssumedInput"
+      },
+      "type": "array"
+    },
     "non_repeatable": {
       "anyOf": [
         {
@@ -515,6 +555,7 @@
     "steps",
     "settled",
     "non_repeatable",
+    "assumed",
     "released_joints",
     "thermal_warnings",
     "optical_warnings"

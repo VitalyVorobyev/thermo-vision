@@ -6,6 +6,7 @@ import type { Manifest } from "../kernel/types/device-manifest";
 import type { Axis } from "../model/answer";
 import { type Use, beyondInWords, planInWords, remaining } from "../model/correction";
 import { inWords } from "../model/warnings";
+import { Assumed } from "./Assumed";
 import { Table } from "./Table";
 
 /** How much of the error a correction from a few thermometers could remove, and where they should sit. */
@@ -236,6 +237,7 @@ function Found({ study, axis }: { study: CompensationStudy; axis: Axis }) {
               {study.first_failure}
             </li>
           )}
+          <Assumed inputs={study.assumed} />
           {study.released_joints.length > 0 && (
             <li>Joints that are assumed to carry nothing: {study.released_joints.join(", ")}.</li>
           )}

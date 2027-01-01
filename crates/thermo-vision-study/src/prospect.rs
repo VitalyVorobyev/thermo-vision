@@ -4,6 +4,7 @@ use thermo_vision_device::{Device, DocumentError, Problem, read_json};
 use thermo_vision_graph::{LinearModel, LoadPoint, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
+use crate::assumed::{Moment, assumed_inputs};
 use crate::mean_square::MeanSquare;
 use crate::propagation::quantile;
 use crate::question::Question;
@@ -11,8 +12,8 @@ use crate::random::Generator;
 use crate::trial::{error_after, error_before, error_from_noise, observe};
 use crate::violations::{Violations, unknown};
 use crate::{
-    CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable, ObservedState,
-    Placement, Run, Scenario, StudyError, Thermometers, random_device,
+    AssumedInput, CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable,
+    ObservedState, Placement, Run, Scenario, StudyError, Thermometers, random_device,
 };
 
 /// Fewer devices do not tell what one in ten exceeds.
@@ -180,6 +181,8 @@ pub struct CompensationStudy {
     pub failed: u32,
     /// What went wrong with the first of them.
     pub first_failure: Option<String>,
+    /// The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+    pub assumed: Vec<AssumedInput>,
     /// Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
     pub released_joints: Vec<String>,
     /// Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs.
@@ -411,6 +414,7 @@ impl CompensationStudy {
             devices: usable,
             failed,
             first_failure,
+            assumed: assumed_inputs(device, Moment::OverTime),
             released_joints: response.released_joints.clone(),
             thermal_warnings: Warning::worst(warnings.chain(nominal.warnings)),
             optical_warnings: trial.question.optical_warnings(&rig),

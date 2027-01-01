@@ -147,6 +147,10 @@ valid: [number, number]
  */
 export interface WarmUp {
 /**
+ * The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+ */
+assumed: AssumedInput[]
+/**
  * The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number.
  */
 non_repeatable: (NonRepeatable | null)
@@ -176,6 +180,31 @@ thermal_warnings: Warning[]
  * Number of points of the volume that are left out, because they are not in both images.
  */
 unseen_points: number
+}
+/**
+ * A value of the manifest that somebody has assumed, and on which a result can depend.
+ */
+export interface AssumedInput {
+/**
+ * Its place in the manifest, for example `thermal.couplings[mount_left].coefficient`. The same as in the
+ * [shares](crate::InputShare::place) of an interval, which has those whose range has a width.
+ */
+place: string
+/**
+ * Its range.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+range: [number, number]
+/**
+ * The reason that the manifest gives. May be empty.
+ */
+reference: string
+/**
+ * The assumed value, in the unit of the manifest.
+ */
+value: number
 }
 /**
  * What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several

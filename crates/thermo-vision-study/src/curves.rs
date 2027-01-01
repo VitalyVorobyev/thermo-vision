@@ -1,7 +1,8 @@
-use thermo_vision_device::{Device, LinkBody, Manifest};
+use thermo_vision_device::Device;
 use thermo_vision_graph::{Loads, Prediction, ThermalResponse};
 
 use crate::StudyError;
+use crate::assumed::acts_on_response;
 use crate::propagation::{Failure, Input, PropagationError, uncertain_inputs, with_values};
 
 /// The result of a slow model for any device near the nominal one.
@@ -115,26 +116,6 @@ impl Curve {
             at * (at - low) / (high * (high - low)),
         ]
     }
-}
-
-/// Whether a quantity can change temperatures and motions of a device that has settled. Heat capacities only matter for the way there, and the
-/// cameras only use the result. A material matters if a part or a layer of a link is made of it. The model need not compute the others.
-fn acts_on_response(manifest: &Manifest, place: &str) -> bool {
-    let of_material = |id: &str| place.starts_with(&format!("materials[{id}]."));
-    let links = manifest
-        .mechanics
-        .iter()
-        .flat_map(|mechanics| &mechanics.links);
-    let layers = links.flat_map(|link| match &link.body {
-        LinkBody::Bonded { low, high, .. } => vec![low, high],
-        LinkBody::Solid { .. } => vec![],
-    });
-    let parts = manifest.parts.iter().map(|part| &part.material);
-    let mut materials = parts.chain(layers.map(|layer| &layer.material));
-    let idle = [".density", ".specific_heat", ".capacity"];
-    !place.starts_with("cameras[")
-        && !idle.iter().any(|end| place.ends_with(end))
-        && (!place.starts_with("materials[") || materials.any(|id| of_material(id)))
 }
 
 /// A result has the same elements for every device, so that the numbers of two results belong together, and all numbers are finite.

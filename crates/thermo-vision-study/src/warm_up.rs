@@ -4,8 +4,9 @@ use thermo_vision_device::Device;
 use thermo_vision_graph::Warning;
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
+use crate::assumed::{Moment, assumed_inputs};
 use crate::question::{Question, drift};
-use crate::{BiasField, NonRepeatable, Scenario, StudyError};
+use crate::{AssumedInput, BiasField, NonRepeatable, Scenario, StudyError};
 
 /// The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.
 ///
@@ -42,6 +43,8 @@ pub struct WarmUp {
     pub settled: BiasField,
     /// The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number.
     pub non_repeatable: Option<NonRepeatable>,
+    /// The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+    pub assumed: Vec<AssumedInput>,
     /// Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
     pub released_joints: Vec<String>,
     /// Reasons to trust the temperatures and motions less, in any of the states.
@@ -105,6 +108,7 @@ impl WarmUp {
             steps,
             settled: settled_bias,
             non_repeatable: scenario.non_repeatable.clone(),
+            assumed: assumed_inputs(device, Moment::OverTime),
             released_joints: response.released_joints.clone(),
             thermal_warnings: Warning::worst(warnings),
             optical_warnings: question.optical_warnings(&rig),

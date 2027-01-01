@@ -4,8 +4,11 @@ use thermo_vision_device::{AMBIENT, Device};
 use thermo_vision_graph::{Loads, Prediction, ResponseError, ThermalResponse, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
+use crate::assumed::{Moment, assumed_inputs};
 use crate::question::{Question, drift};
-use crate::{DeviceState, LinearBias, NonRepeatable, Scenario, StereoBias, StudyError};
+use crate::{
+    AssumedInput, DeviceState, LinearBias, NonRepeatable, Scenario, StereoBias, StudyError,
+};
 
 /// A value has to exceed another one by this factor to count as larger. In a symmetric device, mirrored points have the
 /// same error, and rounding must not choose between them.
@@ -56,6 +59,8 @@ pub struct Budget {
     pub state: DeviceState,
     /// The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any total.
     pub non_repeatable: Option<NonRepeatable>,
+    /// The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
+    pub assumed: Vec<AssumedInput>,
     /// Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
     pub released_joints: Vec<String>,
     /// Reasons to trust the temperatures and motions less, in the reference state or in the new one.
@@ -263,6 +268,7 @@ impl Budget {
             linearisation_error: BiasField::new(linearisation_error),
             state: device_state,
             non_repeatable: scenario.non_repeatable.clone(),
+            assumed: assumed_inputs(device, Moment::Settled),
             released_joints: response.released_joints.clone(),
             thermal_warnings: Warning::worst(warnings),
             optical_warnings: question.optical_warnings(&rig),

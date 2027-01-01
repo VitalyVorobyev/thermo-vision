@@ -15,6 +15,7 @@
 
 #![warn(clippy::disallowed_methods)]
 
+mod assumed;
 mod budget;
 mod compensation;
 mod curves;
@@ -34,6 +35,7 @@ mod uncertainty;
 mod violations;
 mod warm_up;
 
+pub use assumed::AssumedInput;
 pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
 pub use device_state::{CameraState, DeviceState, FrameState, NodeState};
