@@ -23,7 +23,9 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `--hours 4` | `compensate`, required | how long the device is watched after each event |
 | `--noise-kelvin 0.05` | `compensate`, required | standard deviation of the reading of a thermometer |
 | `--nodes a,b,c` | `compensate` | where a thermometer can sit; without it, at every node |
-| `--most 4` | `compensate` | the most thermometers to use |
+| `--most 4` | `compensate` | the most thermometers to use on the device; `0` is possible with known loads |
+| `--room-noise-kelvin 0.2`, `--power-noise-watts 0.1` | `compensate` | the device [knows its loads](compensation.md#when-does-a-memory-pay) while in use, with this standard deviation |
+| `--memory-minutes 5,20,80` | `compensate` | time constants of the slow copies of the known loads |
 | `--runs 2` | `compensate` | calibration runs for each kind of event |
 | `--devices 40` | `compensate` | number of random devices that play the real one, at least 10 |
 

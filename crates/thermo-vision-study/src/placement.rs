@@ -44,6 +44,19 @@ impl Placement {
         noise: f64,
         most: usize,
     ) -> Result<Self, CompensationError> {
+        Self::in_addition(0, pair, fit, judge, points, noise, most)
+    }
+
+    /// As [`Self::greedy`], but the first `given` readings of each state are no candidates. They are used from the beginning.
+    pub(crate) fn in_addition(
+        given: usize,
+        pair: &StereoPair<'_, '_>,
+        fit: &[ObservedState],
+        judge: &[ObservedState],
+        points: &[Point3<f64>],
+        noise: f64,
+        most: usize,
+    ) -> Result<Self, CompensationError> {
         if noise == 0.0 {
             return Err(CompensationError::NoNoise);
         }
@@ -53,8 +66,8 @@ impl Placement {
         // All thermometers together, so that every reading of every state is checked: a set would hide the others.
         let all = DriftEstimator::fit(fit, noise)?;
         Judgement::new(pair, &all, judge, points, noise)?;
-        let mut left: Vec<usize> = (0..all.per_kelvin().len()).collect();
-        let mut chosen = Vec::new();
+        let mut left: Vec<usize> = (given..all.per_kelvin().len()).collect();
+        let mut chosen: Vec<usize> = (0..given).collect();
         let mut steps = Vec::new();
         while !left.is_empty() && steps.len() < most {
             let mut best: Option<(usize, PlacementStep)> = None;

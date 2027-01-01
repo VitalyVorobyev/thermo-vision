@@ -741,6 +741,7 @@ dependencies = [
 name = "thermo-vision-study"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "nalgebra",
  "schemars",
  "serde",

@@ -17,6 +17,7 @@
 
 mod budget;
 mod compensation;
+mod known_loads;
 mod placement;
 mod propagation;
 mod prospect;
@@ -30,6 +31,7 @@ mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
+pub use known_loads::KnownLoads;
 pub use placement::{Placement, PlacementStep};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,

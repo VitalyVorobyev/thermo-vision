@@ -347,6 +347,16 @@ impl<'m, 'r> StereoPair<'m, 'r> {
         })
     }
 
+    /// The total of [`Self::linear_bias`] without its parts, five times as fast.
+    pub(crate) fn linear_total(
+        &self,
+        drifts: &[CameraDrift],
+        points: &[Point3<f64>],
+    ) -> Result<Vec<StereoBias>, StudyError> {
+        let PairDrift { motions, drifts } = self.of_the_pair(drifts)?;
+        self.derivative(&motions, &drifts, points)
+    }
+
     /// The derivative of [`Self::measure`] at zero drift, times the given drift.
     fn derivative(
         &self,

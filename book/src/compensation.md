@@ -81,7 +81,7 @@ $a + b/2$, and it is wrong by $b/2$ in each. More states do not help, only a sec
 
 **What remains** is computed with the full geometry: the cameras have drifted, and the calibration is updated by the estimate. If the estimate is right, nothing remains, except for the part that does not repeat.
 
-Limits: the estimate has [no memory](#when-does-a-memory-pay). It is only as good as the variety of its states: a heat source that never changed in them is unknown to it.
+Limits: the estimate has no memory of its own; [slow copies](#when-does-a-memory-pay) can give it one. It is only as good as the variety of its states: a heat source that never changed in them is unknown to it.
 
 ## How good is it under new conditions?
 
@@ -226,14 +226,14 @@ runs of all kinds have the [wider ranges from above](#how-good-is-it-under-new-c
 
 | Fitted to | Judged by | Thermometers | No memory | Slow copies of the readings | Loads and their slow copies |
 |---|---|---|---|---|---|
-| runs of all kinds | runs of all kinds | left camera | 39.3 (71.3) | 37.1 (66.8) | 4.2 (5.5) |
-| runs of all kinds | runs of all kinds | both cameras | 14.4 (20.9) | 13.6 (21.2) | 3.0 (3.5) |
+| runs of all kinds | runs of all kinds | left camera | 39.3 (71.3) | 37.1 (66.8) | **4.2 (5.5)** |
+| runs of all kinds | runs of all kinds | both cameras | 14.4 (20.9) | 13.6 (21.2) | **3.0 (3.5)** |
 | runs of all kinds | runs of all kinds | both cameras, right of the bar, board | 2.2 (3.0) | 1.7 (2.4) | **1.3 (1.6)** |
-| warm-ups, nearly always the same | such warm-ups | left camera | 20.5 (35.0) | 12.1 (21.6) | 3.9 (4.2) |
+| warm-ups, nearly always the same | such warm-ups | left camera | 20.5 (35.0) | 12.1 (21.6) | **3.9 (4.2)** |
 | warm-ups, nearly always the same | such warm-ups | both cameras | 11.9 (20.4) | 4.8 (8.0) | **3.6 (4.1)** |
-| warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.5 (2.9) | 1.5 (2.1) | 1.6 (1.9) |
+| warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.5 (2.9) | **1.5 (2.1)** | **1.6 (1.9)** |
 | warm-ups, nearly always the same | runs of all kinds | left camera | 37.8 (64.7) | 33.8 (61.6) | **10.9 (15.5)** |
-| warm-ups, nearly always the same | runs of all kinds | both cameras | 18.6 (43.0) | 28.3 (44.2) | 9.5 (14.1) |
+| warm-ups, nearly always the same | runs of all kinds | both cameras | 18.6 (43.0) | 28.3 (44.2) | **9.5 (14.1)** |
 | warm-ups, nearly always the same | runs of all kinds | both cameras, right of the bar, board | 5.6 (11.2) | 6.6 (10.8) | **2.5 (3.7)** |
 
 - **Known loads with a memory help most.** One thermometer on a camera and the known loads leave 4.2 µm instead of 39.3 µm. Only for warm-ups with four thermometers are slow copies of the readings as good. A device often knows the power of its own electronics, and a thermometer in the air gives the room.
@@ -241,8 +241,27 @@ runs of all kinds have the [wider ranges from above](#how-good-is-it-under-new-c
 - **For a device that always warms up in the same way, they pay.** In the median, the error falls to about 60 % with one thermometer and to about 40 % with two. The second thermometer gains about as much as the slow copies of the first. How much a single device gains differs widely.
 - **But then they rely on this habit.** If something else happens, they can make things worse: with both cameras, the median grows from 18.6 to 28.3 µm. The known loads suffer too, but still leave less than without a memory.
 
-The library has no type for a memory, because the [fit](#how-the-library-estimates-a-drift) is the same: add the columns to the readings of each state. All this is computed with exact places and sources that heat exactly where the model says, so the [reservations above](#how-good-is-it-under-new-conditions) count twice for the
-known loads.
+All this is computed with sources that heat exactly where the model says, so the [reservations above](#how-good-is-it-under-new-conditions) count twice for the known loads.
+
+**In the program**, two options say that the device knows its loads, and how well: `--room-noise-kelvin` and `--power-noise-watts`. The changes of the loads since the calibration are then inputs like the thermometers, with three slow copies of each. This asks for three things:
+
+- **The loads during the calibration are known**, too: the temperature of the room and each power, when the device had settled. Otherwise the changes are wrong by a constant, which the fit does not know.
+- **The loads are recorded for hours before the correction counts**, since a slow copy remembers them.
+- **The stated noise is the whole error that changes between the fit and the use.** An error that is always the same part of a power does not matter for a fit to runs of the device, which absorbs it. For a correction from the nominal model, it stays. An offset that appears after the calibration is worse than scatter of the same
+  size, as the load and all its slow copies have it together. The program counts them as independent.
+
+For the [example above](#try-it-on-your-device), with 0.2 K for the room and 0.1 W for each source, the depth error over all events in µm:
+
+| Inputs of the correction | No thermometer on the device | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| thermometers alone | 151.6 (198.9) | 13.6 (29.8) | 6.7 (23.7) | 2.7 (4.1) | 2.1 (3.0) |
+| known loads | 10.0 (12.5) | 3.2 (4.5) | 2.1 (4.1) | 1.5 (1.9) | 1.4 (1.9) |
+| thermometers alone, nominal model | 151.6 (198.9) | 22.9 (34.7) | 20.4 (34.1) | 17.6 (31.9) | 17.9 (32.1) |
+| known loads, nominal model | 21.6 (35.2) | 19.6 (34.5) | 19.4 (32.7) | 18.2 (32.5) | 18.0 (32.8) |
+
+- **Without any thermometer on the device, the known loads remove more than nine tenths of the error**, if each device is calibrated. They need a thermometer in the air and the powers, which the electronics often know.
+- **They replace about two thermometers.** One on the device in addition leaves 3.2 µm; without the loads, three leave 2.7 µm.
+- **They cannot replace the calibration of each device.** From the nominal model alone, about 20 µm are left in both cases.
 
 ## Images and thermometers complement each other
 

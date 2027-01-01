@@ -212,10 +212,14 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
             [spread.median, spread.one_in_ten].map(|error| error[axis as usize] * 1e6);
         format!("{median:.1} ({high:.1})")
     };
-    let counts = 1..=study.thermometers.len();
+    // Without known loads, the entry for no thermometer is the error without a correction.
+    let first = usize::from(plan.known_loads.is_none());
+    let counts = first..=study.thermometers.len();
     let mut header = vec!["event".to_owned(), "no correction".to_owned()];
-    header.extend(counts.map(|count| match count {
-        1 => "1 thermometer".to_owned(),
+    header.extend(counts.map(|count| match (count, &plan.known_loads) {
+        (0, _) => "known loads".to_owned(),
+        (1, None) => "1 thermometer".to_owned(),
+        (1, Some(_)) => "and 1 thermometer".to_owned(),
         _ => count.to_string(),
     }));
     let header: Vec<&str> = header.iter().map(String::as_str).collect();
@@ -233,7 +237,7 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
     cases.push(("all events".to_owned(), &study.all_events));
     let of_fit = |fit: &dyn Fn(&RemainingError) -> &Vec<Spread>| {
         let row = |name: &str, error: &RemainingError, change: &dyn Fn(&Spread) -> Spread| {
-            let spreads = std::iter::once(&error.before).chain(fit(error));
+            let spreads = std::iter::once(&error.before).chain(&fit(error)[first..]);
             let cells = spreads.map(|spread| cell(&change(spread)));
             std::iter::once(name.to_owned()).chain(cells).collect()
         };
@@ -254,12 +258,21 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
         study.devices,
         counted(study.points.len(), study.unseen_points),
     );
+    let loads = plan.known_loads.as_ref().map_or_else(String::new, |loads| {
+        let memory: Vec<_> = loads.memory.iter().map(|&constant| time(constant)).collect();
+        format!(
+            "\nKnown loads: temperature of the room with {} K of noise and power of each source with {} W, and slow copies with {}",
+            loads.ambient_noise,
+            loads.power_noise,
+            memory.join(", ")
+        )
+    });
     let conditions = &plan.conditions;
     let [cold, warm] = conditions.room.map(|value| short(value - 273.15));
     let [weak, strong] = conditions.power.map(|value| short(value * 100.0));
     let conditions = format!(
         "In use: room from {cold} to {warm} °C, power of a source from {weak} to {strong} % of its reference, {} after each event\n\
-         Thermometers with {} K of noise, at most {} at {} possible places",
+         Thermometers with {} K of noise, at most {} at {} possible places{loads}",
         time(conditions.duration),
         plan.noise,
         plan.most,
@@ -297,6 +310,10 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
     }
     text += "\nA real device will do worse. The random devices obey the same equations as the model, their thermometers show exactly the\n\
              temperature that counts, plus noise, and the runs of the fit have no errors of measurement.\n";
+    if plan.known_loads.is_some() {
+        text += "The heat sources heat exactly where the model says, and their powers and the temperature of the room during the calibration\n\
+                 are known.\n";
+    }
     if let Some(reason) = &study.first_failure {
         let more = match study.failed {
             1 => "1 more random device has no result".to_owned(),
