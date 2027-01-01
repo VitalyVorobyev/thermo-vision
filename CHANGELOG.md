@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+The error budget on a page in the browser, without an installation. It calculates with the same library as the program, on the computer of the reader.
+
 - [A page in the browser](https://vitalyvorobyev.github.io/thermo-vision/studio/) shows the error, its causes, the device in 3D and the study of a correction, and follows each change of a load or of the device. The [new chapter](https://vitalyvorobyev.github.io/thermo-vision/studio.html) explains it.
 - A budget has the settled state of the device that it belongs to (`DeviceState`, `state` in the JSON): the poses of frames and cameras in the calibration, how they have moved, and the temperatures of the nodes.
 
