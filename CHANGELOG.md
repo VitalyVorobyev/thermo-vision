@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+Closed housings: the air and the radiation inside carry heat from a board to the walls, with the thermal network and on a mesh. And a warm-up can be computed on a mesh.
+
 - A device can have cavities: closed spaces such as the inside of a housing, whose walls give heat to the air between them and radiate to each other. A node has the new kind `cavity` with its `volume`, and a `surface` names it in `to`. Pieces of one flat wall share a name in `wall`. The [chapter on heat](https://vitalyvorobyev.github.io/thermo-vision/heat.html#cavities) has the model and its limits. Every study computes them, with the thermal network and [on a mesh](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#how-it-is-solved).
 - New example `closed-housing*`: a warm board on spacers in a closed housing with air inside, [computed with and without its cavity](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#try-it-a-board-in-a-closed-housing).
 - The device manifest has version 3. Versions 1 and 2 are still read, but the new fields are refused in them.
