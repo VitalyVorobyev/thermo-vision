@@ -115,7 +115,8 @@ The air and the way to the room make the temperatures better than the radiation.
 The film in a closed box is not known that well.
 
 **Does it matter?** Less if the parts conduct well to the walls. In a computed chassis with boards in card guides, the boards were 63.1 K warmer than outside with all modes, and 66.2 K without air and radiation inside. With guides that hardly
-conduct, 0.01 W/(m K), it was 100.1 K, and 142.5 K without the radiation ([Smith et al., 1991](references.md#smith-1991)).
+conduct, 0.01 W/(m K), it was 100.1 K, and 142.5 K without the radiation ([Smith et al., 1991](references.md#smith-1991)). For a board on
+steel spacers, [an example](mesh.md#try-it-a-board-in-a-closed-housing) shows the temperatures and the error of the cameras with and without the cavity.
 
 **Limits of a cavity:**
 

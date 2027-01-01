@@ -5,6 +5,7 @@
 | `stereo-rig*.json` | two cameras on an aluminium bar with a warm board behind it |
 | `closed-frame*` | two cameras on a frame that is held at both ends, with a mesh |
 | `camera-box*` | two cameras in a box with a window, with a mesh of public CAD files |
+| `closed-housing*` | two cameras and a warm board on spacers in a closed housing, with the air inside, a mesh and its drawing |
 | `mesh-step.geo` | makes a mesh of any STEP file with [Gmsh](https://gmsh.info) |
 
 All devices are made up, and nobody has measured them.
