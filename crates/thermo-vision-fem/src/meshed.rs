@@ -11,6 +11,7 @@ use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Material, NodeBody, 
 use thermo_vision_graph::MechanicalTree;
 
 use crate::astray::astray;
+use crate::cavity::{Enclosure, Radiator, enclosures};
 use crate::groups::{data_of, named};
 use crate::map::material_of;
 use crate::{AstrayFrame, FemError, MeshMap, Place};
@@ -31,11 +32,14 @@ pub struct MeshedDevice<'d> {
     pub(crate) mesh: Mesh,
     pub(crate) solids: BTreeMap<String, Solid>,
     pub(crate) films: Vec<FilmPlace<'d>>,
+    /// Cavities that have walls in the mesh, in the order of the device.
+    pub(crate) enclosures: Vec<Enclosure>,
+    pub(crate) radiators: Vec<Radiator>,
     pub(crate) joints: Vec<JointPlace<'d>>,
     /// In the order of the heat sources of the device.
     pub(crate) sources: Vec<SourceOn>,
-    /// Ids of the nodes that have a place, in the order of the device, each with the weights of a mean value.
-    pub(crate) nodes: Vec<(String, Mean)>,
+    /// Ids of the nodes that have a temperature, in the order of the device.
+    pub(crate) nodes: Vec<(String, NodeIn)>,
     /// Ids and surfaces of the frames that have a place, in the order of the device.
     pub(crate) frames: Vec<(String, String)>,
     /// Each part with its material and the nodes of its region.
@@ -65,7 +69,7 @@ pub(crate) struct JointPlace<'d> {
     pub(crate) sides: [Mean; 2],
 }
 
-/// A surface that gives heat to the surroundings.
+/// A surface that gives heat to the surroundings or to a cavity.
 #[derive(Debug, Clone)]
 pub(crate) struct FilmPlace<'d> {
     pub(crate) coupling: &'d Coupling,
@@ -73,7 +77,13 @@ pub(crate) struct FilmPlace<'d> {
     pub(crate) law: Law<'d>,
     /// Zero if it does not radiate.
     pub(crate) emissivity: f64,
+    /// Area in the mesh in m².
+    pub(crate) area: f64,
     pub(crate) mean: Mean,
+    /// Position of the cavity that it faces. Otherwise it faces the room.
+    pub(crate) cavity: Option<usize>,
+    /// Position among the radiators, if it radiates to the walls of a cavity.
+    pub(crate) radiator: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -88,6 +98,15 @@ pub(crate) enum Law<'d> {
 pub(crate) struct SourceOn {
     pub(crate) place: Place,
     pub(crate) size: f64,
+}
+
+/// What a node of the description stands for.
+#[derive(Debug, Clone)]
+pub(crate) enum NodeIn {
+    /// A region or surface.
+    Mesh(Mean),
+    /// The air of a cavity, by its position.
+    Air(usize),
 }
 
 /// Nodes of the mesh with weights that add up to one.
@@ -137,11 +156,6 @@ impl<'d> MeshedDevice<'d> {
     /// Those of [`MeshMap::check`], and every variant of [`FemError`] that names an element or the mesh.
     pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
         let manifest = device.manifest();
-        let mut nodes = manifest.thermal.nodes.iter();
-        if let Some(cavity) = nodes.find(|node| matches!(node.body, NodeBody::Cavity { .. })) {
-            let node = cavity.id.clone();
-            return Err(FemError::Cavity { node });
-        }
         map.check(device)?;
         let poses = if manifest.mechanics.is_some() {
             MechanicalTree::new(device)?.poses(&map.mesh_frame)?
@@ -169,7 +183,7 @@ impl<'d> MeshedDevice<'d> {
                 let coupling = all.find(|coupling| coupling.id() == entry.coupling)?;
                 Some((coupling, entry.surface.as_str()))
             })
-            .partition(|(coupling, _)| [coupling.ends().0, coupling.ends().1].contains(&AMBIENT));
+            .partition(|(coupling, _)| faces_air(coupling));
         for (coupling, name) in couplings.iter().chain(&joints) {
             let surface = find_surface(mesh, "coupling", coupling.id(), name)?;
             let outside = surface
@@ -182,12 +196,12 @@ impl<'d> MeshedDevice<'d> {
                 let other = facet.opposite.map(region);
                 other.is_some_and(|other| other != region(facet.face))
             });
-            let with_ambient = [coupling.ends().0, coupling.ends().1].contains(&AMBIENT);
-            if (with_ambient && !outside) || (!with_ambient && !inside) {
+            let faces_air = faces_air(coupling);
+            if (faces_air && !outside) || (!faces_air && !inside) {
                 return Err(FemError::WrongSide {
                     coupling: coupling.id().to_owned(),
                     surface: (*name).to_owned(),
-                    place: if with_ambient {
+                    place: if faces_air {
                         "on the outside"
                     } else {
                         "between two parts"
@@ -212,6 +226,8 @@ impl<'d> MeshedDevice<'d> {
             mesh_frame: map.mesh_frame.clone(),
             solids: BTreeMap::new(),
             films: Vec::new(),
+            enclosures: Vec::new(),
+            radiators: Vec::new(),
             joints: Vec::new(),
             sources: Vec::new(),
             nodes: Vec::new(),
@@ -236,9 +252,13 @@ impl<'d> MeshedDevice<'d> {
                 surface: surface.to_owned(),
                 law,
                 emissivity,
+                area,
                 mean: surface_mean(&meshed.mesh, "coupling", coupling.id(), surface)?,
+                cavity: None,
+                radiator: None,
             });
         }
+        (meshed.enclosures, meshed.radiators) = enclosures(device, &mut meshed.films)?;
         for (coupling, surface) in joints {
             let area = meshed.area(coupling, surface)?;
             let view = view(&meshed.mesh, "coupling", coupling.id(), surface)?;
@@ -349,6 +369,11 @@ impl<'d> MeshedDevice<'d> {
             self.sources.push(SourceOn { place, size });
         }
         for node in &thermal.nodes {
+            let mut enclosures = self.enclosures.iter();
+            if let Some(cavity) = enclosures.position(|cavity| cavity.id == node.id) {
+                self.nodes.push((node.id.clone(), NodeIn::Air(cavity)));
+                continue;
+            }
             let Some(entry) = map.nodes.iter().find(|entry| entry.node == node.id) else {
                 continue;
             };
@@ -361,7 +386,7 @@ impl<'d> MeshedDevice<'d> {
                     surface_mean(&self.mesh, "node", &node.id, name)?
                 }
             };
-            self.nodes.push((node.id.clone(), mean));
+            self.nodes.push((node.id.clone(), NodeIn::Mesh(mean)));
         }
         let mechanics = self.device.manifest().mechanics.iter();
         for frame in mechanics.flat_map(|mechanics| &mechanics.frames) {
@@ -500,7 +525,7 @@ fn check_parts(device: &Device, map: &MeshMap, mesh: &Mesh) -> Result<(), FemErr
         if let Some(coupling) = all.find(|coupling| coupling.id() == entry.coupling) {
             let (a, b) = coupling.ends();
             let different = part_of(a).is_some_and(|a| part_of(b).is_some_and(|b| a != b));
-            if a != AMBIENT && b != AMBIENT && !different {
+            if !faces_air(coupling) && !different {
                 return Err(FemError::NotBetweenParts {
                     coupling: entry.coupling.clone(),
                 });
@@ -535,6 +560,12 @@ fn check_parts(device: &Device, map: &MeshMap, mesh: &Mesh) -> Result<(), FemErr
         check("frame", &entry.frame, &[part], &surface(&entry.surface))?;
     }
     Ok(())
+}
+
+/// A coupling with the surroundings or with a cavity, whose surface is towards the air.
+fn faces_air(coupling: &Coupling) -> bool {
+    matches!(coupling, Coupling::Surface { .. })
+        || [coupling.ends().0, coupling.ends().1].contains(&AMBIENT)
 }
 
 /// A facet, whichever of its sides comes first.

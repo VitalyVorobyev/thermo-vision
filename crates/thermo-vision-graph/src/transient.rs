@@ -352,10 +352,7 @@ impl ThermalNetwork<'_> {
                     NodeBody::Cavity { volume } => {
                         let thermal = &self.device().manifest().thermal;
                         let temperature = thermal.ambient.reference_temperature.value;
-                        (
-                            Some(air::volumetric_capacity(temperature) * volume),
-                            String::new(),
-                        )
+                        (Some(air::air_capacity(temperature) * volume), String::new())
                     }
                 };
                 capacity.ok_or_else(|| ThermalError::NoCapacity {

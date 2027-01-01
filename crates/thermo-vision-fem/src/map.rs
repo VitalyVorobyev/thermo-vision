@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use thermo_vision_device::{
-    Coupling, Device, DocumentError, Material, Problem, Violation, read_document,
+    Coupling, Device, DocumentError, Material, Node, NodeBody, Problem, Violation, read_document,
 };
 
 use crate::Groups;
@@ -29,11 +29,11 @@ pub struct MeshMap {
     /// The region of each part.
     pub parts: Vec<PartPlace>,
     /// The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the
-    /// surroundings needs a surface on the outside, one between two nodes a surface between two regions.
+    /// surroundings or a cavity needs a surface towards the air, one between two solid nodes a surface between two regions.
     pub couplings: Vec<CouplingPlace>,
     /// Where each heat source releases its power.
     pub sources: Vec<SourcePlace>,
-    /// The places whose mean temperatures the nodes stand for.
+    /// The places whose mean temperatures the nodes stand for. The place of a cavity follows from its surfaces, so it is not listed.
     pub nodes: Vec<NodePlace>,
     /// The faces with which the frames move.
     pub frames: Vec<FramePlace>,
@@ -203,12 +203,15 @@ impl MeshMap {
                 .map(|source| source.id.as_str())
                 .collect(),
         );
+        // The place of a cavity follows from its surfaces.
+        let is_cavity = |node: &&Node| matches!(node.body, NodeBody::Cavity { .. });
+        let solid = thermal.nodes.iter().filter(|node| !is_cavity(node));
         list(
             "nodes",
             "node",
             self.nodes.iter().map(|entry| &entry.node).collect(),
             &left.nodes,
-            thermal.nodes.iter().map(|node| node.id.as_str()).collect(),
+            solid.map(|node| node.id.as_str()).collect(),
         );
         list(
             "frames",
@@ -217,6 +220,21 @@ impl MeshMap {
             &left.frames,
             known,
         );
+
+        for violation in &mut violations {
+            if let Problem::UnknownReference { kind: "node", id } = &violation.problem
+                && thermal
+                    .nodes
+                    .iter()
+                    .filter(is_cavity)
+                    .any(|cavity| cavity.id == *id)
+            {
+                violation.problem = Problem::IsCavity {
+                    node: id.clone(),
+                    rule: "its place follows from its surfaces, so a mesh map does not name it",
+                };
+            }
+        }
 
         let mut regions = BTreeSet::new();
         for (i, entry) in self.parts.iter().enumerate() {

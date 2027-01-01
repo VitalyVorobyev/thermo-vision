@@ -55,7 +55,7 @@ mod transient;
 mod tree;
 mod warning;
 
-pub use air::Coefficient;
+pub use air::{Coefficient, air_capacity};
 pub use cavity::{CavitySurface, cavity_exchange};
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
 pub use response::{

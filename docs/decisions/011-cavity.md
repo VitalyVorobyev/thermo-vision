@@ -38,8 +38,14 @@ a film of 4 W/(m² K) and by 22 % with 0.5, and the radiation of single surfaces
 
 - The flow through a surface depends on both temperatures, and not in the same way, so the matrix of the network is no longer symmetric. Each of its columns is still dominated by the diagonal, so an LU
   factorisation without pivoting is stable, and its pivots are the numbers that the check for too different conductances needs.
-- A mesh gets one more unknown per cavity, the air, whose balance closes the system. `cavity_exchange` gives the $G_{ij}$ between its surfaces, for the mean of $T^4$ over each. Within a
-  surface, the heat per area differs from its mean by $\varepsilon\sigma\,(T^4 - \overline{T^4})$.
+- A mesh gets one more unknown per cavity, the air, and one per radiating wall, the mean of $T^4$, from which the arriving radiation $H_i$ follows with the $G_{ij}$ of `cavity_exchange`. thermo-fem sees a film
+  towards the air and surroundings of the temperature $(H_i/\sigma)^{1/4}$, so nothing is needed upstream. The unknowns are linear in $T^4$: with temperatures instead, Newton's method diverged at 1500 K.
+- Over time, air and $H_i$ are parabolas within a piece, found by repeated runs (Anderson's mean of the runs, and a Broyden matrix kept from piece to piece). Straight lines were about 15 times less accurate in a trial (4.6 mK instead of 0.3). A piece takes 6
+  runs instead of 3.
+- The air over time follows from its own balance, solved with an L-stable method in short steps for the wall means of a run. One delay `C/G` from the balanced temperature was wrong by 1 K for walls of nearly one
+  temperature, because `G` is then only that of conduction.
+- Newton's method with whole steps fails for bare metal inside. Each step must reduce the difference, else a quarter of it is tried, then a step with constant coefficients. The unknown of a film is the difference to its air, because `h` depends
+  on its fourth root. Continuation in the loads was not needed: no failure in 3000 random housings (one-off run of the test `random_housings`, which has 60). The end of the search is judged by the length of the next step: with hardly any heat to the room, everything nearly agrees while the temperatures are still far off. `CavityNotCooled` is judged only from a settled state.
 - The manifest has version 3. Older versions are read as before. A volume that the surfaces cannot enclose is refused.
 
 **Rejected.**

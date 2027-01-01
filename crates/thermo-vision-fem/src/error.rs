@@ -19,13 +19,23 @@ pub enum FemError {
         "the mesh has linear tetrahedra, which bend far too little; make one with quadratic elements"
     )]
     LinearElements,
-    /// The device has a cavity, which finite elements do not compute.
+    /// A wall of a cavity is not in the mesh, but others are. The cavity cannot be computed without it, because all walls exchange heat.
     #[error(
-        "the node `{node}` is a cavity, which cannot be computed on a mesh; without a mesh, the thermal network computes it"
+        "the coupling `{coupling}` is a wall of the cavity `{cavity}` and left out; the other walls are in the mesh, so it needs a place too"
     )]
-    Cavity {
-        /// Id of the node.
-        node: String,
+    CavityWallLeftOut {
+        /// Id of the cavity.
+        cavity: String,
+        /// Id of the coupling.
+        coupling: String,
+    },
+    /// Almost no heat of a cavity reaches the room, so rounding would decide its temperature.
+    #[error(
+        "the walls of the cavity `{cavity}` give less than a ten millionth of their heat to the surroundings, too little to compute its temperature"
+    )]
+    CavityNotCooled {
+        /// Id of the cavity.
+        cavity: String,
     },
     /// A region of the mesh belongs to no part.
     #[error("the region `{region}` of the mesh belongs to no part")]
@@ -155,13 +165,23 @@ pub enum FemError {
         /// Id of the frame.
         datum: String,
     },
-    /// The coefficient of natural convection and the temperature of its surface do not settle.
+    /// Films, air and radiation follow from temperatures, which follow from them. The library found none that agree.
     #[error(
-        "the temperatures of the surfaces with natural convection do not settle; they still change by {change} K"
+        "no temperatures were found that agree with the films, the air and the radiation that follow from them; the best are off by {change} K"
     )]
-    FilmsDoNotSettle {
-        /// The last change in kelvin.
+    DoesNotSettle {
+        /// Largest difference between a temperature and the one that follows from it, in kelvin.
         change: f64,
+    },
+    /// The temperatures over time cannot be followed, not even for a very short time.
+    #[error(
+        "no way was found to follow the temperatures from the time {time} s on, not even for {length} s"
+    )]
+    CourseStops {
+        /// The last time with known temperatures, in seconds.
+        time: f64,
+        /// The shortest length that was tried, in seconds.
+        length: f64,
     },
     /// The loads do not fit the device or are not possible.
     #[error(transparent)]

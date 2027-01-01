@@ -2,27 +2,22 @@ use std::collections::BTreeMap;
 
 use nalgebra::{DMatrix, DVector, Isometry3, Vector3, Vector6};
 use thermo_fem::elastic::{ElasticLoads, ElasticModel, Elastostatics, Support};
-use thermo_fem::linsolve::SparseCholesky;
-use thermo_fem::surface::{RigidFit, SurfaceSample};
-use thermo_fem::thermal::{ConductionModel, SteadyConduction, ThermalLoads, Value};
-use thermo_vision_device::{AMBIENT, Film};
-use thermo_vision_graph::{
-    Coefficient, Influence, Loads, MechanicalTree, Prediction, ThermalResponse, Warning,
-};
+use thermo_fem::surface::RigidFit;
+use thermo_fem::thermal::{ConductionModel, ThermalLoads, Value};
+use thermo_vision_device::AMBIENT;
+use thermo_vision_graph::{Influence, Loads, MechanicalTree, Prediction, ThermalResponse, Warning};
 
+use crate::cavity::Facing;
 use crate::measured::MeasuredCholesky;
-use crate::meshed::{FilmPlace, HOLDS, Law, Mean, view};
+use crate::meshed::{FilmPlace, HOLDS, Mean, NodeIn, view};
 use crate::one_thread::on_one_thread;
+use crate::state::Field;
 use crate::{FemError, MeshedDevice, Place};
 
 /// Any temperature at which all parts fit together. Only differences from it deform the device.
 const STRESS_FREE: f64 = 300.0;
 /// The largest difference from it in the solution, in kelvin. Every change is scaled to it and the motion back.
 const LARGEST_CHANGE: f64 = 100.0;
-
-/// Largest difference in kelvin between the mean temperature that a film assumes and the one that follows. Each round squares it.
-const SETTLED: f64 = 1e-9;
-const MOST_ROUNDS: usize = 50;
 
 /// Memory in bytes besides the factorized elastic problem and the half of it that is needed on the way: matrices, mesh and temperatures.
 const MEMORY_PER_NODE: usize = 16_000;
@@ -35,8 +30,13 @@ const MEMORY_PER_NODE: usize = 16_000;
 /// - **Heat.** Conduction inside the parts, joints with their conductance, films and radiation on the surfaces. Natural convection belongs
 ///   to a whole wall: its coefficient follows from the mean temperature of the surface, and takes heat in proportion to the local
 ///   difference from the ambient temperature.
-///   If a surface has warm and cold places with exactly the mean of the air, which takes a cooled and a heated side, the coefficient has
-///   a kink and the response leaves out its change.
+///   If a surface has warm and cold places with exactly the mean of the air, the coefficient has a kink and the response leaves out its change.
+///   This takes a cooled and a heated side, or a wall of a cavity that neither radiates nor gets heat.
+/// - **Cavities.** The air of each has one temperature, at which it takes as much heat from its walls as it gives to them. Radiation goes from wall to
+///   wall as in the network, see [`cavity_exchange`](thermo_vision_graph::cavity_exchange), for the mean of `T⁴` over each wall. The same radiation
+///   arrives everywhere on a wall, and each of its places emits by its own temperature. So the model is as good as that of the network for walls of
+///   one temperature. It does not know that a warm part of a wall heats mostly what is near. The areas are those of the mesh. All walls of a cavity
+///   need a place in it, or none: then the cavity is left out.
 /// - **Deformation.** Linear elasticity. Parts that share a face are bonded there, also at joints for heat. Three nodes hold the
 ///   device without a force, so nothing outside deforms it.
 /// - **Frames.** Each moves with the rigid motion that fits best to its face. The way between the centre of the face and the origin of
@@ -52,10 +52,10 @@ pub struct MeshedModel<'m> {
     /// `mesh_se3_frame` of each frame in the reference state.
     poses: Vec<Isometry3<f64>>,
     pub(crate) reference: Vec<f64>,
-    /// Mean temperature of the surface of each film in the reference state.
-    reference_film_means: DVector<f64>,
-    /// Its change per unit change of each load, one column per load.
-    film_means: DMatrix<f64>,
+    /// The unknowns of the reference state, see [`Field`].
+    reference_unknowns: DVector<f64>,
+    /// Their change per unit change of each load, one column per load.
+    unknowns: DMatrix<f64>,
     response: ThermalResponse,
     residuals: DMatrix<f64>,
     distances: Vec<f64>,
@@ -70,22 +70,6 @@ pub struct MeshedState {
     pub prediction: Prediction,
     /// What the rigid motion of each frame leaves over of the displacement of its face: root mean square over the area, in metres.
     pub residuals: Vec<f64>,
-}
-
-/// Temperatures at the nodes of the mesh, with what depends on them.
-pub(crate) struct Field<'m> {
-    conduction: SteadyConduction<'m>,
-    pub(crate) temperatures: Vec<f64>,
-    films: Vec<FilmState>,
-    ambient: f64,
-}
-
-/// The coefficient of a film in W/(m² K) and its change with the mean temperature of the surface and with the ambient temperature.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct FilmState {
-    pub(crate) coefficient: f64,
-    per_kelvin: f64,
-    per_kelvin_of_ambient: f64,
 }
 
 /// Heat of the sources by region in W/m³ and by surface in W/m².
@@ -157,7 +141,7 @@ impl<'m> MeshedModel<'m> {
             memory: solver.bytes() / 2 * 3 + meshed.mesh.nodes().len() * MEMORY_PER_NODE,
             datum: datum_position,
             response: ThermalResponse {
-                reference_temperatures: meshed.means(&field.temperatures),
+                reference_temperatures: meshed.means(&field.temperatures, &field.facing.airs),
                 reference_poses: poses.iter().map(|pose| datum_se3_mesh * pose).collect(),
                 datum: datum.to_owned(),
                 frame_ids: meshed.frames.iter().map(|(id, _)| id.clone()).collect(),
@@ -168,28 +152,31 @@ impl<'m> MeshedModel<'m> {
                     motions: DMatrix::zeros(6 * poses.len(), load_ids.len()),
                 },
                 after: Vec::new(),
-                warnings: meshed.warnings(&field.temperatures, field.ambient, false),
+                warnings: meshed.warnings(&field.temperatures, &field.facing, false),
                 node_ids,
                 load_ids,
                 reference_loads,
             },
             residuals: DMatrix::zeros(poses.len(), manifest.thermal.sources.len() + 1),
             reference: Vec::new(),
-            film_means: DMatrix::zeros(meshed.films.len(), manifest.thermal.sources.len() + 1),
-            reference_film_means: meshed.film_means(&field.temperatures),
+            unknowns: DMatrix::zeros(meshed.unknowns(), manifest.thermal.sources.len() + 1),
+            reference_unknowns: meshed.unknowns_of(&field)?,
             distances,
             face_radii,
             poses,
             meshed,
         };
-        let columns = meshed.film_columns(&field, &model.response.reference_loads)?;
+        let influences = meshed.influences(&field, &model.response.reference_loads)?;
+        meshed.check_cooled(&field, &influences)?;
         for load in 0..model.response.load_ids.len() {
             let loads = &model.response.reference_loads;
-            let (change, film_means) = meshed.respond(&field, &columns, loads, load)?;
-            model.film_means.set_column(load, &film_means);
+            let (change, unknowns) = meshed.respond(&field, &influences, loads, load)?;
+            model.unknowns.set_column(load, &unknowns);
             let motions = model.motions(&change)?;
+            let airs = meshed.airs(&unknowns);
+            let means = meshed.means(&change, airs);
             let steady = &mut model.response.steady;
-            for (row, mean) in meshed.means(&change).into_iter().enumerate() {
+            for (row, mean) in means.into_iter().enumerate() {
                 steady.temperatures[(row, load)] = mean;
             }
             for (frame, motion) in motions.relative.iter().enumerate() {
@@ -255,10 +242,10 @@ impl<'m> MeshedModel<'m> {
         let pairs = field.temperatures.iter().zip(&self.reference);
         let change: Vec<f64> = pairs.map(|(now, then)| now - then).collect();
         let motions = self.motions(&change)?;
-        let temperatures = self.meshed.means(&field.temperatures);
+        let temperatures = self.meshed.means(&field.temperatures, &field.facing.airs);
         let warnings = self
             .meshed
-            .warnings(&field.temperatures, field.ambient, false);
+            .warnings(&field.temperatures, &field.facing, false);
         Ok(MeshedState {
             prediction: Prediction::new(temperatures, motions.relative, warnings),
             residuals: motions.residuals,
@@ -267,22 +254,19 @@ impl<'m> MeshedModel<'m> {
 
     pub(crate) fn settled(&self, loads: &Loads) -> Result<Field<'_>, FemError> {
         // The linear response is a good start. Far away from the reference state it may be a bad one, or not possible at all.
-        let predicted = self.predicted_film_means(loads);
-        self.meshed.temperatures(loads, predicted).or_else(|_| {
-            let at_ambient = self.meshed.all_at(loads.ambient_temperature);
-            self.meshed.temperatures(loads, at_ambient)
-        })
+        let predicted = self.predicted_unknowns(loads);
+        self.meshed.temperatures(loads, predicted)
     }
 
-    fn predicted_film_means(&self, loads: &Loads) -> DVector<f64> {
+    fn predicted_unknowns(&self, loads: &Loads) -> DVector<f64> {
         let reference = &self.response.reference_loads;
         let ambient = loads.ambient_temperature - reference.ambient_temperature;
         let powers = loads.source_powers.iter().zip(&reference.source_powers);
         let changes = std::iter::once(ambient).chain(powers.map(|(new, old)| new - old));
-        let columns = self.film_means.column_iter().zip(changes);
+        let columns = self.unknowns.column_iter().zip(changes);
         columns.fold(
-            self.reference_film_means.clone(),
-            |means, (column, change)| means + column * change,
+            self.reference_unknowns.clone(),
+            |unknowns, (column, change)| unknowns + column * change,
         )
     }
 
@@ -360,9 +344,13 @@ impl MeshedDevice<'_> {
         })
     }
 
-    /// Mean temperature of each node.
-    pub(crate) fn means(&self, field: &[f64]) -> Vec<f64> {
-        self.nodes.iter().map(|(_, mean)| mean.of(field)).collect()
+    /// Mean temperature of each node, or its change. `airs` has that of the air in each cavity.
+    pub(crate) fn means(&self, field: &[f64], airs: &[f64]) -> Vec<f64> {
+        let nodes = self.nodes.iter().map(|(_, node)| match node {
+            NodeIn::Mesh(mean) => mean.of(field),
+            NodeIn::Air(cavity) => airs[*cavity],
+        });
+        nodes.collect()
     }
 
     /// The elastic bodies, held at three nodes in six directions.
@@ -397,149 +385,15 @@ impl MeshedDevice<'_> {
         })
     }
 
-    /// The temperatures that the device reaches when the loads stay constant.
-    ///
-    /// The coefficient of a film belongs to the mean temperature of its surface. Newton's method finds the means that agree with the field
-    /// they lead to.
-    ///
-    /// `start` has the means to begin with. They only decide how many rounds it takes.
-    fn temperatures(&self, loads: &Loads, start: DVector<f64>) -> Result<Field<'_>, FemError> {
-        loads.check_for(self.device)?;
-        let ambient = loads.ambient_temperature;
-        let mut means = start;
-        let mut change = f64::INFINITY;
-        for _ in 0..MOST_ROUNDS {
-            let films = self.films.iter().zip(&means);
-            let films: Vec<FilmState> = films
-                .map(|(film, &mean)| film.state(mean, ambient))
-                .collect();
-            let conduction = SteadyConduction::new(
-                &self.mesh,
-                &self.conduction(films.iter().map(|film| film.coefficient)),
-                &SparseCholesky,
-            )?;
-            let given = self.loads(|_| Value::Uniform(ambient), ambient, &loads.source_powers);
-            let temperatures = conduction.solve(&given)?.values;
-            let difference = self.film_means(&temperatures) - &means;
-            let field = Field {
-                conduction,
-                temperatures,
-                films,
-                ambient,
-            };
-            change = difference.amax();
-            if change <= SETTLED || !self.films.iter().any(FilmPlace::depends_on_temperature) {
-                return Ok(field);
-            }
-            let columns = self.film_columns(&field, loads)?;
-            means += self.with_films(&field, &columns, &difference, 0.0)?;
-        }
-        Err(FemError::FilmsDoNotSettle { change })
-    }
-
-    /// Change of the temperatures in a state per unit change of one load: the ambient temperature, or a heat source.
-    ///
-    /// `columns` are those of [`Self::film_columns`]. The second result has the change of the mean temperature of each film.
-    fn respond(
-        &self,
-        field: &Field<'_>,
-        columns: &[Vec<f64>],
-        loads: &Loads,
-        load: usize,
-    ) -> Result<(Vec<f64>, DVector<f64>), FemError> {
-        let ambient = if load == 0 { 1.0 } else { 0.0 };
-        let mut powers = vec![0.0; self.sources.len()];
-        if load > 0 {
-            powers[load - 1] = 1.0;
-        }
-        // With constant coefficients of the films.
-        let change = self.loads(|_| Value::Uniform(ambient), ambient, &powers);
-        let mut change = field.respond(self, loads, &change)?;
-        let means = self.with_films(field, columns, &self.film_means(&change), ambient)?;
-        for ((column, film), mean) in columns.iter().zip(&field.films).zip(&means) {
-            let coefficient = film.per_kelvin * mean + film.per_kelvin_of_ambient * ambient;
-            for (change, column) in change.iter_mut().zip(column) {
-                *change += coefficient * column;
-            }
-        }
-        Ok((change, means))
-    }
-
-    /// Change of all temperatures per unit of the coefficient of each film. Empty for a film whose coefficient cannot change.
-    fn film_columns(&self, field: &Field<'_>, loads: &Loads) -> Result<Vec<Vec<f64>>, FemError> {
-        let mut columns = Vec::with_capacity(self.films.len());
-        for (index, (place, film)) in self.films.iter().zip(&field.films).enumerate() {
-            if film.per_kelvin == 0.0 && film.per_kelvin_of_ambient == 0.0 {
-                columns.push(Vec::new());
-                continue;
-            }
-            // A larger coefficient takes heat in proportion to the local difference from the ambient temperature.
-            let lookup = Lookup::new(self, place, &field.temperatures)?;
-            let less = |at: [f64; 3]| (field.ambient - lookup.at(at)) / film.coefficient;
-            let change = self.loads(
-                |other| {
-                    if other == index {
-                        Value::Function(&less)
-                    } else {
-                        Value::Uniform(0.0)
-                    }
-                },
-                0.0,
-                &vec![0.0; self.sources.len()],
-            );
-            columns.push(field.respond(self, loads, &change)?);
-        }
-        Ok(columns)
-    }
-
-    /// The change of the mean temperature of each film, with the effect of the changing coefficients.
-    ///
-    /// `constant` is the same for constant coefficients. The coefficient of one film is one number, so as many unknowns are left as there are
-    /// films.
-    fn with_films(
-        &self,
-        field: &Field<'_>,
-        columns: &[Vec<f64>],
-        constant: &DVector<f64>,
-        ambient: f64,
-    ) -> Result<DVector<f64>, FemError> {
-        let mut matrix = DMatrix::identity(self.films.len(), self.films.len());
-        let mut right = constant.clone();
-        for (index, (column, film)) in columns.iter().zip(&field.films).enumerate() {
-            if !column.is_empty() {
-                let means = self.film_means(column);
-                right += &means * (film.per_kelvin_of_ambient * ambient);
-                let mut of_film = matrix.column_mut(index);
-                of_film -= means * film.per_kelvin;
-            }
-        }
-        let means = matrix.lu().solve(&right);
-        means.ok_or(FemError::FilmsDoNotSettle {
-            change: f64::INFINITY,
-        })
-    }
-
-    fn all_at(&self, temperature: f64) -> DVector<f64> {
-        DVector::from_element(self.films.len(), temperature)
-    }
-
-    pub(crate) fn film_means(&self, field: &[f64]) -> DVector<f64> {
-        DVector::from_iterator(
-            self.films.len(),
-            self.films.iter().map(|film| film.mean.of(field)),
-        )
-    }
-
     /// What is doubtful about the couplings and the materials at these temperatures. Heat capacities matter only for changes over time.
-    pub(crate) fn warnings(&self, field: &[f64], ambient: f64, over_time: bool) -> Vec<Warning> {
+    pub(crate) fn warnings(&self, field: &[f64], facing: &Facing, over_time: bool) -> Vec<Warning> {
         let of = |mean: &Mean| mean.of(field);
-        let films = self
-            .films
-            .iter()
-            .flat_map(|film| Warning::of_coupling(film.coupling, &[of(&film.mean)], ambient));
+        let films = self.films.iter().flat_map(|film| {
+            Warning::of_coupling(film.coupling, &[of(&film.mean)], facing.air(film))
+        });
         let joints = self.joints.iter().flat_map(|joint| {
             let [one, other] = &joint.sides;
-            Warning::of_coupling(joint.coupling, &[of(one), of(other)], ambient)
+            Warning::of_coupling(joint.coupling, &[of(one), of(other)], facing.room)
         });
         let parts = self.parts.iter().flat_map(|(part, material, nodes)| {
             let temperatures = nodes.iter().map(|&node| field[node]);
@@ -576,11 +430,11 @@ impl MeshedDevice<'_> {
         }
     }
 
-    /// Loads with an ambient temperature for each film by its position.
-    fn loads<'v>(
+    /// Loads with the temperature of the air and of the surroundings for each film.
+    pub(crate) fn loads<'v>(
         &self,
-        films: impl Fn(usize) -> Value<'v>,
-        surroundings: f64,
+        air: impl Fn(&FilmPlace<'_>) -> Value<'v>,
+        surroundings: impl Fn(&FilmPlace<'_>) -> Value<'v>,
         powers: &[f64],
     ) -> ThermalLoads<'v> {
         let Densities { volumes, areas } = self.densities(powers);
@@ -593,25 +447,24 @@ impl MeshedDevice<'_> {
         ThermalLoads {
             fluxes: uniform(areas),
             sources: uniform(volumes),
-            ..self.surroundings(films, Value::Uniform(surroundings))
+            ..self.surroundings(air, surroundings)
         }
     }
 
     /// Temperatures outside of the device, without heat sources.
     pub(crate) fn surroundings<'v>(
         &self,
-        films: impl Fn(usize) -> Value<'v>,
-        surroundings: Value<'v>,
+        air: impl Fn(&FilmPlace<'_>) -> Value<'v>,
+        surroundings: impl Fn(&FilmPlace<'_>) -> Value<'v>,
     ) -> ThermalLoads<'v> {
         let places = self.films.iter();
         let radiating = places.clone().filter(|film| film.emissivity > 0.0);
         ThermalLoads {
             ambient: places
-                .enumerate()
-                .map(|(index, place)| (place.surface.clone(), films(index)))
+                .map(|film| (film.surface.clone(), air(film)))
                 .collect(),
             surroundings: radiating
-                .map(|film| (film.surface.clone(), surroundings))
+                .map(|film| (film.surface.clone(), surroundings(film)))
                 .collect(),
             ..Default::default()
         }
@@ -628,117 +481,5 @@ impl MeshedDevice<'_> {
             *densities.entry(name.clone()).or_default() += power / source.size;
         }
         all
-    }
-}
-
-impl Field<'_> {
-    fn respond(
-        &self,
-        meshed: &MeshedDevice<'_>,
-        loads: &Loads,
-        change: &ThermalLoads<'_>,
-    ) -> Result<Vec<f64>, FemError> {
-        let ambient = loads.ambient_temperature;
-        let state = meshed.loads(|_| Value::Uniform(ambient), ambient, &loads.source_powers);
-        Ok(self
-            .conduction
-            .respond(&state, &self.temperatures, change)?
-            .values)
-    }
-}
-
-impl FilmPlace<'_> {
-    pub(crate) fn depends_on_temperature(&self) -> bool {
-        matches!(self.law, Law::Film(Film::Natural { .. }))
-    }
-
-    pub(crate) fn state(&self, surface: f64, ambient: f64) -> FilmState {
-        let film = match self.law {
-            Law::Constant(coefficient) => {
-                return FilmState {
-                    coefficient,
-                    per_kelvin: 0.0,
-                    per_kelvin_of_ambient: 0.0,
-                };
-            }
-            Law::Film(film) => Coefficient::of_film(film, surface, ambient),
-        };
-        // The slopes of the heat flow contain the coefficient itself and its change times this difference. Without a difference, the
-        // correlation has no slope: the coefficient grows with a root of the difference. For a surface of one temperature this has
-        // no effect, because no heat flows. For others it is a limit of the response, see `MeshedModel`.
-        let difference = surface - ambient;
-        let slope = |change: f64| {
-            if difference == 0.0 {
-                0.0
-            } else {
-                change / difference
-            }
-        };
-        FilmState {
-            coefficient: film.secant,
-            per_kelvin: slope(film.tangent - film.secant),
-            per_kelvin_of_ambient: slope(film.secant - film.ambient_tangent),
-        }
-    }
-}
-
-/// The values of a field on a surface at the points where the solver integrates loads.
-///
-/// The solver asks for a load by the position only. The points are sorted along a direction that is not special in any device, so few of them
-/// share a place in this order.
-struct Lookup {
-    points: Vec<(f64, [f64; 3], f64)>,
-    /// Two positions that are closer than this are the same point.
-    tolerance: f64,
-}
-
-impl Lookup {
-    const DIRECTION: [f64; 3] = [0.537_234_1, 0.716_893_3, 0.444_018_7];
-
-    fn new(
-        meshed: &MeshedDevice<'_>,
-        place: &FilmPlace<'_>,
-        field: &[f64],
-    ) -> Result<Self, FemError> {
-        let (element, id) = ("coupling", place.coupling.id());
-        let view = view(&meshed.mesh, element, id, &place.surface)?;
-        let value = |sample: &SurfaceSample| {
-            let value = view.value(field, sample.point);
-            let value = value.map_err(|error| FemError::Surface {
-                element,
-                id: id.to_owned(),
-                error,
-            })?;
-            Ok((Self::order(sample.position), sample.position, value))
-        };
-        let samples = view.samples();
-        let points: Result<Vec<_>, FemError> = samples.iter().map(value).collect();
-        let mut points = points?;
-        points.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let sizes = points.iter().flat_map(|(_, at, _)| at.map(f64::abs));
-        let tolerance = 1e-12 * sizes.fold(0.0, f64::max);
-        Ok(Self { points, tolerance })
-    }
-
-    fn order(at: [f64; 3]) -> f64 {
-        at.iter().zip(Self::DIRECTION).map(|(x, d)| x * d).sum()
-    }
-
-    /// The value at a point of the integration. Elsewhere not a number, which the solver refuses.
-    fn at(&self, at: [f64; 3]) -> f64 {
-        let order = Self::order(at);
-        let first = self
-            .points
-            .partition_point(|point| point.0 < order - 2.0 * self.tolerance);
-        let near = self.points[first..].iter();
-        near.take_while(|point| point.0 <= order + 2.0 * self.tolerance)
-            .find(|point| {
-                point
-                    .1
-                    .iter()
-                    .zip(at)
-                    .all(|(a, b)| (a - b).abs() <= self.tolerance)
-            })
-            .map_or(f64::NAN, |point| point.2)
     }
 }
