@@ -6,22 +6,18 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 4, compensation
+## Now: phase 5, browser studio
 
-How well can a few temperature sensors correct a stereo measurement, where should they sit, and what stays? Everything is computed, so the answer is about the design of a
-compensation, not about a device: the "truth" is the full model for a device drawn from the ranges of its manifest, and the compensation only knows the nominal device or calibration runs.
+An engineer opens a page, changes a load or a value of the device, and sees at once which cause moves the measurement and by how much. The page calculates nothing itself: the library runs in the browser as wasm and returns the
+same JSON as the program with `--json`. Components come from lab-ui. It is published with the book, as static files. No new public package: the wasm crate and the page are private.
 
-Two findings of phase 3 shape it. Switching heat sources is not linear in the loads, but motions are linear in the *temperatures*, so sensors avoid the largest error of the linear budget. And one input, how the focal length
-changes with the temperature of the lens, causes 70 % of the uncertainty of the example: a compensation from nominal values must be compared with one fitted to calibration runs.
+What phase 4 taught, for the page:
 
-**Gate** (A): error on load histories that were not used for the fit, among them a warm-up and an ambient step, for a device that differs from the nominal one; the remaining error never below the
-non-repeatable part (D-007).
+- A budget takes 10 ms, with its interval 0.15 s, a compensation study 10 s or more. So everything long runs in a worker, which the user can stop.
+- Results from few draws look more certain than they are. The page shows the interval and the number of devices with each result, not only the median.
+- Everything is computed. The page says so where the numbers are, as the program does.
 
-## Phase 5, browser studio
-
-The same kernel in wasm, sliders for loads, a 3D view, error maps, the budget chart. UI components come from lab-ui.
-
-**Gate**: the studio shows the numbers of the CLI for the same manifest; the demo runs on the book's site.
+**Gate**: for the example and for a changed device, the studio shows the numbers of the program, compared as JSON by a test; the page runs on the book's site, tested in a browser.
 
 ## Phase 6, FEM tier
 
