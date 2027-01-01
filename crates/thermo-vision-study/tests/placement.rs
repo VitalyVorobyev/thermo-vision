@@ -285,13 +285,13 @@ fn the_table_in_the_book() {
     };
     // The chosen set: median and what one device in ten exceeds. Then the medians of the best, the middle and the worst set.
     let expected = [
-        [16.8, 29.0, 16.8, 29.8, 49.1],
-        [9.2, 20.6, 8.3, 16.2, 34.3],
-        [3.5, 4.8, 3.3, 12.8, 28.2],
-        [2.0, 2.7, 2.0, 6.6, 19.2],
-        [1.4, 1.9, 1.4, 4.5, 14.8],
-        [1.3, 1.8, 1.3, 1.4, 10.0],
-        [1.3, 1.8, 1.3, 1.3, 1.3],
+        [17.0, 25.7, 17.0, 29.3, 49.3],
+        [9.7, 18.8, 8.8, 16.6, 32.2],
+        [3.6, 5.2, 3.5, 12.8, 26.3],
+        [2.0, 2.5, 1.9, 6.9, 18.5],
+        [1.3, 1.9, 1.3, 4.6, 15.0],
+        [1.3, 1.8, 1.2, 1.3, 9.6],
+        [1.2, 1.7, 1.2, 1.2, 1.2],
     ];
     for ((size, &set), expected) in (1..).zip(&chosen).zip(expected) {
         let all = |errors: &[f64]| of_size(errors, size, &|_| true);
@@ -303,7 +303,7 @@ fn the_table_in_the_book() {
     }
 
     // The chosen set against the best one of the device, for two to five thermometers.
-    for (size, expected) in (2..).zip([1.6, 1.2, 1.0, 1.0]) {
+    for (size, expected) in (2..).zip([1.6, 1.3, 1.0, 1.0]) {
         let ratio = summary(&|errors| errors[chosen[size as usize - 1]] / best(errors, size));
         near(&ratio, &[1.0, expected]);
     }
@@ -315,7 +315,7 @@ fn the_table_in_the_book() {
             .filter(|&(size, set)| errors[set] / best(errors, size) < 1.001)
             .count();
     }
-    assert_eq!((same, 5 * DEVICES), (168, 200));
+    assert_eq!((same, 5 * DEVICES), (170, 200));
 
     // The chosen three have both cameras. In the median, they beat each set of five without one of these.
     let node = |name| 1 << NODES.iter().position(|node| *node == name).unwrap();
@@ -327,13 +327,13 @@ fn the_table_in_the_book() {
         .collect();
     let smallest = lacking.iter().copied().fold(f64::INFINITY, f64::min);
     assert_eq!(lacking.len(), 11);
-    near(&[smallest], &[6.7]);
+    near(&[smallest], &[6.6]);
     // The fourth: the board, or the left of the bar.
     for (name, expected) in [
         ("board", 2.0),
-        ("bar_left_back", 2.5),
-        ("bar_left_front", 2.5),
-        ("bar_right_back", 3.5),
+        ("bar_left_back", 2.3),
+        ("bar_left_front", 2.4),
+        ("bar_right_back", 3.6),
     ] {
         near(
             &summary(&|errors| errors[chosen[2] | node(name)])[..1],
@@ -376,7 +376,7 @@ fn the_order_with_other_runs() {
         assert!(order[1..3].contains(&"camera_left") && order[1..3].contains(&"camera_right"));
         left_second += u32::from(order[1] == "camera_left");
     }
-    assert_eq!(left_second, 39);
+    assert_eq!(left_second, 37);
 }
 
 /// The sets of the first, the first two, … thermometers of an order, as bits.

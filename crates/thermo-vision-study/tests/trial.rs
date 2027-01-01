@@ -87,6 +87,7 @@ fn runs_within_the_conditions() {
     let is_on = |loads: &Loads, source: usize| (0.7..=1.3).contains(&part(loads, source));
     let mut turned_on = 0;
     let mut places = Vec::new();
+    let mut all_times = Vec::new();
     for run in &runs {
         let [before, after] = run.history.as_slice() else {
             panic!("two entries")
@@ -135,6 +136,8 @@ fn runs_within_the_conditions() {
             let place = ((time / 14_400.0).sqrt() * 11.0).fract();
             places.push(place);
         }
+        assert!(all_times.iter().all(|times| *times != &run.times[1..]));
+        all_times.push(&run.times[1..]);
         // Each source has a power of its own.
         let on = if is_on(before, 0) { before } else { after };
         assert_ne!(part(on, 0), part(after, 1));
@@ -281,19 +284,13 @@ fn a_denser_look() {
         states: 8,
         ..conditions()
     };
-    let mut squares = [0.0; 2];
-    for seed in [1, 2, 3, 4, 5, 6] {
-        let Ok(device) = random_device(&nominal, seed) else {
-            continue;
-        };
+    let squares_of = |seed: u64| -> Option<[f64; 2]> {
+        let device = random_device(&nominal, seed).ok()?;
         let model = LinearModel::new(&device, "rig", &[]).unwrap();
-        let rig = RigModel::new(&device, model.response()).unwrap();
+        let rig = RigModel::new(&device, model.response()).ok()?;
         let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
-        let thermometers = Thermometers::new(
-            &rig,
-            &["bar_right_front", "camera_left", "camera_right", "board"],
-        )
-        .unwrap();
+        let nodes = ["bar_right_front", "camera_left", "camera_right", "board"];
+        let thermometers = Thermometers::new(&rig, &nodes).unwrap();
         let observe = |runs: &[Run]| -> Vec<ObservedState> {
             let states = runs.iter().map(|run| run.observe(&model, &thermometers));
             states.collect::<Result<Vec<_>, _>>().unwrap().concat()
@@ -301,19 +298,23 @@ fn a_denser_look() {
         let draw = |seed| Run::draw(&nominal, &events, &conditions, 2, seed).unwrap();
         let estimator = DriftEstimator::fit(&observe(&draw(100 + seed)), NOISE).unwrap();
         let new = draw(200 + seed);
+        // The settled state keeps its weight, and each of the seven sections has ten states instead of one.
         let mut dense = new.clone();
+        let sections = (0..70).map(|i| 14_400.0 * ((f64::from(i) + 0.5) / 70.0).powi(2));
+        let times: Vec<_> = [0.0; 10].into_iter().chain(sections).collect();
         for run in &mut dense {
-            run.times = (0..60)
-                .map(|i| 14_400.0 * (f64::from(i) / 59.0).powi(2))
-                .collect();
+            run.times.clone_from(&times);
         }
-        for (squares, runs) in squares.iter_mut().zip([new, dense]) {
+        Some([new, dense].map(|runs| {
             let judged = Judgement::new(&pair, &estimator, &observe(&runs), &corners(), NOISE);
-            *squares += judged.unwrap().after.norm_squared();
-        }
-    }
-    let ratio = (squares[1] / squares[0]).sqrt();
-    assert!((0.85..1.18).contains(&ratio), "{ratio}");
+            judged.unwrap().after.norm_squared()
+        }))
+    };
+    let squares: Vec<_> = (1..=24).filter_map(squares_of).collect();
+    assert!(squares.len() >= 20, "{}", squares.len());
+    let [few, many] = [0, 1].map(|i| squares.iter().map(|squares| squares[i]).sum::<f64>());
+    let ratio = (many / few).sqrt();
+    assert!((0.9..1.1).contains(&ratio), "{ratio}");
 }
 
 /// The tables in the book: depth error in micrometres for devices drawn from the ranges of the example, each with runs of its own.
@@ -418,98 +419,98 @@ fn the_tables_in_the_book() {
         .map(|event| better(9, 8, event))
         .collect();
     assert!(
-        (10..=20).contains(&counts[0]) && counts[1..].iter().all(|&count| count >= 22),
+        (10..=20).contains(&counts[0]) && counts[1..].iter().all(|&count| count >= 20),
         "{counts:?}"
     );
     let expected: [&[[f64; 2]]; 10] = [
         &[
-            [199.3, 283.3],
-            [110.2, 204.7],
-            [122.9, 206.7],
-            [145.8, 247.2],
-            [108.8, 280.2],
-            [115.9, 243.0],
+            [195.2, 283.2],
+            [136.7, 242.0],
+            [109.7, 258.4],
+            [120.9, 244.7],
+            [148.8, 238.1],
+            [144.5, 295.3],
         ],
         &[
-            [48.1, 68.5],
-            [40.7, 67.6],
-            [27.5, 53.1],
-            [28.7, 50.1],
-            [33.6, 64.4],
-            [67.6, 120.5],
-            [34.3, 65.1],
+            [45.7, 82.5],
+            [42.9, 66.7],
+            [25.5, 73.5],
+            [28.1, 76.7],
+            [30.7, 64.0],
+            [78.1, 128.6],
+            [38.2, 100.2],
         ],
         &[
-            [27.2, 40.0],
-            [22.1, 41.4],
-            [21.4, 37.8],
-            [16.5, 36.9],
-            [22.5, 47.6],
-            [57.0, 118.8],
-            [28.7, 62.3],
+            [28.1, 38.5],
+            [23.2, 39.4],
+            [24.1, 53.7],
+            [23.2, 44.7],
+            [20.8, 50.3],
+            [73.4, 127.5],
+            [37.9, 63.0],
         ],
         &[
-            [42.4, 60.8],
-            [25.4, 47.1],
-            [20.2, 37.1],
-            [20.4, 39.2],
-            [25.5, 56.2],
-            [60.9, 114.6],
-            [35.0, 62.2],
+            [37.1, 52.0],
+            [25.6, 66.5],
+            [24.1, 41.6],
+            [23.0, 55.1],
+            [21.7, 50.7],
+            [71.4, 114.9],
+            [37.2, 63.8],
         ],
         &[
-            [33.0, 48.9],
-            [34.7, 59.9],
-            [20.3, 43.4],
-            [18.3, 41.2],
-            [26.1, 42.3],
-            [28.4, 67.3],
-            [27.7, 82.3],
+            [37.0, 50.6],
+            [36.0, 55.2],
+            [21.2, 45.8],
+            [16.6, 48.2],
+            [19.5, 58.2],
+            [30.2, 53.6],
+            [37.0, 72.5],
         ],
         &[
-            [14.6, 21.2],
-            [15.3, 23.4],
-            [8.5, 18.8],
-            [5.9, 24.8],
-            [12.1, 27.7],
-            [14.7, 68.7],
-            [13.8, 36.3],
+            [13.8, 25.3],
+            [15.2, 23.7],
+            [11.3, 23.8],
+            [4.5, 13.5],
+            [13.5, 26.4],
+            [14.6, 40.8],
+            [16.3, 46.4],
         ],
         &[
-            [11.7, 20.3],
-            [16.4, 28.5],
-            [7.0, 19.5],
-            [4.9, 15.7],
-            [11.1, 24.0],
-            [13.6, 48.8],
-            [12.2, 32.6],
+            [12.3, 20.4],
+            [17.1, 26.9],
+            [9.7, 18.7],
+            [7.7, 13.7],
+            [10.2, 18.3],
+            [20.7, 42.6],
+            [10.2, 20.7],
         ],
         &[
-            [23.9, 39.9],
-            [31.7, 52.8],
-            [15.3, 48.7],
-            [16.0, 33.6],
-            [19.1, 42.8],
-            [16.0, 58.5],
-            [16.4, 36.2],
+            [24.7, 45.7],
+            [31.3, 52.6],
+            [14.9, 45.4],
+            [14.6, 44.2],
+            [15.0, 51.1],
+            [22.0, 41.8],
+            [15.4, 63.6],
         ],
         &[
             [3.1, 3.8],
-            [2.9, 5.2],
-            [1.7, 4.2],
-            [1.7, 3.1],
-            [4.7, 8.9],
-            [2.9, 9.3],
-            [2.4, 4.9],
+            [3.5, 5.3],
+            [1.7, 3.7],
+            [1.5, 2.8],
+            [5.2, 9.3],
+            [2.7, 4.9],
+            [2.2, 5.7],
         ],
         &[
-            [2.2, 2.8],
-            [3.3, 4.6],
-            [1.2, 1.8],
-            [1.2, 1.5],
-            [4.0, 5.4],
-            [1.7, 2.4],
-            [1.6, 2.3],
+            [2.1, 2.7],
+            [3.4, 4.9],
+            [1.3, 1.8],
+            [1.2, 2.0],
+            [3.5, 6.1],
+            [1.6, 2.2],
+            [1.5, 2.3],
         ],
     ];
     for (row, expected) in expected.into_iter().enumerate() {

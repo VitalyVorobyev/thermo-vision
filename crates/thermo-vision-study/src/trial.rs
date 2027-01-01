@@ -89,6 +89,8 @@ impl Run {
     ) -> Result<Vec<Self>, CompensationError> {
         conditions.check()?;
         let mut generator = Generator::new(seed);
+        // A stream of its own for the times, so that the loads do not depend on the number of states.
+        let mut moments = Generator::new(!seed);
         let mut runs = Vec::new();
         for event in events {
             let switched = match event {
@@ -117,6 +119,7 @@ impl Run {
                     switched,
                     conditions,
                     &mut generator,
+                    &mut moments,
                 ));
             }
         }
@@ -129,6 +132,7 @@ impl Run {
         switched: Option<usize>,
         conditions: &Conditions,
         generator: &mut Generator,
+        moments: &mut Generator,
     ) -> Self {
         let mut within = |[low, high]: [f64; 2]| low + (high - low) * generator.probability();
         let mut after = Loads::reference(device);
@@ -157,7 +161,7 @@ impl Run {
         };
         let last = conditions.states - 1;
         let times = (0..=last).map(|i| {
-            let earlier = if i == 0 { 0.0 } else { within([0.0, 1.0]) };
+            let earlier = if i == 0 { 0.0 } else { moments.probability() };
             let part = (f64::from(i) - earlier) / f64::from(last);
             conditions.duration * part * part
         });

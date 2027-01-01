@@ -89,7 +89,7 @@ An estimator always looks good on the states of its fit. So the library judges i
 a single source goes on or off. Room temperature and powers are drawn at random from stated ranges.
 
 Each run is looked at at times of its own, more densely at the beginning. This matters more than it seems: if all runs are looked at at the same times after the event, the estimator only has to be right at these. With four thermometers, the error *between* these times was nearly twice as large as at them. The same holds for a
-real calibration: measure all the time, or at other times in each run.
+real device: check a calibration at other times than those of its fit, or the error seems too small.
 
 No real device is measured here. Another device plays its part: all quantities of the [manifest](manifest.md) are drawn from their ranges. The estimator knows either only the nominal model, or runs of this device.
 
@@ -98,16 +98,16 @@ depth error in µm, as root of the mean square over a run and the corners of the
 
 | New run | No correction | Fitted to the nominal model | Fitted to six warm-ups of the device | Fitted to six different runs of the device |
 |---|---|---|---|---|
-| warm-up | 199.3 (283.3) | 31.7 (52.8) | 2.9 (5.2) | 3.3 (4.6) |
-| step of the room temperature | 110.2 (204.7) | 15.3 (48.7) | 1.7 (4.2) | 1.2 (1.8) |
-| ramp of the room temperature | 122.9 (206.7) | 16.0 (33.6) | 1.7 (3.1) | 1.2 (1.5) |
-| board on or off | 145.8 (247.2) | 19.1 (42.8) | 4.7 (8.9) | 4.0 (5.4) |
-| left camera on or off | 108.8 (280.2) | 16.0 (58.5) | 2.9 (9.3) | 1.7 (2.4) |
-| right camera on or off | 115.9 (243.0) | 16.4 (36.2) | 2.4 (4.9) | 1.6 (2.3) |
+| warm-up | 195.2 (283.2) | 31.3 (52.6) | 3.5 (5.3) | 3.4 (4.9) |
+| step of the room temperature | 136.7 (242.0) | 14.9 (45.4) | 1.7 (3.7) | 1.3 (1.8) |
+| ramp of the room temperature | 109.7 (258.4) | 14.6 (44.2) | 1.5 (2.8) | 1.2 (2.0) |
+| board on or off | 120.9 (244.7) | 15.0 (51.1) | 5.2 (9.3) | 3.5 (6.1) |
+| left camera on or off | 148.8 (238.1) | 22.0 (41.8) | 2.7 (4.9) | 1.6 (2.2) |
+| right camera on or off | 144.5 (295.3) | 15.4 (63.6) | 2.2 (5.7) | 1.5 (2.3) |
 
 - **A fit to the device itself is worth the effort.** It beats the nominal model on nearly every device. The model does not know how the focal length of *this* lens changes, the
   [largest uncertainty](uncertainty.md#the-example-rig) of the rig.
-- **Variety in the fit counts.** Six warm-ups already remove most of the error. Six runs of different kinds leave clearly less when the room changes or a source is switched, on about three devices of four. For a new warm-up, they are no better.
+- **Variety in the fit counts.** Six warm-ups already remove most of the error. Six runs of different kinds leave less when the room changes or a source is switched, on about seven devices of ten. For a new warm-up, they are no better.
 - **Few runs are a matter of luck.** If a source only goes *on* in the runs of the fit, the settled state without it may be missing. The fit then guesses it from the others. Look at the settled state before each run too, as here, and let each
   source go on *and* off.
 
@@ -115,11 +115,11 @@ The second question is how many thermometers it takes. Here the fit has six diff
 
 | Thermometers | Same runs as in the fit | New warm-up | New: left camera on or off | New: right camera on or off |
 |---|---|---|---|---|
-| left camera | 42.4 (60.8) | 25.4 (47.1) | 60.9 (114.6) | 35.0 (62.2) |
-| both cameras | 11.7 (20.3) | 16.4 (28.5) | 13.6 (48.8) | 12.2 (32.6) |
-| both cameras, front of the bar on both sides | 2.2 (2.8) | 3.3 (4.6) | 1.7 (2.4) | 1.6 (2.3) |
+| left camera | 37.1 (52.0) | 25.6 (66.5) | 71.4 (114.9) | 37.2 (63.8) |
+| both cameras | 12.3 (20.4) | 17.1 (26.9) | 20.7 (42.6) | 10.2 (20.7) |
+| both cameras, front of the bar on both sides | 2.1 (2.7) | 3.4 (4.9) | 1.6 (2.2) | 1.5 (2.3) |
 
-**With few thermometers, the error in the runs of the fit deceives.** Take a single one, on the left camera. If this camera is switched alone, the error is about 1.5 times that in the runs of the fit: the thermometer cannot tell a warm camera from a warm device. So judge a correction event by event.
+**With few thermometers, the error in the runs of the fit deceives.** Take a single one, on the left camera. If this camera is switched alone, the error is 1.5 to 2 times that in the runs of the fit: the thermometer cannot tell a warm camera from a warm device. So judge a correction event by event.
 
 **These numbers are a lower limit**, for four reasons:
 
@@ -144,22 +144,22 @@ has the remaining error in µm, here for x, y and z together, which is mostly de
 
 | Number | Added | Chosen with the nominal model | Best set for the device | Middle of all sets | Worst set |
 |---|---|---|---|---|---|
-| 1 | bar, right, front | **16.8** (29.0) | 16.8 | 29.8 | 49.1 |
-| 2 | left camera | **9.2** (20.6) | 8.3 | 16.2 | 34.3 |
-| 3 | right camera | **3.5** (4.8) | 3.3 | 12.8 | 28.2 |
-| 4 | board | **2.0** (2.7) | 2.0 | 6.6 | 19.2 |
-| 5 | bar, left, front | **1.4** (1.9) | 1.4 | 4.5 | 14.8 |
-| 6 | bar, left, back | **1.3** (1.8) | 1.3 | 1.4 | 10.0 |
-| 7 | bar, right, back | **1.3** (1.8) | 1.3 | 1.3 | 1.3 |
+| 1 | bar, right, front | **17.0** (25.7) | 17.0 | 29.3 | 49.3 |
+| 2 | left camera | **9.7** (18.8) | 8.8 | 16.6 | 32.2 |
+| 3 | right camera | **3.6** (5.2) | 3.5 | 12.8 | 26.3 |
+| 4 | board | **2.0** (2.5) | 1.9 | 6.9 | 18.5 |
+| 5 | bar, left, front | **1.3** (1.9) | 1.3 | 4.6 | 15.0 |
+| 6 | bar, left, back | **1.3** (1.8) | 1.2 | 1.3 | 9.6 |
+| 7 | bar, right, back | **1.2** (1.7) | 1.2 | 1.2 | 1.2 |
 
-- **The places from the model are good for the drawn devices, too**, although its own coefficients are not. In the median, the best set of the device is better by less than 1 %. But with two thermometers, the error of one device in ten is about 1.6 times that of its best set, or more. From three on, nine devices in ten are within 1.3 times.
-- **Both cameras need one.** The first three places have both, and leave 3.5 µm. Each set of *five* without one of the cameras leaves at least 6.7 µm in the median.
-- **The fourth belongs to the left of the bar**, where none of the first three sits. The board, which is screwed on there, is best with 2.0 µm. The bar itself is nearly as good with 2.5 µm.
-- After four there is less to gain. The fifth, also on the left of the bar, brings 0.6 µm, and the last two together less than 0.2 µm.
+- **The places from the model are good for the drawn devices, too**, although its own coefficients are not. In the median, the best set of the device is better by a few per cent at most. But with two or three thermometers, the error of one device in ten can be more than 1.5 times that of its best set. From four on, the chosen set is practically the best one.
+- **Both cameras need one.** The first three places have both, and leave 3.6 µm. Each set of *five* without one of the cameras leaves at least 6.6 µm in the median.
+- **The fourth belongs to the left of the bar**, where none of the first three sits. The board, which is screwed on there, is best with 2.0 µm. The bar itself follows with 2.3 µm.
+- After four there is less to gain. The fifth, also on the left of the bar, brings about 0.6 µm, and the last two together less than 0.2 µm.
 
-**The order depends a little on the drawn runs.** With 40 different sets of runs, the first four places were always the right of the bar, both cameras and the board. But in one of the 40, the right camera came before the left.
+**The order depends a little on the drawn runs.** With 40 different sets of runs, the first four places were always the right of the bar, both cameras and the board. But in a few of the 40, the right camera came before the left.
 
-A greedy choice on each device itself was as good as the best set (within 0.1 %) in 168 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
+A greedy choice on each device itself was as good as the best set (within 0.1 %) in 170 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
 
 ## Try it on your device
 
@@ -187,14 +187,14 @@ Thermometers, the most useful first
 Correction fitted to 12 runs of the device itself
 
   event                        no correction  1 thermometer           2          3          4
-  this scenario                222.2 (257.4)    14.9 (24.0)  6.8 (21.2)  3.7 (5.0)  3.4 (4.6)
-  all sources go on            201.2 (348.7)    16.9 (28.5)  7.3 (22.8)  3.5 (4.6)  2.2 (4.4)
-  room changes at once         141.3 (227.3)     8.8 (19.6)  4.0 (12.9)  1.5 (3.0)  1.1 (1.8)
-  room changes slowly          128.6 (215.5)     7.3 (20.9)  3.6 (17.2)  1.3 (2.7)  1.0 (1.4)
-  board goes on or off         133.6 (244.3)    10.5 (25.4)  8.5 (20.3)  4.6 (7.9)  2.5 (5.0)
-  camera_left goes on or off   116.3 (227.3)    20.4 (45.9)  3.3 (16.2)  1.7 (3.2)  1.4 (1.9)
-  camera_right goes on or off  118.3 (232.5)    10.8 (41.0)  8.8 (41.7)  1.7 (3.3)  1.3 (2.0)
-  all events                   156.6 (196.5)    14.6 (30.9)  7.5 (23.3)  2.8 (4.1)  2.1 (2.7)
+  this scenario                222.2 (257.4)    15.0 (23.1)  5.7 (24.1)  3.8 (4.9)  3.4 (4.3)
+  all sources go on            172.4 (324.6)    14.7 (24.5)  5.9 (23.6)  3.1 (4.7)  3.0 (3.9)
+  room changes at once         142.2 (227.1)     7.1 (19.4)  2.9 (10.0)  1.6 (3.3)  1.2 (1.9)
+  room changes slowly          123.0 (213.8)     6.7 (19.3)  3.6 (18.2)  1.2 (2.7)  1.0 (1.2)
+  board goes on or off         132.7 (242.1)    10.0 (19.8)  7.8 (17.6)  4.4 (8.4)  3.3 (5.9)
+  camera_left goes on or off   120.5 (231.8)    18.9 (48.9)  3.0 (16.5)  1.5 (2.9)  1.3 (1.8)
+  camera_right goes on or off  115.2 (229.4)     9.9 (38.9)  7.7 (41.5)  1.7 (2.9)  1.4 (2.1)
+  all events                   151.6 (198.9)    13.6 (29.8)  6.7 (23.7)  2.7 (4.1)  2.1 (3.0)
 ...
 ```
 
@@ -226,20 +226,20 @@ runs of all kinds have the [wider ranges from above](#how-good-is-it-under-new-c
 
 | Fitted to | Judged by | Thermometers | No memory | Slow copies of the readings | Loads and their slow copies |
 |---|---|---|---|---|---|
-| runs of all kinds | runs of all kinds | left camera | 40.4 (71.6) | 41.7 (70.2) | **4.2 (5.6)** |
-| runs of all kinds | runs of all kinds | both cameras | 12.3 (25.6) | 12.3 (20.1) | **3.0 (3.7)** |
-| runs of all kinds | runs of all kinds | both cameras, right of the bar, board | 2.1 (2.7) | 1.8 (2.2) | **1.3 (1.8)** |
-| warm-ups, nearly always the same | such warm-ups | left camera | 21.0 (35.6) | 11.2 (19.7) | **3.8 (4.2)** |
-| warm-ups, nearly always the same | such warm-ups | both cameras | 12.0 (20.2) | 4.6 (8.7) | **3.6 (4.1)** |
-| warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.4 (3.0) | 1.6 (2.0) | **1.5 (2.0)** |
-| warm-ups, nearly always the same | runs of all kinds | left camera | 38.8 (74.6) | 39.0 (68.1) | **12.0 (16.4)** |
-| warm-ups, nearly always the same | runs of all kinds | both cameras | 18.4 (38.1) | 30.2 (45.2) | **10.5 (15.2)** |
-| warm-ups, nearly always the same | runs of all kinds | both cameras, right of the bar, board | 5.4 (10.2) | 7.4 (10.5) | **2.5 (3.4)** |
+| runs of all kinds | runs of all kinds | left camera | 39.3 (71.3) | 37.1 (66.8) | 4.2 (5.5) |
+| runs of all kinds | runs of all kinds | both cameras | 14.4 (20.9) | 13.6 (21.2) | 3.0 (3.5) |
+| runs of all kinds | runs of all kinds | both cameras, right of the bar, board | 2.2 (3.0) | 1.7 (2.4) | **1.3 (1.6)** |
+| warm-ups, nearly always the same | such warm-ups | left camera | 20.5 (35.0) | 12.1 (21.6) | 3.9 (4.2) |
+| warm-ups, nearly always the same | such warm-ups | both cameras | 11.9 (20.4) | 4.8 (8.0) | **3.6 (4.1)** |
+| warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.5 (2.9) | 1.5 (2.1) | 1.6 (1.9) |
+| warm-ups, nearly always the same | runs of all kinds | left camera | 37.8 (64.7) | 33.8 (61.6) | **10.9 (15.5)** |
+| warm-ups, nearly always the same | runs of all kinds | both cameras | 18.6 (43.0) | 28.3 (44.2) | 9.5 (14.1) |
+| warm-ups, nearly always the same | runs of all kinds | both cameras, right of the bar, board | 5.6 (11.2) | 6.6 (10.8) | **2.5 (3.7)** |
 
-- **Known loads with a memory help most, in every row.** One thermometer on a camera and the known loads leave 4.2 µm instead of 40.4 µm. A device often knows the power of its own electronics, and a thermometer in the air gives the room.
-- **Slow copies of the readings gain little for changing conditions.** With one or two thermometers it is nothing or a few per cent, no more than the scatter between draws. With four it is about a fifth, or 0.4 µm.
-- **For a device that always warms up in the same way, they pay.** In the median, the error falls to about half with one thermometer and to about 40 % with two. The second thermometer gains about as much as the slow copies of the first. How much a single device gains differs widely.
-- **But then they rely on this habit.** If something else happens, they can make things worse: with both cameras, the median grows from 18.4 to 30.2 µm. The known loads suffer too, but still leave less than without a memory.
+- **Known loads with a memory help most.** One thermometer on a camera and the known loads leave 4.2 µm instead of 39.3 µm. Only for warm-ups with four thermometers are slow copies of the readings as good. A device often knows the power of its own electronics, and a thermometer in the air gives the room.
+- **Slow copies of the readings gain little for changing conditions.** With one or two thermometers it is nothing or a few per cent, no more than the scatter between draws. With four it is about a fifth.
+- **For a device that always warms up in the same way, they pay.** In the median, the error falls to about 60 % with one thermometer and to about 40 % with two. The second thermometer gains about as much as the slow copies of the first. How much a single device gains differs widely.
+- **But then they rely on this habit.** If something else happens, they can make things worse: with both cameras, the median grows from 18.6 to 28.3 µm. The known loads suffer too, but still leave less than without a memory.
 
 The library has no type for a memory, because the [fit](#how-the-library-estimates-a-drift) is the same: add the columns to the readings of each state. All this is computed with exact places and sources that heat exactly where the model says, so the [reservations above](#how-good-is-it-under-new-conditions) count twice for the
 known loads.

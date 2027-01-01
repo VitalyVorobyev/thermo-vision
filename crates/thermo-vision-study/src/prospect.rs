@@ -27,6 +27,7 @@ pub struct CompensationPlan {
     pub noise: f64,
     /// What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that
     /// change it.
+    /// The fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
     /// How many runs of each kind of event an estimator is fitted to. One more of each judges it.
     pub runs: u32,
@@ -378,17 +379,23 @@ impl Trial<'_> {
             warnings.extend(new);
             Ok::<_, CompensationError>(states)
         };
-        let mut in_runs = |events: &[Event], count| -> Result<Vec<_>, CompensationError> {
-            // The runs belong to the nominal device: every device meets loads of the same size.
-            let conditions = &self.plan.conditions;
+        // The runs belong to the nominal device: every device meets loads of the same size.
+        let mut in_runs = |events: &[Event], count, conditions: &Conditions| {
             let runs = Run::draw(self.nominal, events, conditions, count, generator.seed())?;
             let states = runs.iter().map(|run| over_time(&run.history, &run.times));
-            Ok(states.collect::<Result<Vec<_>, _>>()?.concat())
+            Ok::<_, CompensationError>(states.collect::<Result<Vec<_>, _>>()?.concat())
         };
-        let fit = in_runs(&self.events, self.plan.runs)?;
+        let conditions = &self.plan.conditions;
+        let fit = in_runs(&self.events, self.plan.runs, conditions)?;
+        // The error is large for a short time after an event. In a single run, a few states would meet or miss it by chance.
+        let sections = conditions.states.saturating_sub(1).saturating_mul(4);
+        let densely = Conditions {
+            states: sections.saturating_add(1),
+            ..conditions.clone()
+        };
         let mut judge = vec![Vec::new()];
         for event in &self.events {
-            judge.push(in_runs(std::slice::from_ref(event), 1)?);
+            judge.push(in_runs(std::slice::from_ref(event), 1, &densely)?);
         }
         let settled = model.full(&self.scenario.loads.of(device));
         let settled = settled.map_err(StudyError::from)?;
