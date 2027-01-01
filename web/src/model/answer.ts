@@ -1,7 +1,7 @@
 // Picks the numbers that the page shows out of the results of the library. Nothing is calculated here.
 
 import type { AssumedInput, BudgetReport, BudgetUncertainty, LinearBias } from "../kernel/types/budget-report";
-import type { BiasField, WarmUp } from "../kernel/types/warm-up";
+import type { BiasField, UncertainBias, WarmUpReport } from "../kernel/types/warm-up-report";
 
 export const AXES = ["x", "y", "z"] as const;
 export type Axis = (typeof AXES)[number];
@@ -75,21 +75,53 @@ export function assumedShare(uncertainty: BudgetUncertainty, assumed: AssumedInp
   return inputs.reduce((sum, { share }) => sum + share, 0);
 }
 
-export interface OverTime {
-  point: [number, number, number];
-  steps: { time: number; error: number; toCome: number }[];
-  settled: number;
+/** The error at one time, in metres. */
+export interface Moment {
+  error: number;
+  toCome: number;
+  interval: [number, number] | null;
+  /** The input with the largest share of the variance, if the interval has a width. */
+  cause: { place: string; share: number } | null;
 }
 
-export function overTime(warmUp: WarmUp, axis: Axis): OverTime {
-  // The settled error can be zero everywhere, so the worst moment chooses the point.
-  const size = (field: BiasField) => Math.hypot(...field.worst);
-  let worst = warmUp.settled;
-  for (const step of warmUp.steps) if (size(step.bias) > size(worst)) worst = step.bias;
-  const along = (field: BiasField) => field.bias[worst.worst_point]!.position[index(axis)];
-  return {
-    point: warmUp.points[worst.worst_point]!,
-    steps: warmUp.steps.map((step) => ({ time: step.time, error: along(step.bias), toCome: along(step.to_come) })),
-    settled: along(warmUp.settled),
+export interface OverTime {
+  point: [number, number, number];
+  steps: (Moment & { time: number })[];
+  settled: Moment;
+  /** The largest error on the way for the nominal device and the interval of it, without a sign. */
+  largest: { error: number; interval: [number, number] } | null;
+}
+
+export function overTime({ warm_up: warmUp, uncertainty }: WarmUpReport, axis: Axis): OverTime {
+  const along = (field: BiasField) => field.bias[warmUp.worst_point]!.position[index(axis)];
+  const moment = (error: BiasField, toCome: number, bias: UncertainBias | undefined): Moment => {
+    const number = bias?.position[index(axis)];
+    const [first] = number?.inputs ?? [];
+    return {
+      error: along(error),
+      toCome,
+      interval: number?.interval ?? null,
+      cause: first && first.share > 0 ? { place: first.place, share: first.share } : null,
+    };
   };
+  const largest = uncertainty?.largest.position[index(axis)];
+  return {
+    point: warmUp.points[warmUp.worst_point]!,
+    // Both lists have the times of the history.
+    steps: warmUp.steps.map((step, at) => ({
+      time: step.time,
+      ...moment(step.bias, along(step.to_come), uncertainty?.steps[at]?.bias),
+    })),
+    settled: moment(warmUp.settled, 0, uncertainty?.settled),
+    largest: largest ? { error: largest.nominal, interval: largest.interval } : null,
+  };
+}
+
+const MOST_ROWS = 9;
+
+/** Some of many steps, more of them at the beginning, where the error changes fastest. */
+export function someOf<T>(steps: readonly T[]): T[] {
+  if (steps.length <= MOST_ROWS) return [...steps];
+  const last = MOST_ROWS - 1;
+  return Array.from({ length: MOST_ROWS }, (_, row) => steps[Math.ceil((row / last) ** 2 * (steps.length - 1))]!);
 }

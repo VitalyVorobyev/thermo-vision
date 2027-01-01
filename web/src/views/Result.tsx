@@ -1,19 +1,29 @@
-import { Callout, SegmentedControl, Skeleton, Tabs, cn } from "@vitavision/ui";
+import { Callout, Disclosure, SegmentedControl, Skeleton, Tabs, cn } from "@vitavision/ui";
 import { LineChart, SignedBars } from "@vitavision/charts";
 import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
 import type { AssumedInput, BudgetReport } from "../kernel/types/budget-report";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
-import type { WarmUp } from "../kernel/types/warm-up";
+import type { WarmUpReport } from "../kernel/types/warm-up-report";
 import type { Question } from "../kernel/protocol";
 import type { Shown } from "../kernel/useLibrary";
-import { AXES, type Axis, answer, assumedShare, causesOfTheInterval, overTime } from "../model/answer";
+import {
+  AXES,
+  type Axis,
+  type Moment,
+  answer,
+  assumedShare,
+  causesOfTheInterval,
+  overTime,
+  someOf,
+} from "../model/answer";
 import { micrometres, signed, time } from "../model/format";
 import { inputName } from "../model/places";
 import { changeOf } from "../model/scenario";
 import { inWords } from "../model/warnings";
 import { Assumed } from "./Assumed";
+import { Table } from "./Table";
 
 // The library for 3D is larger than the rest of the page.
 const Space = lazy(() => import("./Space"));
@@ -36,6 +46,7 @@ export function Result({
   budget,
   uncertainty,
   warmUp,
+  band,
   axis,
   onAxis,
   onInput,
@@ -44,7 +55,9 @@ export function Result({
   correction: ReactNode;
   budget: Shown<BudgetReport>;
   uncertainty: Shown<BudgetReport>;
-  warmUp: Shown<WarmUp> | null;
+  warmUp: Shown<WarmUpReport> | null;
+  /** The same with its uncertainty, which takes seconds. */
+  band: Shown<WarmUpReport>;
   axis: Axis;
   onAxis: (axis: Axis) => void;
   /** A click on an input of the device, by its place. */
@@ -153,6 +166,7 @@ export function Result({
             {warmUp && (
               <Time
                 warmUp={warmUp}
+                band={band}
                 known={[...budget.value.budget.thermal_warnings, ...budget.value.budget.optical_warnings]}
                 axis={axis}
               />
@@ -176,7 +190,7 @@ export function Result({
                     : "What does not repeat, such as slipping joints, comes on top. Its size is unknown here, not zero."}
                 </li>
                 {/* The way to the settled state depends on more: heat capacities. */}
-                <Assumed inputs={warmUp?.value?.assumed ?? budget.value.budget.assumed} />
+                <Assumed inputs={warmUp?.value?.warm_up.assumed ?? budget.value.budget.assumed} />
                 {budget.value.budget.released_joints.length > 0 && (
                   <li>Joints that are assumed to carry nothing: {budget.value.budget.released_joints.join(", ")}.</li>
                 )}
@@ -254,12 +268,28 @@ function Causes({
   );
 }
 
+/** In micrometres, as in the program. */
+const size = (metres: number) => (metres * 1e6).toFixed(1);
+const between = ([low, high]: [number, number]) => `${micrometres(low)} to ${micrometres(high)}`;
+
+const cells = ({ error, toCome, interval, cause }: Moment) => [
+  micrometres(error),
+  interval ? between(interval) : "",
+  micrometres(toCome),
+  // Where the interval is printed without a width, its cause does not matter.
+  cause && interval && micrometres(interval[0]) !== micrometres(interval[1])
+    ? `${inputName(cause.place)}, ${(cause.share * 100).toFixed(0)} %`
+    : "",
+];
+
 function Time({
   warmUp,
+  band,
   known,
   axis,
 }: {
-  warmUp: Shown<WarmUp>;
+  warmUp: Shown<WarmUpReport>;
+  band: Shown<WarmUpReport>;
   /** Warnings that stand elsewhere. */
   known: readonly Parameters<typeof inWords>[0][];
   axis: Axis;
@@ -273,11 +303,15 @@ function Time({
     );
   }
   if (!warmUp.value) return <Skeleton className="h-56" />;
-  const { steps, settled, point } = overTime(warmUp.value, axis);
+  const nominal = warmUp.value.warm_up;
+  // As above: no interval of other inputs.
+  const uncertainty = (warmUp.current && band.current && band.value?.uncertainty) || null;
+  const { steps, settled, largest, point } = overTime({ warm_up: nominal, uncertainty }, axis);
+  const ends = (end: 0 | 1) => steps.map(({ interval }) => (interval ? interval[end] * 1e6 : Number.NaN));
   const scenario = scenarioOf(warmUp.question);
   const start = scenario ? changeOf(scenario) : 0;
   const said = new Set(known.map(inWords));
-  const more = [...warmUp.value.thermal_warnings, ...warmUp.value.optical_warnings]
+  const more = [...nominal.thermal_warnings, ...nominal.optical_warnings]
     .map(inWords)
     .filter((text) => !said.has(text));
   return (
@@ -289,7 +323,7 @@ function Time({
       <div>
         <h2 className="text-base font-semibold">Error over time</h2>
         <p className="text-sm text-fg-muted">
-          At the point that is worst at some moment, {place(point)}. It settles at {micrometres(settled)} µm.
+          At the point that is worst at some moment, {place(point)}. It settles at {micrometres(settled.error)} µm.
         </p>
       </div>
       <LineChart
@@ -299,7 +333,11 @@ function Time({
         xLabel="time after the change"
         yLabel={`error along ${axis}, µm`}
         series={[
-          { name: "error", points: steps.map((step) => ({ x: (step.time - start) / 60, y: step.error * 1e6 })) },
+          {
+            name: "error",
+            points: steps.map((step) => ({ x: (step.time - start) / 60, y: step.error * 1e6 })),
+            ...(uncertainty ? { band: { lower: ends(0), upper: ends(1), label: "95 % of the devices" } } : {}),
+          },
           {
             name: "still to come",
             points: steps.map((step) => ({ x: (step.time - start) / 60, y: step.toCome * 1e6 })),
@@ -308,6 +346,27 @@ function Time({
         xFormat={(minutes) => time(Math.round(minutes * 60))}
         onHover={() => {}}
       />
+      <p className="max-w-[75ch] text-sm text-fg-muted" data-testid="band">
+        {largest
+          ? `At each time, the band holds the error of 95 % of the devices that fit this description. The largest error at any of these times or when settled, without its sign, is ${size(largest.error)} µm here and ${size(largest.interval[0])} to ${size(largest.interval[1])} µm for 95 % of them.`
+          : band.problem && warmUp.current
+            ? `No band: ${band.problem.kind === "refused" ? band.problem.refusal.message : band.problem.reason}`
+            : "A band for 95 % of the devices that fit this description follows. This takes some seconds …"}
+      </p>
+      <div className="text-sm">
+        <Disclosure summary="Some of these times as numbers">
+          <div className="mt-1.5">
+            <Table
+              label="Error over time in numbers"
+              head={["time", "error, µm", "95 % of the devices", "still to come", "largest cause of the width"]}
+              rows={[
+                ...someOf(steps).map((step) => [time(Math.round(step.time - start)), ...cells(step)]),
+                ["settled", ...cells(settled)],
+              ]}
+            />
+          </div>
+        </Disclosure>
+      </div>
       {more.length > 0 && (
         <div className="max-w-[75ch] text-sm text-fg-muted">
           <p>On the way, the model is used beyond what it is meant for:</p>

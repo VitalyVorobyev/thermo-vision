@@ -135,6 +135,7 @@ For the example, all three heat sources are switched on at time 0. The device wa
 
 - **Half of the change takes about 12 minutes**, and 97 % an hour. Waiting removes only the part that comes from switching on.
 - **A small error is not a settled device.** In the warmer room, the error passes through zero after about seven and a half minutes, and then grows to 0.3 mm. A test against a reference object at that moment would pass. The change still to come tells the difference: it is 0.3 mm at that time.
+- These are the nominal values. [How uncertain they are](uncertainty.md#over-time) changes on the way.
 - The times depend on the heat capacities, which the manifest must have, and on the conductances. If all capacities are wrong by a factor, so is the waiting time.
 
 ## Alternatives
@@ -148,8 +149,8 @@ For the example, all three heat sources are switched on at time 0. The device wa
 
 ## Limits
 
-- **A budget has the nominal values** of the manifest. Many of these have wide ranges, so the numbers show size and order, not micrometres. How uncertain they are is a separate result: the [next chapter](uncertainty.md#the-example-rig) has it for
-  this example.
+- **Budget and warm-up have the nominal values** of the manifest. Many of these have wide ranges, so the numbers show size and order, not micrometres. How uncertain they are is a separate result: the next chapter has it for
+  this example, [settled](uncertainty.md#the-example-rig) and [over time](uncertainty.md#over-time).
 - **Only the chosen times** are in the result. A peak between two of them is missed, and an error can be larger on the way than at both ends. After switching on the example, the largest error in the volume first grows from 486 to 496 µm, twenty seconds later, and only then falls.
 - **Contributions of single loads** exist only for the settled state, not over time.
 - **What does not repeat** is only passed on. If it is unknown, it is not zero: in one study the spread was as large as [most of the drift](uncertainty.md#three-kinds-of-contribution).

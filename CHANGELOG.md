@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+- `warm-up` gives a 95 % interval for the error at each time and for the largest error on the way, and says which inputs cause them at which time. It has the option `--samples` of `budget`; `--samples 0` leaves the intervals out. On a mesh there are none. The [chapter on uncertainty](https://vitalyvorobyev.github.io/thermo-vision/uncertainty.html#over-time) explains them, and the page in the browser shows them as a band.
+- **The JSON of `warm-up` has another form**: what it had before is now in `warm_up`, beside `uncertainty`, as for a budget. `warm_up` has the new field `worst_point`. Its schema is `warm-up-report.json` instead of `warm-up.json`. `warmUp` of `thermo-vision-wasm` gives the same, and takes a sampling as its third argument.
+- New in the library: `WarmUpUncertainty`, `UncertainStep`, `WarmUpReport` and `WarmUp::worst_point`.
+
 ## [0.5.0] - 2027-01-01
 
 Closed housings: the air and the radiation inside carry heat from a board to the walls, with the thermal network and on a mesh. And a warm-up can be computed on a mesh.

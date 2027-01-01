@@ -69,19 +69,21 @@ Stereo rig after it is switched on, in the room of the calibration
 
 Error along z in µm, measured minus true, at the point with the largest error, (0.200, -0.100, 1.000) m
 
-  time      error  still to come  epipolar, px
-  0 s      +480.6         -480.6        -0.013
-  1 min    +467.0         -467.0        -0.012
-  5 min    +361.5         -361.5        -0.005
-  10 min   +273.0         -273.0        -0.001
-  20 min   +155.0         -155.0         0.000
-  30 min    +87.1          -87.1         0.000
-  1 h       +15.0          -15.0         0.000
-  2 h        +0.4           -0.4         0.000
-  4 h         0.0            0.0         0.000
-  settled     0.0            0.0         0.000
+  time      error     95 % interval  still to come  epipolar, px
+  0 s      +480.6  +317.0 to +654.3         -480.6        -0.013
+  1 min    +467.0  +323.1 to +621.1         -467.0        -0.012
+  5 min    +361.5  +259.5 to +482.6         -361.5        -0.005
+  10 min   +273.0  +196.2 to +365.3         -273.0        -0.001
+  20 min   +155.0  +110.0 to +210.7         -155.0         0.000
+  30 min    +87.1   +60.5 to +123.1          -87.1         0.000
+  1 h       +15.0     +9.7 to +25.1          -15.0         0.000
+  2 h        +0.4      +0.2 to +1.1           -0.4         0.000
+  4 h         0.0        0.0 to 0.0            0.0         0.000
+  settled     0.0        0.0 to 0.0            0.0         0.000
 ...
 ```
+
+After half an hour, the nominal error is below 0.1 mm, but a device whose unknown values are unfavourable still has 0.12 mm. The report also says which inputs cause the intervals at which time. At the beginning, it is the lens, and after an hour the heat capacity of the aluminium. [More](https://vitalyvorobyev.github.io/thermo-vision/uncertainty.html#over-time)
 
 `thermo-vision compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit ([example](https://vitalyvorobyev.github.io/thermo-vision/compensation.html#try-it-on-your-device)). `thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
 To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html). If you have a STEP file, [this one](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#names-from-a-cad-file) shows the way to a mesh.

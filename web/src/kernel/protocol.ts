@@ -4,7 +4,7 @@ import type { Refusal } from "./types/refusal";
 export type Question =
   | { kind: "check"; device: string; scenario?: string }
   | { kind: "budget"; device: string; scenario: string; sampling?: string }
-  | { kind: "warmUp"; device: string; scenario: string }
+  | { kind: "warmUp"; device: string; scenario: string; sampling?: string }
   | { kind: "compensate"; device: string; scenario: string; plan: string };
 
 export type Answer =

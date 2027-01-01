@@ -9,7 +9,8 @@
 //! A [`Scenario`] is a question about a device, written as JSON: which loads have changed since the calibration, which
 //! cameras measure, and where. A [`Budget`] is the answer: the bias over a volume, per load and altogether.
 //! A [`WarmUp`] is the bias over time until the device has settled. A [`BudgetUncertainty`] tells how sure a budget is, given
-//! the ranges of the quantities in the manifest, and which of them cause the uncertainty. [`propagate`] does the same for any
+//! the ranges of the quantities in the manifest, and which of them cause the uncertainty, and a [`WarmUpUncertainty`] the same for
+//! each time of a warm-up. [`propagate`] does the same for any
 //! other numbers that follow from a device. A [`CompensationStudy`] tells how much of the bias a correction from a few thermometers
 //! can be expected to remove, and where they should sit.
 
@@ -35,6 +36,7 @@ mod trial;
 mod uncertainty;
 mod violations;
 mod warm_up;
+mod warm_up_uncertainty;
 
 pub use assumed::AssumedInput;
 pub use budget::{BiasField, Budget, LoadBias};
@@ -63,3 +65,4 @@ pub use uncertainty::{
     BudgetReport, BudgetUncertainty, Interpolation, LoadUncertainty, UncertainBias,
 };
 pub use warm_up::{WarmUp, WarmUpStep};
+pub use warm_up_uncertainty::{UncertainStep, WarmUpReport, WarmUpUncertainty};

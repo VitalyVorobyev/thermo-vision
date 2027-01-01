@@ -54,7 +54,13 @@ for (const name of ["stereo-rig-warm-room.json", "stereo-rig-switched-on.json"])
     run("budget", ...files, "--samples", "200"),
   );
   if (JSON.parse(scenario).history) {
-    same(`warm-up ${name}`, library.warmUp(device, scenario), run("warm-up", ...files));
+    same(`warm-up ${name}`, library.warmUp(device, scenario), run("warm-up", ...files, "--samples", "0"));
+    // The program computes several devices at the same time, and a browser one after the other.
+    same(
+      `warm-up with its uncertainty ${name}`,
+      library.warmUp(device, scenario, sampling),
+      run("warm-up", ...files, "--samples", "200"),
+    );
   } else {
     assert.throws(() => library.warmUp(device, scenario), { argument: null, malformed: false, violations: [] });
   }
@@ -106,6 +112,7 @@ refused(sampled('{"samples": 200, "seed": 1, "more": 1}'), "sampling", true, "mo
 refused(sampled('{"samples": 200, "seed": 1} {}'), "sampling", true, ".");
 refused(sampled("[200, 1]"), "sampling", true, ".");
 refused(sampled('{"samples": 20, "seed": 1}'), "sampling", false, "samples");
+refused(() => library.warmUp(device, scenario, '{"samples": 20, "seed": 1}'), "sampling", false, "samples");
 refused(sampled('{"samples": 4294967295, "seed": 1}'), "sampling", false, "samples");
 
 const plan = JSON.stringify({
@@ -136,6 +143,7 @@ for (const wrong of [5, true, {}, []]) {
   refused(() => library.check(device, wrong), "scenario", true, ".");
   refused(() => library.warmUp(device, wrong), "scenario", true, ".");
   refused(() => library.budget(device, scenario, wrong), "sampling", true, ".");
+  refused(() => library.warmUp(device, scenario, wrong), "sampling", true, ".");
   refused(() => library.compensate(device, scenario, wrong), "plan", true, ".");
   refused(() => library.response(device, wrong, []), "datum", true, ".");
 }

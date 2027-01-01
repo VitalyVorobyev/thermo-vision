@@ -16,9 +16,9 @@ export interface Shown<T> {
 
 /**
  * The answer of the library to a question, calculated in a worker. Keep the object of a question as long as it does not change. Without a question,
- * what is being calculated is given up.
+ * what is being calculated is given up. Set `slow` for a question that takes seconds: a new one then does not wait for the old one, which is given up too.
  */
-export function useLibrary<T>(question: Question | null): Shown<T> {
+export function useLibrary<T>(question: Question | null, slow = false): Shown<T> {
   const [result, setResult] = useState<{ question: Question; value: T } | null>(null);
   const [last, setLast] = useState<{ question: Question; answer: Answer } | null>(null);
   const channel = useRef<Channel | null>(null);
@@ -33,9 +33,9 @@ export function useLibrary<T>(question: Question | null): Shown<T> {
   }, []);
 
   useEffect(() => {
+    if (!question || slow) channel.current?.stop();
     if (question) channel.current?.ask(question);
-    else channel.current?.stop();
-  }, [question]);
+  }, [question, slow]);
 
   const answer = question && last?.question === question ? last.answer : null;
   return {

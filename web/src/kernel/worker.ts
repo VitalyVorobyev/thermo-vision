@@ -14,7 +14,7 @@ function ask(question: Question): string {
     case "budget":
       return budget(question.device, question.scenario, question.sampling);
     case "warmUp":
-      return warmUp(question.device, question.scenario);
+      return warmUp(question.device, question.scenario, question.sampling);
     case "compensate":
       return compensate(question.device, question.scenario, question.plan);
   }

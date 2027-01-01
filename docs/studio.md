@@ -18,8 +18,8 @@ long does one have to wait. It runs the library itself (`thermo-vision-wasm`) an
 ## Decisions
 
 - **The page calculates nothing.** It picks numbers out of the JSON of the library and changes the unit. A test compares the picked numbers with the program.
-- **No button**, except for a correction: it takes seconds, so it is started and can be stopped. Any other change of a load or of the device starts the calculation. One worker per kind of result (budget, uncertainty, warm-up), so the
-  fast one does not wait for the slow one. A worker has one request at a time and keeps only the newest of those that wait.
+- **No button**, except for a correction: it takes seconds, so it is started and can be stopped. Any other change of a load or of the device starts the calculation. One worker per kind of result (budget, uncertainty, warm-up, its band), so the
+  fast one does not wait for the slow one. A worker has one request at a time and keeps only the newest of those that wait. The band takes seconds, so a new question ends its worker instead of waiting for it.
 - **An interval never stands beside a budget of other inputs.** Every result carries the documents from which it was made. While a new one is on its way, the
   old one stays, dimmed; the interval disappears.
 - **The state of the page is the two documents**, device and scenario, as in the files. Saving gives files that the program reads, if the page shows no fault.

@@ -119,6 +119,73 @@ Why the left lens and not the right one? The worst point is at the side, in fron
 
 In both cases 7 of the 1000 samples failed, for one reason: the drawing has no uncertainty, but the focal length has. In the tail of its distribution, the optics put the sensor more than 5 % away from where the drawing has it, and the library refuses such a camera.
 
+## Over time
+
+The interval of a [warm-up](scenario.md#the-warm-up) follows from the same random devices. Each of them goes through the whole history with the full model, and has its error at each time. So a table of the error over time has an interval in each row, and the last row is that of the budget:
+
+```console
+$ thermo-vision warm-up examples/stereo-rig.json examples/stereo-rig-switched-on.json
+Stereo rig after it is switched on, in the room of the calibration
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.200, -0.100, 1.000) m
+
+  time      error     95 % interval  still to come  epipolar, px
+  0 s      +480.6  +317.0 to +654.3         -480.6        -0.013
+  1 min    +467.0  +323.1 to +621.1         -467.0        -0.012
+  5 min    +361.5  +259.5 to +482.6         -361.5        -0.005
+  10 min   +273.0  +196.2 to +365.3         -273.0        -0.001
+  20 min   +155.0  +110.0 to +210.7         -155.0         0.000
+  30 min    +87.1   +60.5 to +123.1          -87.1         0.000
+  1 h       +15.0     +9.7 to +25.1          -15.0         0.000
+  2 h        +0.4      +0.2 to +1.1           -0.4         0.000
+  4 h         0.0        0.0 to 0.0            0.0         0.000
+  settled     0.0        0.0 to 0.0            0.0         0.000
+
+Epipolar: the largest error in the volume of 125 points; 0 more are not in both images
+
+Largest error at these times and when settled, without its sign: 480.6 µm, 95 % interval 324.4 to 654.3 µm.
+It can come at another time for another device.
+
+Inputs whose ranges cause the intervals, by their share of the variance. Only those that reach 5 % at some time.
+
+  input                                                0 s  1 min  5 min  10 min  20 min  30 min   1 h   2 h  largest
+  cameras[left].lens.focal_length_slope               70 %   67 %   62 %    57 %    49 %    40 %  21 %   7 %     70 %  assumed
+  materials[aluminium_6061_t6].specific_heat           0 %    0 %    1 %     2 %     7 %    13 %  27 %  37 %      0 %
+  thermal.nodes[board].body.capacity                   0 %    0 %    0 %     0 %     2 %     4 %   8 %  11 %      0 %  assumed
+  cameras[left].lens.principal_point_slope            11 %   10 %    9 %     9 %     8 %     6 %   3 %   1 %     11 %  assumed
+  thermal.couplings[bar_left_front_air].film.factor    1 %    1 %    2 %     3 %     5 %     6 %   8 %   9 %      1 %  assumed
+  thermal.sources[board].reference_power               5 %    7 %    9 %     8 %     5 %     3 %   1 %   0 %      5 %  assumed
+  thermal.couplings[bar_right_back_air].film.factor    0 %    0 %    1 %     1 %     3 %     4 %   6 %   7 %      0 %  assumed
+  thermal.couplings[bar_right_front_air].film.factor   1 %    1 %    1 %     2 %     3 %     5 %   7 %   7 %      1 %  assumed
+  thermal.couplings[camera_left_air].film.factor       1 %    2 %    2 %     3 %     4 %     5 %   5 %   5 %      1 %  assumed
+  all assumed values                                  97 %   96 %   95 %    94 %    90 %    84 %  71 %  62 %     97 %
+
+...
+```
+
+**Each interval is about one time.** The errors of one device at two times have the same causes: a device that is above the nominal curve after a minute is nearly always above it after five. So the intervals are not independent, and a curve that jumps between their ends belongs to no device. Each interval has 95 % of the devices, but not
+always the same ones. In the example, about 87 % of 1000 random devices stay inside of all intervals of the first two hours (*computed here*).
+
+**The largest error on the way** has its own interval, because each device has it at its own time. For each random device, the largest magnitude among the times of the history and the settled state is taken. It has no sign: if some devices are worst at the beginning with +200 µm and others at the end with −200 µm, an interval from −200 to +200 µm would suggest that a small error
+is possible. The rows of the table have the sign. Here nearly every device is worst in the first moments, in the cold, so the interval is nearly that of the first row.
+
+**What matters changes on the way.** At the beginning, nothing has moved yet: the device is settled and cold, and heat capacities have no share. After an hour, the error left depends on how fast the device warms up, so the specific heat of the aluminium comes first and the lens second. Once the device has settled, nothing is left here to be uncertain about.
+
+In a room that is 10 K warmer all the time, the error goes through zero and grows again (*computed here*):
+
+| Time | Depth error | Interval | Largest causes of the width |
+|---|---|---|---|
+| 0 | +164.1 µm | +75.3 to +266.7 µm | focal length of the left lens per kelvin 41 %, power of the board 14 % |
+| 5 min | +46.0 µm | −13.2 to +109.5 µm | power of the board 29 %, room temperature during the calibration 25 % |
+| 10 min | −40.9 µm | −93.8 to +15.4 µm | room temperature 30 %, power of the board 18 % |
+| 30 min | −219.3 µm | −290.4 to −148.2 µm | focal length per kelvin 58 %, room temperature 17 % |
+| settled | −298.5 µm | −387.8 to −216.0 µm | focal length per kelvin 70 %, room temperature 12 % |
+
+After five minutes, not even the sign of the error is certain. And the lens hardly matters at that moment: in the warm room, without the heat of a long time in use, it has about the temperature of its calibration. So what to measure first depends on when the device is used.
+
+**What it costs.** One warm-up of the example takes about 5 ms, 1000 of them 5 to 10 seconds on one processor. The program divides them among all processors, which changes no digit: about one second on twelve. The page in the browser shows the curve at once and the interval some seconds later. Nearly all of the time goes into the steps of the
+heat network, half of it into the formulas for natural convection.
+
 ## Reading a budget
 
 The ranking has two lists: the largest *contributions* and the largest *uncertainties*. The first says what to change in the design. The second says what to measure. A
@@ -126,7 +193,7 @@ value that contributes much but is well known needs no measurement, and an unkno
 
 ## Assumed values
 
-A value with the source `assumed` has a range like any other, but the range is a guess too. So each result lists **all** assumed values that can change it, also the small ones and those without a range. For a budget, the program and the page also say what part of the variance they cause. In the example, 33 assumed values can change the budget. In the warm room, they cause 96 % of the variance of the depth error. Its interval is as good as these guesses, not better.
+A value with the source `assumed` has a range like any other, but the range is a guess too. So each result lists **all** assumed values that can change it, also the small ones and those without a range. The program and the page also say what part of the variance they cause. In the example, 33 assumed values can change the budget. In the warm room, they cause 96 % of the variance of the depth error. Its interval is as good as these guesses, not better.
 
 The list follows from what the library computes with. A material that nothing is made of is not in it, and heat capacities are in it only if the result depends on time. Some listed values have no effect on a result: those of a camera that the scenario does not use, or an elastic modulus that only matters on a mesh. None is missing.
 
@@ -138,5 +205,7 @@ An input without any effect still takes its turn when the random devices are dra
 - All inputs count as **independent**. Two lenses of the same type probably have the same error, but the library draws them one by one. If the errors of both cancel in the result, the interval is too wide; if they add up, it is too narrow.
 - **Geometry is exact**: lengths, areas, poses and the pixel pitch have no range. A tolerance of a dimension is not in the interval.
 - The numbers belong to **one point**, the worst one of the nominal device. For another device of the same design, another point may be the worst.
+- **Over time**, only the times of the history count. A peak between two of them is missed, for the interval of the largest error too. Where two times are equally bad, a small change of an input says little about the largest error, and its shares are a rough guide.
+- A warm-up [on a mesh](mesh.md#how-long-until-the-error-is-there) has no interval.
 - The shares are linear, and joint effects of two inputs are not in them. If the two intervals differ clearly, they are a guide and no more.
 - Ranges are often judgement. The result is then a judgement too, only a consistent one.

@@ -1,5 +1,6 @@
 //! The program as a user runs it.
 
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -9,10 +10,12 @@ use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
-    InputShare, KnownLoads, Sampling, Scenario, UncertainBias, WarmUp,
+    InputShare, KnownLoads, Sampling, Scenario, UncertainBias, UncertainNumber, WarmUp,
+    WarmUpReport, WarmUpUncertainty,
 };
 
 const CHAPTER: &str = include_str!("../../../book/src/compensation.md");
+const UNCERTAINTY_CHAPTER: &str = include_str!("../../../book/src/uncertainty.md");
 const MESH_CHAPTER: &str = include_str!("../../../book/src/mesh.md");
 const README: &str = include_str!("../../../README.md");
 const DEVICE: &str = "examples/stereo-rig.json";
@@ -55,6 +58,11 @@ fn the_quick_start() {
 #[test]
 fn the_example_of_a_compensation() {
     assert_eq!(shown_commands(CHAPTER), 1);
+}
+
+#[test]
+fn the_example_of_a_warm_up_with_its_interval() {
+    assert_eq!(shown_commands(UNCERTAINTY_CHAPTER), 1);
 }
 
 #[test]
@@ -126,8 +134,10 @@ fn a_warm_up_on_a_mesh() {
         let arguments = [&[command, FRAME, scenario, "--json"], more].concat();
         serde_json::from_str(&printed(&with(&arguments, &ON_MESH))).unwrap()
     };
-    let warm_up = json("warm-up", &both_ends, &[]);
-    assert_eq!(warm_up["mesh"]["frames"][1]["frame"], "lens_left");
+    let report = json("warm-up", &both_ends, &[]);
+    assert_eq!(report["mesh"]["frames"][1]["frame"], "lens_left");
+    assert!(report["uncertainty"].is_null());
+    let warm_up = &report["warm_up"];
     let full = |scenario: &str| {
         json("budget", scenario, &["--samples", "0"])["budget"]["full"]["bias"].clone()
     };
@@ -153,6 +163,19 @@ fn a_warm_up_on_a_mesh() {
 
     let error = refused(&with(&["warm-up", FRAME, FULL_POWER], &ON_MESH));
     assert!(error.contains("the scenario has no `history`"), "{error}");
+
+    // There is no interval on a mesh. The table says so, and who asks for one is told.
+    let command = ["warm-up", FRAME, &both_ends, "--samples"];
+    let text = printed(&with(&with(&command, &["0"]), &ON_MESH));
+    assert!(
+        text.contains("A warm-up on a mesh has no interval"),
+        "{text}"
+    );
+    let error = refused(&with(&with(&command, &["1000"]), &ON_MESH));
+    assert_eq!(
+        error,
+        "error: --samples: a warm-up on a mesh has no interval; leave the option out\n"
+    );
 
     // Only the way to the settled state needs heat capacities, and `check` says so before.
     let mut manifest = Device::from_json(include_str!("../../../examples/closed-frame.json"))
@@ -201,10 +224,13 @@ fn a_closed_housing_on_a_mesh() {
     let report: Value = serde_json::from_str(&text).unwrap();
     let depth = |bias: &Value| bias["worst"][2].as_f64().unwrap();
     // It was calibrated in the state in which it starts.
-    let steps = &report["steps"];
+    let steps = &report["warm_up"]["steps"];
     assert!(depth(&steps[0]["bias"]).abs() < 1e-9);
     // The board gets longer before the housing does, and turns the cameras the other way than in the end.
-    let (soon, settled) = (depth(&steps[1]["bias"]), depth(&report["settled"]));
+    let (soon, settled) = (
+        depth(&steps[1]["bias"]),
+        depth(&report["warm_up"]["settled"]),
+    );
     println!("after 1 s {soon:e} m, settled {settled:e} m");
     assert!(soon > 1e-7 && settled < -5e-5, "{soon:e} {settled:e}");
 }
@@ -411,8 +437,9 @@ fn json_has_the_numbers_of_the_library() {
     assert!((worst * 1e6 + 298.5).abs() < 0.06, "{worst}");
     assert!(budget["non_repeatable"].is_null());
 
-    let warm_up = json(&["warm-up", DEVICE, SWITCHED_ON, "--json"]);
-    assert_eq!(warm_up["steps"][1]["time"], 60.0);
+    let report = json(&["warm-up", DEVICE, SWITCHED_ON, "--samples", "0", "--json"]);
+    assert_eq!(report["warm_up"]["steps"][1]["time"], 60.0);
+    assert!(report["uncertainty"].is_null());
 
     let response = json(&["response", DEVICE, "--times", "60,600", "--json"]);
     assert_eq!(response["datum"], "rig");
@@ -847,31 +874,147 @@ fn assert_volume(text: &str, points: usize, unseen: usize) {
 fn the_warm_up_is_that_of_the_library() {
     let [device, scenario] = mixed_files("warm-up");
     let warm_up = WarmUp::new(&mixed_device(), &mixed_scenario()).unwrap();
-    let fields = warm_up.steps.iter().map(|step| &step.bias);
-    let worst = fields
-        .chain([&warm_up.settled])
-        .max_by(|a, b| a.worst.norm().total_cmp(&b.worst.norm()));
-    let point = worst.unwrap().worst_point;
+    let sampling = Sampling {
+        samples: 200,
+        ..Sampling::default()
+    };
+    let at_once = NonZeroUsize::new(3).unwrap();
+    let uncertainty =
+        WarmUpUncertainty::new(&mixed_device(), &mixed_scenario(), sampling, at_once).unwrap();
+    let point = warm_up.worst_point;
+    let states = uncertainty.steps.iter().map(|step| &step.bias);
+    let intervals: Vec<_> = states.chain([&uncertainty.settled]).collect();
     for (axis, name) in ["x", "y", "z"].into_iter().enumerate() {
-        let text = printed(&["warm-up", &device, &scenario, "--axis", name]);
-        let at = |field: &BiasField| field.bias[point].position[axis] * 1e6;
-        let rows = cells(&text, "time ");
-        assert_eq!(rows.len(), warm_up.steps.len() + 1);
-        for (row, step) in rows.iter().zip(&warm_up.steps) {
-            let expected = [
-                at(&step.bias),
-                at(&step.to_come),
-                step.bias.largest_epipolar_error,
-            ];
-            assert_cells(row, &expected);
+        for samples in ["0", "200"] {
+            let arguments = ["warm-up", &device, &scenario, "--axis", name];
+            let text = printed(&with(&arguments, &["--samples", samples]));
+            let at = |field: &BiasField| field.bias[point].position[axis] * 1e6;
+            let rows = cells(&text, "time ");
+            assert_eq!(rows.len(), warm_up.steps.len() + 1);
+            let steps = warm_up.steps.iter();
+            let steps = steps.map(|step| (&step.bias, at(&step.to_come)));
+            let states = steps.chain([(&warm_up.settled, 0.0)]);
+            for (row, ((field, to_come), uncertain)) in rows.iter().zip(states.zip(&intervals)) {
+                let mut row = row.clone();
+                let mut expected = vec![at(field)];
+                if samples != "0" {
+                    let to = row.len() - 4;
+                    assert_eq!(row.remove(to), "to");
+                    let interval = uncertain.position[axis].interval;
+                    expected.extend(interval.map(|end| end * 1e6));
+                }
+                expected.extend([to_come, field.largest_epipolar_error]);
+                assert_cells(&row, &expected);
+            }
+            assert_volume(&text, warm_up.points.len(), warm_up.unseen_points);
+            assert_warnings(&text, &warm_up.thermal_warnings, &warm_up.optical_warnings);
+            assert!(text.contains(KNOWN_PART), "{text}");
+            if samples == "0" {
+                assert!(text.contains("are not included"), "{text}");
+            } else {
+                assert_shares_over_time(&text, &warm_up, &uncertainty, axis);
+            }
         }
-        let settled = &warm_up.settled;
-        let expected = [at(settled), 0.0, settled.largest_epipolar_error];
-        assert_cells(rows.last().unwrap(), &expected);
-        assert_volume(&text, warm_up.points.len(), warm_up.unseen_points);
-        assert_warnings(&text, &warm_up.thermal_warnings, &warm_up.optical_warnings);
-        assert!(text.contains(KNOWN_PART), "{text}");
     }
+    let command = ["warm-up", &device, &scenario, "--json", "--samples", "200"];
+    let found: Value = serde_json::from_str(&printed(&command)).unwrap();
+    let report = WarmUpReport::new(warm_up, Some(uncertainty));
+    assert_eq!(found, serde_json::to_value(&report).unwrap());
+    let error = refused(&["warm-up", DEVICE, SWITCHED_ON, "--samples", "20"]);
+    assert!(
+        error.contains("an interval needs from 146 to 1000000 samples; `--samples 0` gives"),
+        "{error}"
+    );
+}
+
+/// What stands below the table of a warm-up: the largest error, and the shares at the times at which the interval has a width.
+#[track_caller]
+fn assert_shares_over_time(
+    text: &str,
+    warm_up: &WarmUp,
+    uncertainty: &WarmUpUncertainty,
+    axis: usize,
+) {
+    let largest = &uncertainty.largest.position[axis];
+    let [low, high] = largest.interval.map(|end| end * 1e6);
+    let sentence = format!(
+        "without its sign: {:.1} µm, 95 % interval {low:.1} to {high:.1} µm.",
+        largest.nominal * 1e6
+    );
+    assert!(text.contains(&sentence), "{sentence}\n{text}");
+
+    let states = uncertainty.steps.iter().map(|step| &step.bias);
+    let states = states.chain([&uncertainty.settled, &uncertainty.largest]);
+    let numbers = states.map(|bias| &bias.position[axis]);
+    let printed = |value: f64| format!("{:.1}", value * 1e6);
+    let columns: Vec<&UncertainNumber> = numbers
+        .filter(|number| printed(number.interval[0]) != printed(number.interval[1]))
+        .collect();
+    let share = |number: &UncertainNumber, place: &str| {
+        let mut inputs = number.inputs.iter();
+        let input = inputs.find(|input| input.place == place);
+        100.0 * input.expect("every input has a share").share
+    };
+    let rows = cells(text, "input ");
+    let (last, rows) = rows.split_last().expect("the table has rows");
+    assert!(rows.len() > 2);
+    for row in rows {
+        let words: Vec<_> = row.iter().filter(|word| *word != "%").cloned().collect();
+        let is_assumed = warm_up.assumed.iter().any(|input| input.place == row[0]);
+        assert_eq!(words.ends_with(&["assumed".to_owned()]), is_assumed);
+        let words = &words[..words.len() - usize::from(is_assumed)];
+        let expected: Vec<_> = columns.iter().map(|n| share(n, &words[0])).collect();
+        assert_eq!(words.len(), 1 + expected.len());
+        assert_cells(words, &expected);
+    }
+    // Who is not listed has less than 5 % everywhere.
+    for input in &largest.inputs {
+        let most = columns.iter().map(|n| share(n, &input.place));
+        let listed = rows.iter().any(|row| row[0] == input.place);
+        assert_eq!(listed, most.fold(0.0, f64::max) >= 5.0, "{}", input.place);
+    }
+    let words: Vec<_> = last.iter().filter(|word| *word != "%").cloned().collect();
+    let assumed = warm_up.assumed.iter();
+    let uncertain = assumed.filter(|known| largest.inputs.iter().any(|i| i.place == known.place));
+    let uncertain: Vec<_> = uncertain.map(|input| &input.place).collect();
+    let sums = columns
+        .iter()
+        .map(|n| uncertain.iter().map(|place| share(n, place)).sum());
+    assert_cells(&words, &sums.collect::<Vec<_>>());
+}
+
+/// A long history has many shares. Some of its times are shown, with the first and the last, and the others are counted.
+#[test]
+fn a_warm_up_with_many_times() {
+    let mut scenario: Value = serde_json::from_str(include_str!(
+        "../../../examples/stereo-rig-switched-on.json"
+    ))
+    .unwrap();
+    let times: Vec<f64> = (0..20).map(|step| 120.0 * f64::from(step)).collect();
+    scenario["history"]["times"] = times.into();
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("many-times.json");
+    std::fs::write(&path, scenario.to_string()).unwrap();
+    let text = printed(&[
+        "warm-up",
+        DEVICE,
+        path.to_str().unwrap(),
+        "--samples",
+        "150",
+    ]);
+    let header = text.lines().find(|line| line.starts_with("  input "));
+    let header: Vec<_> = header.unwrap().split("  ").map(str::trim).collect();
+    let header: Vec<_> = header.into_iter().filter(|cell| !cell.is_empty()).collect();
+    assert_eq!(
+        header,
+        [
+            "input", "0 s", "4 min", "8 min", "12 min", "16 min", "20 min", "24 min", "28 min",
+            "32 min", "38 min", "largest"
+        ]
+    );
+    assert!(
+        text.contains("\n10 more times are in the JSON.\n"),
+        "{text}"
+    );
 }
 
 #[test]

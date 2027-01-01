@@ -9,7 +9,7 @@ import type { Question } from "./kernel/protocol";
 import type { BudgetReport } from "./kernel/types/budget-report";
 import type { Manifest } from "./kernel/types/device-manifest";
 import type { Scenario } from "./kernel/types/scenario";
-import type { WarmUp } from "./kernel/types/warm-up";
+import type { WarmUpReport } from "./kernel/types/warm-up-report";
 import { useLibrary } from "./kernel/useLibrary";
 import { useStudy } from "./kernel/useStudy";
 import type { Axis } from "./model/answer";
@@ -47,17 +47,19 @@ export function App() {
   const plan = useMemo(() => planOf(device, use), [device, use]);
   const study = useStudy(device, scenario, plan);
 
-  const [texts, sampled, overTime] = useMemo(() => {
+  const [texts, sampled, overTime, sampledOverTime] = useMemo(() => {
     const documents = { device: JSON.stringify(device), scenario: JSON.stringify(scenario) };
     return [
       { kind: "budget", ...documents },
       { kind: "budget", ...documents, sampling: SAMPLING },
       scenario.history ? { kind: "warmUp", ...documents } : null,
+      scenario.history ? { kind: "warmUp", ...documents, sampling: SAMPLING } : null,
     ] as const satisfies readonly (Question | null)[];
   }, [device, scenario]);
   const budget = useLibrary<BudgetReport>(texts);
   const uncertainty = useLibrary<BudgetReport>(sampled);
-  const warmUp = useLibrary<WarmUp>(overTime);
+  const warmUp = useLibrary<WarmUpReport>(overTime);
+  const band = useLibrary<WarmUpReport>(sampledOverTime, true);
 
   const refusal = budget.problem?.kind === "refused" ? budget.problem.refusal : null;
   const inDevice = refusal?.argument === "device" ? refusal.violations : [];
@@ -192,6 +194,7 @@ export function App() {
           budget={budget}
           uncertainty={uncertainty}
           warmUp={overTime ? warmUp : null}
+          band={band}
           axis={axis}
           onAxis={setAxis}
           onInput={(place) => show(placeOfInput(device, place))}

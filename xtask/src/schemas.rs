@@ -26,7 +26,10 @@ fn schemas() -> Vec<(&'static str, String)> {
             "budget-report.json",
             result::<thermo_vision_study::BudgetReport>(),
         ),
-        ("warm-up.json", result::<thermo_vision_study::WarmUp>()),
+        (
+            "warm-up-report.json",
+            result::<thermo_vision_study::WarmUpReport>(),
+        ),
         (
             "response-report.json",
             result::<thermo_vision_study::ResponseReport>(),

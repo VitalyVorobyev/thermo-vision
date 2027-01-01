@@ -1,9 +1,11 @@
 use std::fmt;
+use std::num::NonZeroUsize;
 
 use serde::{Deserialize, Serialize};
 use thermo_vision_device::{Device, DocumentError, Manifest, Problem, Quantity, read_json};
 
 use crate::random::Generator;
+use crate::several::for_each;
 use crate::violations::Violations;
 
 /// 95 % of a normal distribution lies within this number of standard deviations.
@@ -27,6 +29,12 @@ const MOST_SAMPLES: u32 = 1_000_000;
 /// Difference of an interval end between the two methods, as a part of the width of the interval, from which it counts as
 /// clear.
 pub(crate) const CLEAR: f64 = 0.05;
+
+/// Number of samples that are drawn before they are computed. It bounds the memory, and no result depends on it.
+const DRAWN_TOGETHER: u32 = 1024;
+
+/// New values for some quantities, given by their positions in the manifest.
+type Changes = Vec<(usize, f64)>;
 
 /// How many random devices to compute, and which ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,7 +248,7 @@ pub fn random_device(device: &Device, seed: u64) -> Result<Device, DocumentError
 }
 
 /// Values for all inputs, with the positions of these.
-fn draw(inputs: &[Input], generator: &mut Generator) -> Vec<(usize, f64)> {
+fn draw(inputs: &[Input], generator: &mut Generator) -> Changes {
     let one = |input: &Input| {
         let probability = generator.probability();
         let value = input.quantity.quantile(probability, input.limits);
@@ -307,47 +315,91 @@ pub fn propagate<E: fmt::Display>(
     sampling: Sampling,
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
 ) -> Result<Uncertainty, PropagationError<E>> {
+    let one_by_one = |list: &[Changes], expected| {
+        let compute = |changes| changed(device, &numbers, expected, changes);
+        list.iter().map(compute).collect()
+    };
+    propagate_by(device, sampling, &numbers, one_by_one)
+}
+
+/// As [`propagate`], for numbers that take long: up to `at_once` devices are computed at the same time. This does not change the result.
+pub(crate) fn propagate_at_once<E: fmt::Display + Send>(
+    device: &Device,
+    sampling: Sampling,
+    at_once: NonZeroUsize,
+    numbers: impl Fn(&Device) -> Result<Vec<f64>, E> + Sync,
+) -> Result<Uncertainty, PropagationError<E>> {
+    let together = |list: &[Changes], expected| {
+        let compute = |changes: &Changes| changed(device, &numbers, expected, changes);
+        for_each(list, at_once, compute, |_| false)
+    };
+    propagate_by(device, sampling, &numbers, together)
+}
+
+/// The numbers for a device with other values, as many as `expected`.
+fn changed<E>(
+    device: &Device,
+    numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
+    expected: usize,
+    changes: &Changes,
+) -> Result<Vec<f64>, Failure<E>> {
+    let device = with_values(device.manifest(), changes).map_err(Failure::Device)?;
+    computed(numbers, &device, Some(expected))
+}
+
+/// `compute` gives the numbers for each item of a list of changes, in its order. Its second argument is how many numbers there have to be.
+fn propagate_by<E: fmt::Display>(
+    device: &Device,
+    sampling: Sampling,
+    numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
+    compute: impl Fn(&[Changes], usize) -> Vec<Result<Vec<f64>, Failure<E>>>,
+) -> Result<Uncertainty, PropagationError<E>> {
     sampling.check().map_err(PropagationError::Sampling)?;
     let Sampling { samples, seed } = sampling;
     let fewest = FEWEST_SAMPLES;
-    let nominal = computed(&numbers, device, None).map_err(PropagationError::Nominal)?;
-    let expected = Some(nominal.len());
-    let manifest = device.manifest();
-    let inputs = uncertain_inputs(manifest);
-    let changed = |changes: &[(usize, f64)]| {
-        let device = with_values(manifest, changes).map_err(Failure::Device)?;
-        computed(&numbers, &device, expected)
-    };
+    let nominal = computed(numbers, device, None).map_err(PropagationError::Nominal)?;
+    let count = nominal.len();
+    let inputs = uncertain_inputs(device.manifest());
 
+    let both_sides = inputs.iter().flat_map(|input| {
+        [STEP, -STEP].map(|deviations| vec![(input.index, input.quantity.shifted(deviations))])
+    });
+    let mut shifted = compute(&both_sides.collect::<Vec<_>>(), count).into_iter();
     let mut effects = Vec::with_capacity(inputs.len());
     for input in &inputs {
-        let shifted = |deviations: f64| {
-            let value = input.quantity.shifted(deviations);
-            changed(&[(input.index, value)]).map_err(|failure| {
+        let mut side = || {
+            let found = shifted.next();
+            let found = found.expect("each input has been moved to two sides");
+            found.map_err(|failure| {
                 let place = input.place.clone();
                 PropagationError::Derivative { place, failure }
             })
         };
-        let pairs = shifted(STEP)?.into_iter().zip(shifted(-STEP)?);
+        let pairs = side()?.into_iter().zip(side()?);
         let effect = pairs.map(|(more, less)| (more - less) / (2.0 * STEP));
         effects.push(effect.collect::<Vec<f64>>());
     }
 
     let mut generator = Generator::new(seed);
-    let mut columns = vec![Vec::new(); nominal.len()];
+    let mut columns = vec![Vec::new(); count];
     let (mut failed, mut first) = (0, None);
-    for _ in 0..samples {
+    let mut left = samples;
+    while left > 0 {
+        let together = left.min(DRAWN_TOGETHER);
+        left -= together;
         // Drawn before anything can fail, so that a failure does not change the samples after it.
-        let changes = draw(&inputs, &mut generator);
-        match changed(&changes) {
-            Ok(numbers) => {
-                for (column, number) in columns.iter_mut().zip(numbers) {
-                    column.push(number);
+        let drawn = (0..together).map(|_| draw(&inputs, &mut generator));
+        for result in compute(&drawn.collect::<Vec<_>>(), count) {
+            match result {
+                Ok(numbers) => {
+                    for (column, number) in columns.iter_mut().zip(numbers) {
+                        column.push(number);
+                    }
                 }
-            }
-            Err(failure) => {
-                failed += 1;
-                first.get_or_insert(failure);
+                Err(failure) => {
+                    failed += 1;
+                    first.get_or_insert(failure);
+                }
             }
         }
     }
