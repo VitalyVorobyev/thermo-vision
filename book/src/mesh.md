@@ -390,21 +390,21 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 | No exchange inside | 139.9 K | +770 µm | +209 µm |
 | Inner surfaces face the room | 24.7 K | +151 µm | +50 µm |
 
-To repeat this, change the description. For the second row, replace the node `inside` by one cavity behind the board, with 165 cm³, and one in front of it, with 416 cm³. Lid, back of the board, spacers and the surfaces with `back` in their name face the first one, and no surface needs a
+To repeat this, change the description. For the second row, replace the node `inside` by one cavity behind the board, with 165 cm³, and one in front of it, with 416 cm³. The surfaces `lid_inside`, `board_back`, `spacers_inside` and the four that end in `_back_inside` face the first one, the other inner surfaces the second one, and no surface needs a
 `wall` any more. For the third row, remove the node, its surfaces, and their places in the map. For the fourth, remove the node and every `to` and `wall`.
 
-**Why do they differ?** With a cavity, only 1.4 of the 6 W leave the board through the spacers. The air and the radiation take the rest to all walls, so lid and front wall get equally warm. Without any exchange, all 6 W go through the spacers into the lid. The board
-then has 163 °C, which says more about the model than about the device. The lid gets warmer than the front wall, and the housing bends. Surfaces that face the room send the heat past the walls: the housing gets 3 K warmer than the room instead of 13 K, and the
+**Why do they differ?** With a cavity, only about 1.5 of the 6 W leave the board through the spacers. The air and the radiation take the rest to all walls, so lid and front wall get equally warm. The housing gets longer as a whole, and the larger distance between the cameras makes most of the error, which is negative. Without any exchange, all 6 W go through the spacers into the lid. The board
+then has 163 °C, which says more about the model than about the device. The lid gets warmer than the front wall, and the housing bends. Surfaces that face the room send the heat past the walls: the housing gets 3 K warmer than the room instead of 13 K, so it hardly gets longer, and the
 board stays too cold. Both mistakes even change the sign of the error.
 
 **The board pushes.** When it gets longer, it pushes the spacers apart and bends the lid, and the housing with it. A board that is a thousand times softer cannot do that. The error on the mesh is then −141 µm, and at no point of the volume more than 4 µm
-from that of the network, which does not know this push. So with the cavity the push makes up to 101 µm, and without any exchange it makes most of the error. On the mesh, the board is glued to its spacers. Real screws [may slip](deformation.md#how-the-parts-are-held),
+from that of the network, which does not know this push. So with the cavity the push makes up to 101 µm, and without any exchange it makes most of the error. There the model goes too far: the board would push with about 350 N, but a thin board like this one bows aside at 150 to 600 N, depending on how its ends are held, and then pushes less. So read +770 µm as "much too large", not as a number. With the cavity the force is about 60 N (*estimates by hand*). On the mesh, the board is glued to its spacers. Real screws [may slip](deformation.md#how-the-parts-are-held),
 and then the truth lies somewhere between the two.
 
 **How much does the weak point of the model matter?** The board hides the front wall from the lid, but the model lets them [radiate to each other](heat.md#cavities). If the board closed the space behind it, there would be two cavities and no such radiation, but also no air that
 passes the edges of the board. We expect the real housing between these two (*hypothesis*). The board differs by 1 K only. The error differs by up to 49 µm at one point of the volume. This is nearly as much as the error itself, but at most a quarter or so of what the other two rows change. So this device is good to some ten micrometres at best, and a smaller error is no reason for trust.
 
-**What to measure first?** The interval goes from −103 to −22 µm. The change of the focal length of the left lens with temperature causes 42 % of its variance. It is assumed here, because the design of the lens is unknown. So measure it on the lens. Next comes the contact between
+**What to measure first?** The interval goes from −103 to −22 µm, and the program says that its ends are only an estimate here. The change of the focal length of the left lens with temperature causes 42 % of its variance. It is assumed here, because the design of the lens is unknown. So measure it on the lens. Next comes the contact between
 lid and tray with 9 %. Neither the push of the board nor the choice between one and two cavities is in the interval.
 
 **The largest error comes early.** The scenario has a `history`, so `warm-up` with the same files follows the device from its calibration on. In the corner (0.000, −0.100, 1.000) m, where the error gets largest (*computed here*):
@@ -416,7 +416,7 @@ lid and tray with 9 %. Neither the push of the board nor the choice between one 
 What bends the housing is fast: the board gets warm and long within minutes, and the lid gets warm before the front wall. What makes the error negative is slow: the whole housing gets longer, and with it the distance between the cameras. In the network, which has no push, the error along z also
 begins positive, with +40 µm after 5 minutes. Who looks at the settled state alone misses the largest error.
 
-**Do mesh and network agree?** Yes, where both describe the same thing. All temperatures agree to 1 K, the walls to 0.05 K. The board of the network is 0.6 K too warm, its spacers are 0.9 K and its cameras 0.3 K too cold. Estimates by hand give 0.5, 0.8 and 0.3 K for what one temperature per node
+**Do mesh and network agree?** Yes, where both describe the same thing. All temperatures agree to 1 K, the walls to 0.05 K and the air to 0.15 K. The board of the network is 0.6 K too warm, its spacers are 0.9 K and its cameras 0.3 K too cold. Estimates by hand give 0.5, 0.8 and 0.3 K for what one temperature per node
 leaves out: how the heat spreads in the board on its way to the corners, in the lid around the spacers, and in the front wall around a camera. The network needs nodes of their own for the corners of the board and for both ends of the spacers.
 With a single node for the spacers, it would forget their own resistance, and nothing would warn. It does warn that the walls and the board are long for one node.
 

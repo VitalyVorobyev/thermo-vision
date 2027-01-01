@@ -16,6 +16,7 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 > cameras measure. For a [question](examples/stereo-rig-warm-room.json), such as "the room is 10 K warmer", it gives this
 > error over a volume, split into its causes, and how it changes after the device is [switched on](examples/stereo-rig-switched-on.json).
 > A device from a CAD file, or one that is held in several places, is computed with [finite elements](https://vitalyvorobyev.github.io/thermo-vision/mesh.html).
+> So is a [closed housing](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#try-it-a-board-in-a-closed-housing), in which air and radiation carry the heat from a board to the walls.
 > The ranges of the inputs give an interval, and a list of the inputs that one should know better.
 > [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains the physics, compares the published methods and says
 > which of them the library is built on.

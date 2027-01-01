@@ -6,18 +6,19 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 9, air in a closed device
+## Now: phase 10, a small model made from the mesh
 
-Most devices are boxes, often with a board on spacers inside. The inner walls and parts exchange no heat in the model, which can change the error by a factor ([D-011](decisions/011-cavity.md)). After
-this phase, a cavity exchanges heat between its walls by its air and by radiation, in the network and on a mesh.
+The largest error can come early: 148 µm after five minutes instead of 39 µm in the end, for the closed housing. But a warm-up has no interval, and nobody can study a correction from thermometers on a mesh. Both need
+hundreds of warm-ups, and one on a mesh takes seconds to minutes. After this phase, a small model that is made from a few solutions on the mesh follows the same device with other values from its ranges in milliseconds.
 
-**Gate**: two walls with a cavity between them agree with the closed form, in the network and on a mesh, settled and over time; an example has a board on spacers in a box, and the book says what the cavity changes in its error.
+**Gate**: for random devices from the ranges of the closed housing and the closed frame, the small model follows the error of the full mesh over a warm-up to within a few per cent of its largest value, and says how good it is; `warm-up` prints an interval
+with and without a mesh; `compensate --mesh` works, and the book compares its result with that of the network.
 
 ## Later, not ordered
 
-- A correction from thermometers, studied on a mesh. One warm-up takes seconds to minutes and the study needs hundreds, so it needs a small model made from the mesh first.
-- An interval for a warm-up. It has the nominal values only.
+- Joints that give way. On a mesh, touching parts are glued. In the closed housing the board pushes on the lid through its spacers, which changes the error by up to 101 µm. Nothing in the interval covers this. A stiffness per joint with a range would.
 - Correlated inputs, such as one conductance for both feet, and tolerances of dimensions.
+- Warnings for a narrow gap in a cavity, for two nodes of one flat wall without a common `wall`, and for a part whose single node hides its own resistance between two contacts.
 
 ## Out of scope
 

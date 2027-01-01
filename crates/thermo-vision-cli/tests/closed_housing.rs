@@ -174,14 +174,23 @@ impl Found {
 ///   board and lid, where 1.4 of 6 W flow: the board of the network is 0.5 K too warm.
 /// - The first point lets 0.11 W more flow, which makes 0.6 K between the lid and the middle of the spacers, 5.8 K/W for all four. In addition, the
 ///   heat of each foot, 0.4 W, has to spread in the lid: (ln(b/a) − 3/4) / (2 π k t) = 0.5 K/W. So the spacers of the network are 0.8 K too cold.
-/// - The same under a camera gives 0.3 K.
+/// - Heat also has to spread in the front wall around a camera, 0.24 K/W for a block that is not in the middle: 0.3 K.
+/// - The walls are warm by what they give to the room, which both models have alike.
 ///
-/// These are estimates, so the largest one counts a little more.
+/// These are estimates, so the limits are a little larger.
 fn assert_temperatures(mesh: &Found, network: &Found) {
     for node in &mesh.nodes {
         let (found, expected) = (mesh.rise(node), network.rise(node));
         println!("  {node}: {found:.2} K, network {:+.2} K", expected - found);
-        assert!((found - expected).abs() < 1.0, "{node}: {found} {expected}");
+        let most = match node.as_str() {
+            "board" | "spacers" => 1.0,
+            "housing_left" | "housing_right" => 0.5,
+            _ => 0.2,
+        };
+        assert!(
+            (found - expected).abs() < most,
+            "{node}: {found} {expected}"
+        );
     }
 }
 
