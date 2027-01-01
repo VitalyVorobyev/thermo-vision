@@ -116,6 +116,27 @@ kind: "part_without_node"
  * Id of the part.
  */
 part: string
+} | {
+kind: "part_outside_validity"
+/**
+ * Id of the part.
+ */
+part: string
+/**
+ * Name of the value.
+ */
+quantity: string
+/**
+ * The temperature in kelvin that is furthest outside.
+ */
+temperature: number
+/**
+ * The temperatures for which the value is meant.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+valid: [number, number]
 })
 
 /**

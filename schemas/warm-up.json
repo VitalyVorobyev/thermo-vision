@@ -403,6 +403,44 @@
             "capacity"
           ],
           "type": "object"
+        },
+        {
+          "description": "A part has a place, somewhere on a mesh, with a temperature for which a value of its material is not meant.",
+          "properties": {
+            "kind": {
+              "const": "part_outside_validity",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Name of the value.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "The temperature in kelvin that is furthest outside.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which the value is meant.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "quantity",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
         }
       ]
     }
