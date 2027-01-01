@@ -12,3 +12,4 @@ One page per decision that had a real alternative. Edit the page when the decisi
 | [D-006](006-fem-boundary.md) | thermo-fem owns the field format and solver parity |
 | [D-007](007-budget-terms.md) | The budget separates repeatable, uncertain and non-repeatable drift |
 | [D-008](008-manifest-semantics.md) | Meaning of ranges, reference state and version in the manifest |
+| [D-009](009-mesh-map.md) | A mesh map gives the elements of the manifest their places; it has no values |

@@ -18,7 +18,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | calibration-rs | distance from an epipolar line with a sign, and without a solver: `epipolar_line_distance` of `vision-mvg` has neither, so `study` has its own three lines | phase 3 | not requested |
 | calibration-rs | least squares by QR with several right-hand sides and a test for dependent columns: `ridge_lstsq` of `vision-calibration-linear` uses normal equations, which lose half of the digits without noise, so `study` has its own | phase 4 | not requested |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
-| thermo-fem | several load cases per solve; integration points and weights of a named surface; linear response at an operating point | phase 6 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/1) |
+| thermo-fem | a way to depend on it: its repository uses SHA-256 objects, which Cargo cannot fetch, and it is not on crates.io. Its functions are complete for the FEM tier | phase 6 | ready for release 0.1; the first publication is the owner's decision |
 | lab-ui | mesh with scalar colours and displacement; picking of faces | phases 6, 7 | not requested |
 
 ## Traps
