@@ -8,7 +8,9 @@ starting point: correct it when the design shows something better. Numeric value
 
 ### TV-053: A cavity on a mesh
 
-**Goal.** The model of [D-011](decisions/011-cavity.md) for `MeshedModel`, in the settled state, the response and the warm-up. One unknown per cavity, its air. The radiant temperature of its walls is explicit, with `cavity_resistances` of the graph crate.
+**Goal.** The model of [D-011](decisions/011-cavity.md) for `MeshedModel`, in the settled state, the response and the warm-up. One unknown per cavity, its air.
+
+- Radiation: the same radiation arrives everywhere on a wall, and each point emits with its own temperature and the real emissivity. So a wall has the surroundings temperature that belongs to this radiation, which follows from the means of T⁴ of all walls (`cavity_exchange` of the graph crate has the same model).
 
 - The mesh map needs nothing new: a surface with `to` has its place like any other. `heat_not_in_mesh` must not name a cavity.
 - Over time, the temperature of the cavity follows from the balance of its walls; the air stores next to nothing. Decide how: within the pieces of `course.rs`.
