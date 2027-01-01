@@ -3,7 +3,7 @@ use std::fmt;
 
 use serde::Serialize;
 
-use thermo_vision_device::{Coupling, Film, Quantity};
+use thermo_vision_device::{Coupling, Film, Material, Quantity};
 
 use crate::air::{self, AIR_RANGE, LARGEST_RAYLEIGH};
 
@@ -100,6 +100,17 @@ pub enum Warning {
         /// Its heat capacity in J/K, if the material has the values for it.
         capacity: Option<f64>,
     },
+    /// A part has a place, somewhere on a mesh, with a temperature for which a value of its material is not meant.
+    PartOutsideValidity {
+        /// Id of the part.
+        part: String,
+        /// Name of the value.
+        quantity: &'static str,
+        /// The temperature in kelvin that is furthest outside.
+        temperature: f64,
+        /// The temperatures for which the value is meant.
+        valid: [f64; 2],
+    },
 }
 
 impl Warning {
@@ -151,20 +162,38 @@ impl Warning {
         warnings
     }
 
+    /// The values of a material that finite elements use, where they are not meant for the coldest or the warmest place of a part, in kelvin.
+    #[must_use]
+    pub fn of_part(part: &str, material: &Material, extremes: [f64; 2]) -> Vec<Self> {
+        let values = [
+            ("conductivity", &material.conductivity),
+            ("expansion", &material.expansion),
+            ("elastic modulus", &material.elastic_modulus),
+            ("Poisson's ratio", &material.poisson_ratio),
+        ];
+        let doubtful = values.into_iter().filter_map(|(quantity, value)| {
+            let (temperature, valid) = furthest_outside(value.as_ref()?, &extremes)?;
+            Some(Self::PartOutsideValidity {
+                part: part.to_owned(),
+                quantity,
+                temperature,
+                valid,
+            })
+        });
+        doubtful.collect()
+    }
+
     /// A warning if a value is not meant for one of the temperatures, with the one that is furthest outside.
     pub(crate) fn outside(
         coupling: &str,
         (quantity, value): (&'static str, &Quantity),
         temperatures: &[f64],
     ) -> Option<Self> {
-        let valid = value.valid?;
-        let outside = |t: f64| (valid[0] - t).max(t - valid[1]);
-        let temperatures = temperatures.iter().copied();
-        let worst = temperatures.max_by(|s, t| outside(*s).total_cmp(&outside(*t)))?;
-        (outside(worst) > 0.0).then(|| Self::OutsideValidity {
+        let (temperature, valid) = furthest_outside(value, temperatures)?;
+        Some(Self::OutsideValidity {
             coupling: coupling.to_owned(),
             quantity,
-            temperature: worst,
+            temperature,
             valid,
         })
     }
@@ -205,9 +234,24 @@ impl Warning {
                 temperature,
                 valid: [low, high],
             } => (7, node, "", outside(*temperature, *low, *high)),
+            Self::PartOutsideValidity {
+                part,
+                quantity,
+                temperature,
+                valid: [low, high],
+            } => (8, part, *quantity, outside(*temperature, *low, *high)),
         };
         ((kind, id.clone(), quantity), size)
     }
+}
+
+/// Of some temperatures the one that is furthest outside of those for which a value is meant, and these. `None` if all are inside.
+fn furthest_outside(value: &Quantity, temperatures: &[f64]) -> Option<(f64, [f64; 2])> {
+    let valid = value.valid?;
+    let outside = |t: f64| (valid[0] - t).max(t - valid[1]);
+    let temperatures = temperatures.iter().copied();
+    let worst = temperatures.max_by(|s, t| outside(*s).total_cmp(&outside(*t)))?;
+    (outside(worst) > 0.0).then_some((worst, valid))
 }
 
 /// Of all warnings with the same subject the worst.
@@ -286,6 +330,16 @@ impl fmt::Display for Warning {
                 f,
                 "node `{node}`: not every heat capacity, expansion coefficient or elastic modulus that depends \
                  on it is meant for its temperature of {temperature:.1} K; the limits are {low} and {high} K"
+            ),
+            Self::PartOutsideValidity {
+                part,
+                quantity,
+                temperature,
+                valid: [low, high],
+            } => write!(
+                f,
+                "part `{part}`: the {quantity} of its material is meant for {low} to {high} K, and a place of it has \
+                 {temperature:.1} K"
             ),
             Self::PartWithoutNode { part, capacity } => {
                 write!(

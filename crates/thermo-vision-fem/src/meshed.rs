@@ -34,6 +34,8 @@ pub struct MeshedDevice<'d> {
     pub(crate) nodes: Vec<(String, Mean)>,
     /// Ids and surfaces of the frames that have a place, in the order of the device.
     pub(crate) frames: Vec<(String, String)>,
+    /// Each part with its material and the nodes of its region.
+    pub(crate) parts: Vec<(&'d str, &'d Material, Vec<usize>)>,
     sizes: Vec<SizeCheck>,
     seamless: Vec<[String; 2]>,
 }
@@ -183,6 +185,7 @@ impl<'d> MeshedDevice<'d> {
             sources: Vec::new(),
             nodes: Vec::new(),
             frames: Vec::new(),
+            parts: Vec::new(),
             sizes: Vec::new(),
             seamless: Vec::new(),
             mesh,
@@ -247,6 +250,9 @@ impl<'d> MeshedDevice<'d> {
             self.solids.insert(entry.region.clone(), solid);
             let mut parts = self.device.manifest().parts.iter();
             let part = parts.find(|part| part.id == entry.part);
+            let nodes = nodes_of(&self.mesh, region);
+            self.parts
+                .extend(part.map(|part| (part.id.as_str(), material, nodes)));
             self.sizes.extend(part.map(|part| SizeCheck {
                 element: "part",
                 id: part.id.clone(),
@@ -578,6 +584,14 @@ fn surface_mean(
     name: &str,
 ) -> Result<Mean, FemError> {
     Ok(Mean::over(&view(mesh, element, id, name)?))
+}
+
+fn nodes_of(mesh: &Mesh, region: &Region) -> Vec<usize> {
+    let Elements::Tet10(all) = mesh.elements() else {
+        return Vec::new();
+    };
+    let nodes = region.elements().iter().flat_map(|&element| all[element]);
+    nodes.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 /// Integrates the shape functions over the region.

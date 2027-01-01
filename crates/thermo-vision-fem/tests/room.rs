@@ -276,3 +276,40 @@ fn heated_and_cooled() {
         "{found} {difference}"
     );
 }
+
+/// One face is heated and much warmer than the rest. A value of the material is meant for the mean of the part, but not for its ends.
+#[test]
+fn a_material_that_gets_too_warm() {
+    let (device, map, mesh) = cube(0.3, 2.0, &on_surface("back"));
+    let mut manifest = device.into_manifest();
+    let material = &mut manifest.materials[0];
+    let conductivity = material.conductivity.as_mut().expect("the cube conducts");
+    conductivity.valid = Some([250.0, 345.0]);
+    let expansion = material.expansion.as_mut().expect("the cube expands");
+    expansion.valid = Some([250.0, 450.0]);
+    let device = Device::new(manifest).unwrap();
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    let hot = |warnings: &[Warning]| -> Option<f64> {
+        match warnings {
+            [] => None,
+            [
+                Warning::PartOutsideValidity {
+                    part,
+                    quantity,
+                    temperature,
+                    valid: [250.0, 345.0],
+                },
+            ] => {
+                assert_eq!((part.as_str(), *quantity), ("cube", "conductivity"));
+                Some(*temperature)
+            }
+            _ => panic!("{warnings:?}"),
+        }
+    };
+    let state = |power: f64| model.full(&loads(ROOM, power)).unwrap().prediction;
+    let warm = hot(&model.response().warnings).expect("the heated face is too warm");
+    assert!(warm > 345.0 && model.response().reference_temperatures[0] < 345.0);
+    assert!(hot(&state(3.0).warnings).expect("it gets warmer") > warm);
+    assert_eq!(hot(&state(0.1).warnings), None);
+}

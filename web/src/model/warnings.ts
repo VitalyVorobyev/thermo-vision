@@ -17,6 +17,8 @@ export function inWords(warning: Warning | OpticsWarning): string {
       return `Coupling ${warning.coupling}: its ${warning.quantity} is meant for ${between(warning.valid)}, but is used at ${celsius(warning.temperature)}.`;
     case "node_outside_validity":
       return `Node ${warning.node} has ${celsius(warning.temperature)}. Not every heat capacity, expansion coefficient or elastic modulus that depends on it is meant for that; ${warning.valid[0] <= warning.valid[1] ? `all of them are meant for ${between(warning.valid)}` : "no temperature suits all of them"}.`;
+    case "part_outside_validity":
+      return `Part ${warning.part}: the ${warning.quantity} of its material is meant for ${between(warning.valid)}, but a place of it has ${celsius(warning.temperature)}.`;
     case "unusual_air":
       return `Coupling ${warning.coupling}: the air has ${celsius(warning.temperature)}, but the data on air are meant for ${between([200, 400])}.`;
     case "turbulent_air":

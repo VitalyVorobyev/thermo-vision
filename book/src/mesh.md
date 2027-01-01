@@ -58,6 +58,8 @@ each part and the area of each coupling in the mesh with the description. And it
 **Heat.** Conduction in the parts, a jump at each joint in proportion to the flow, films and radiation on the surfaces. Radiation follows the temperature at each point. Natural convection belongs to a whole wall. Its coefficient follows from the mean temperature of the
 surface, as in the [network](heat.md), and takes heat in proportion to the local difference from the air. Newton's method finds the mean that agrees with the field it leads to.
 
+**Ranges of validity.** A node has one temperature, a part on a mesh has many. So the values of its material are checked at its coldest and its warmest place, and a value that is not meant for one of them gives a warning.
+
 **Response.** The equations are linearised in the reference state. Each load, 1 K of the room or 1 W of a source, is then one more solution with the same matrix, and so is the coefficient of each wall with natural convection, because it changes with the load. This part is not
 small. For a 30 mm cube heated on one face, the mean temperature per watt would be 12 % too high without it, whether the cube is of plastic or of metal. The side faces turn a little when the room becomes warmer, and this turn would be 21 % too large (*computed here*).
 
@@ -174,7 +176,6 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **Joints are ideal.** Parts that share a face are glued to each other over all of it. A screwed joint holds near its screws and [may slip](deformation.md#how-the-parts-are-held). The mesh does not know this.
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
-- **Ranges of validity** are checked for films and joints, but not for the values of materials.
 - **Steady only.** There is no warm-up and no study of a correction from a mesh.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

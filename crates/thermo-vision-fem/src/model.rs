@@ -487,7 +487,7 @@ impl MeshedDevice<'_> {
         )
     }
 
-    /// What is doubtful about the couplings at these temperatures.
+    /// What is doubtful about the couplings and the materials at these temperatures.
     fn warnings(&self, field: &Field<'_>) -> Vec<Warning> {
         let of = |mean: &Mean| mean.of(&field.temperatures);
         let films = self
@@ -498,7 +498,13 @@ impl MeshedDevice<'_> {
             let [one, other] = &joint.sides;
             Warning::of_coupling(joint.coupling, &[of(one), of(other)], field.ambient)
         });
-        Warning::worst(films.chain(joints))
+        let parts = self.parts.iter().flat_map(|(part, material, nodes)| {
+            let temperatures = nodes.iter().map(|&node| field.temperatures[node]);
+            let coldest = temperatures.clone().fold(f64::INFINITY, f64::min);
+            let warmest = temperatures.fold(f64::NEG_INFINITY, f64::max);
+            Warning::of_part(part, material, [coldest, warmest])
+        });
+        Warning::worst(films.chain(joints).chain(parts))
     }
 
     fn conduction(&self, films: &[FilmState]) -> ConductionModel {
