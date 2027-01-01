@@ -1,6 +1,6 @@
 //! Rules that the form of the document cannot express.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::listing::{Field, Quantities};
 use crate::rule::{F_NUMBER, FINITE, PIXEL_PITCH, POSITIVE, Rule};
@@ -12,6 +12,12 @@ use crate::{
 /// Largest accepted deviation of a direction or quaternion from length 1: numbers typed with seven
 /// digits pass, a wrong component does not.
 const UNIT_TOLERANCE: f64 = 1e-6;
+
+/// What a cavity cannot do.
+const ONLY_SURFACES: &str = "heat reaches it only through surfaces that name it in `to`";
+const HAS_NO_SURFACE: &str = "the surface is that of the wall, and the cavity belongs in `to`";
+const HAS_NO_SOURCE: &str = "a heat source needs a solid body";
+const LEADS_NOTHING: &str = "a link, a sensor or a lens follows the temperature of solid bodies";
 
 /// Every broken rule of `manifest`. What connects several elements is examined only if each is valid.
 pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
@@ -25,6 +31,7 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
         if let Some(mechanics) = &manifest.mechanics {
             checker.stacks(manifest, mechanics);
         }
+        checker.cavities(&manifest.thermal);
         checker.thermal_graph(&manifest.thermal);
         if let Some(mechanics) = &manifest.mechanics {
             checker.mechanical_graph(mechanics);
@@ -37,6 +44,8 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
 struct Index<'a> {
     kind: &'static str,
     positions: BTreeMap<&'a str, usize>,
+    /// Those nodes that are cavities.
+    cavities: Vec<&'a str>,
 }
 
 /// An element: its place in the document and its id.
@@ -53,14 +62,28 @@ struct Checker {
 impl Checker {
     /// A program that knows only the stated version would refuse a newer field, so the number would be wrong.
     fn fields_of_version(&mut self, manifest: &Manifest) {
-        if manifest.version >= 2 {
-            return;
-        }
+        let mut newer = |needed: u32, path: String, id: &str| {
+            if manifest.version < needed {
+                self.report(path, Some(id), Problem::NeedsVersion { needed });
+            }
+        };
         for (i, material) in manifest.materials.iter().enumerate() {
             if material.poisson_ratio.is_some() {
-                let path = format!("materials[{i}].poisson_ratio");
-                let problem = Problem::NeedsVersion { needed: 2 };
-                self.report(path, Some(&material.id), problem);
+                newer(2, format!("materials[{i}].poisson_ratio"), &material.id);
+            }
+        }
+        for (i, node) in manifest.thermal.nodes.iter().enumerate() {
+            if let NodeBody::Cavity { .. } = node.body {
+                newer(3, format!("thermal.nodes[{i}].body.volume"), &node.id);
+            }
+        }
+        for (i, coupling) in manifest.thermal.couplings.iter().enumerate() {
+            if let Coupling::Surface { to, wall, .. } = coupling {
+                for (field, is_there) in [("to", to.is_some()), ("wall", wall.is_some())] {
+                    if is_there {
+                        newer(3, format!("thermal.couplings[{i}].{field}"), coupling.id());
+                    }
+                }
             }
         }
     }
@@ -87,11 +110,7 @@ impl Checker {
         let mut positions = BTreeMap::new();
         for (position, id) in ids.enumerate() {
             let path = format!("{list}[{position}]");
-            let is_valid = !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-            if !is_valid {
+            if !is_name(id) {
                 self.report(path.clone(), Some(id), Problem::InvalidId);
             }
             if id == AMBIENT && matches!(kind, "node" | "source") {
@@ -104,7 +123,11 @@ impl Checker {
                 positions.insert(id, position);
             }
         }
-        Index { kind, positions }
+        Index {
+            kind,
+            positions,
+            cavities: Vec::new(),
+        }
     }
 
     /// The position of `id` in `index`. A missing one is reported.
@@ -118,6 +141,22 @@ impl Checker {
             self.report_at(at, field, problem);
         }
         position
+    }
+
+    /// Resolves a node that must not be a cavity, for the reason `rule`.
+    fn solid_node(
+        &mut self,
+        at: At<'_>,
+        field: &str,
+        nodes: &Index<'_>,
+        id: &str,
+        rule: &'static str,
+    ) {
+        self.resolve(at, field, nodes, id);
+        if nodes.cavities.contains(&id) {
+            let node = id.to_owned();
+            self.report_at(at, field, Problem::IsCavity { node, rule });
+        }
     }
 
     fn number(&mut self, at: At<'_>, field: &str, value: f64, rule: Rule) {
@@ -218,16 +257,20 @@ impl Checker {
             let position = *materials.positions.get(part.material.as_str())?;
             Some(&manifest.materials[position])
         };
-        let nodes = self.index(
+        let mut nodes = self.index(
             "thermal.nodes",
             "node",
             ids(&manifest.thermal.nodes, |n| &n.id),
         );
+        let cavities = manifest.thermal.nodes.iter();
+        let cavities = cavities.filter(|node| matches!(node.body, NodeBody::Cavity { .. }));
+        nodes.cavities = cavities.map(|node| node.id.as_str()).collect();
         self.thermal(&manifest.thermal, &parts, &nodes, material_of);
         let frames = manifest.mechanics.as_ref().map_or_else(
             || Index {
                 kind: "frame",
                 positions: BTreeMap::new(),
+                cavities: Vec::new(),
             },
             |mechanics| {
                 let frames = self.mechanics(mechanics, &parts, &nodes, material_of);
@@ -388,15 +431,18 @@ impl Checker {
                 path: &path,
                 id: &node.id,
             };
-            if let NodeBody::Part {
-                part,
-                weight,
-                length,
-            } = &node.body
-            {
-                self.resolve(at, "body.part", parts, part);
-                self.number(at, "body.weight", *weight, POSITIVE);
-                self.number(at, "body.length", *length, POSITIVE);
+            match &node.body {
+                NodeBody::Part {
+                    part,
+                    weight,
+                    length,
+                } => {
+                    self.resolve(at, "body.part", parts, part);
+                    self.number(at, "body.weight", *weight, POSITIVE);
+                    self.number(at, "body.length", *length, POSITIVE);
+                }
+                NodeBody::Lump { .. } => {}
+                NodeBody::Cavity { volume } => self.number(at, "body.volume", *volume, POSITIVE),
             }
             self.quantities(at, "body.", node.body.quantities());
         }
@@ -412,13 +458,28 @@ impl Checker {
                 path: &path,
                 id: coupling.id(),
             };
-            if let Coupling::Surface { node, .. } = coupling {
-                self.resolve(at, "node", nodes, node);
+            if let Coupling::Surface { node, to, wall, .. } = coupling {
+                self.solid_node(at, "node", nodes, node, HAS_NO_SURFACE);
+                if let Some(wall) = wall {
+                    if to.is_none() {
+                        self.report_at(at, "wall", Problem::WallWithoutCavity);
+                    }
+                    if !is_name(wall) {
+                        self.report_at(at, "wall", Problem::InvalidId);
+                    }
+                }
+                if let Some(to) = to
+                    && self.resolve(at, "to", nodes, to).is_some()
+                    && !nodes.cavities.contains(&to.as_str())
+                {
+                    let node = to.clone();
+                    self.report_at(at, "to", Problem::NotACavity { node });
+                }
             } else {
                 let (a, b) = coupling.ends();
                 for (field, end) in [("a", a), ("b", b)] {
                     if end != AMBIENT {
-                        self.resolve(at, field, nodes, end);
+                        self.solid_node(at, field, nodes, end, ONLY_SURFACES);
                     }
                 }
                 self.different_ends(at, a, b);
@@ -462,7 +523,7 @@ impl Checker {
                 path: &path,
                 id: &source.id,
             };
-            self.resolve(at, "node", nodes, &source.node);
+            self.solid_node(at, "node", nodes, &source.node, HAS_NO_SOURCE);
             self.quantities(at, "", source.quantities());
         }
     }
@@ -528,8 +589,12 @@ impl Checker {
             };
             self.mean(at, "body.mean", nodes, mean);
             if let Some(gradient) = gradient {
-                self.resolve(at, "body.gradient.low", nodes, &gradient.low);
-                self.resolve(at, "body.gradient.high", nodes, &gradient.high);
+                for (field, node) in [
+                    ("body.gradient.low", &gradient.low),
+                    ("body.gradient.high", &gradient.high),
+                ] {
+                    self.solid_node(at, field, nodes, node, LEADS_NOTHING);
+                }
                 if gradient.low == gradient.high {
                     let end = gradient.low.clone();
                     self.report_at(at, "body.gradient", Problem::SameEnds { end });
@@ -565,7 +630,7 @@ impl Checker {
         self.not_empty(&join(at.path, field), Some(at.id), mean);
         for (k, entry) in mean.iter().enumerate() {
             let field = format!("{field}[{k}]");
-            self.resolve(at, &join(&field, "node"), nodes, &entry.node);
+            self.solid_node(at, &join(&field, "node"), nodes, &entry.node, LEADS_NOTHING);
             self.number(at, &join(&field, "weight"), entry.weight, POSITIVE);
         }
     }
@@ -678,6 +743,45 @@ impl Checker {
         (a != b).then_some((part(first?), part(second?)))
     }
 
+    /// A cavity connects its walls, so it needs two, and they must be able to enclose it.
+    fn cavities(&mut self, thermal: &Thermal) {
+        for (i, node) in thermal.nodes.iter().enumerate() {
+            let NodeBody::Cavity { volume } = node.body else {
+                continue;
+            };
+            let (mut area, mut single, mut named) = (0.0, 0, BTreeSet::new());
+            for coupling in &thermal.couplings {
+                if let Coupling::Surface {
+                    to: Some(to),
+                    wall,
+                    area: own,
+                    ..
+                } = coupling
+                    && *to == node.id
+                {
+                    area += own;
+                    match wall {
+                        Some(wall) => _ = named.insert(wall),
+                        None => single += 1,
+                    }
+                }
+            }
+            let path = format!("thermal.nodes[{i}]");
+            let found = single + named.len();
+            if found < 2 {
+                self.report(path, Some(&node.id), Problem::FewWalls { found });
+                continue;
+            }
+            // Of all bodies with this surface, a sphere has the largest volume. False for an area that is not possible, which is reported there.
+            let most = area * area.sqrt() / (6.0 * std::f64::consts::PI.sqrt());
+            if volume > most {
+                let path = join(&path, "body.volume");
+                let problem = Problem::VolumeTooLarge { volume, area, most };
+                self.report(path, Some(&node.id), problem);
+            }
+        }
+    }
+
     /// Every node needs a path to the surroundings.
     fn thermal_graph(&mut self, thermal: &Thermal) {
         let mut graph = Graph::new(thermal.nodes.iter().map(|n| n.id.as_str()).chain([AMBIENT]));
@@ -687,7 +791,10 @@ impl Checker {
         }
         let reached = graph.reached_from(AMBIENT);
         for (i, node) in thermal.nodes.iter().enumerate() {
-            if !reached.contains_key(node.id.as_str()) {
+            // A cavity without any surface was reported before.
+            let alone = matches!(node.body, NodeBody::Cavity { .. })
+                && graph.neighbours[node.id.as_str()].is_empty();
+            if !reached.contains_key(node.id.as_str()) && !alone {
                 let path = format!("thermal.nodes[{i}]");
                 self.report(path, Some(&node.id), Problem::FloatingNode);
             }
@@ -775,6 +882,11 @@ impl Checker {
 
 fn ids<'a, T>(list: &'a [T], id: impl Fn(&'a T) -> &'a String) -> impl Iterator<Item = &'a str> {
     list.iter().map(move |element| id(element).as_str())
+}
+
+fn is_name(text: &str) -> bool {
+    let is_allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    !text.is_empty() && text.bytes().all(is_allowed)
 }
 
 fn join(path: &str, field: &str) -> String {

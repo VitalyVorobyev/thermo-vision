@@ -83,7 +83,7 @@ pub enum Warning {
     UnusualAir {
         /// Id of the coupling.
         coupling: String,
-        /// Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.
+        /// Mean of the temperatures of the surface and of the room or cavity, in kelvin. The data are used from 200 to 400 K.
         temperature: f64,
     },
     /// The air along a wall is turbulent, where the correlation for natural convection does not hold.
@@ -125,7 +125,8 @@ pub enum Warning {
 impl Warning {
     /// What is doubtful about a coupling at the given `temperatures` of its ends in kelvin, without the one of the surroundings: a value
     /// for which they are not meant, and natural convection outside of the range of its correlation. A conduction has no value of its
-    /// own, so there is no warning for it.
+    /// own, so there is no warning for it. For a surface in a cavity, `temperatures` has the one of the wall, and `ambient` is that of the
+    /// cavity.
     #[must_use]
     pub fn of_coupling(coupling: &Coupling, temperatures: &[f64], ambient: f64) -> Vec<Self> {
         let id = coupling.id();
@@ -323,7 +324,7 @@ impl fmt::Display for Warning {
             Self::LongNode { node, ratio } => write!(
                 f,
                 "node `{node}`: the temperature varies along the part ((m l)² = {ratio:.2}); divide \
-                 it into more nodes"
+                 it into more nodes, whose surfaces in a cavity need a common `wall`"
             ),
             Self::NotChecked { node, material } => write!(
                 f,

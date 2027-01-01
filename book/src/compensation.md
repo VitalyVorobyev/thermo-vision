@@ -159,7 +159,7 @@ has the remaining error in µm, here for x, y and z together, which is mostly de
 
 **The order depends a little on the drawn runs.** With 40 different sets of runs, the first four places were always the right of the bar, both cameras and the board. But in a few of the 40, the right camera came before the left.
 
-A greedy choice on each device itself was as good as the best set (within 0.1 %) in 170 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
+A greedy choice on each device itself was as good as the best set (within 0.1 %) in 170 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A [cavity](heat.md#cavities) is none of them: a thermometer in the air also feels the radiation of the walls, so it is a small body with a surface of its own. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
 
 ## Try it on your device
 

@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
-use thermo_vision_device::Device;
+use thermo_vision_device::{Device, NodeBody};
 use thermo_vision_fem::MeshReport;
 use thermo_vision_study::{
     Budget, BudgetReport, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
@@ -130,7 +130,7 @@ struct Trial {
     /// Standard deviation of the reading of a thermometer, in kelvin
     #[arg(long, value_parser = above_zero)]
     noise_kelvin: f64,
-    /// Nodes where a thermometer can sit, separated by commas [default: all nodes]
+    /// Nodes where a thermometer can sit, separated by commas [default: all nodes but cavities]
     #[arg(long, value_delimiter = ',')]
     nodes: Vec<String>,
     /// The device knows the temperature of the room and the power of each heat source while in use: standard deviation of the first, in
@@ -183,7 +183,8 @@ impl Trial {
         let mut candidates = self.nodes.clone();
         if candidates.is_empty() {
             let nodes = device.manifest().thermal.nodes.iter();
-            candidates.extend(nodes.map(|node| node.id.clone()));
+            let solid = nodes.filter(|node| !matches!(node.body, NodeBody::Cavity { .. }));
+            candidates.extend(solid.map(|node| node.id.clone()));
         }
         for (index, node) in candidates.iter().enumerate() {
             if candidates[..index].contains(node) {

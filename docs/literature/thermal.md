@@ -91,6 +91,18 @@ arXiv:1801.09118, 2018. Open. Access: partial (section 4, pp. 8-10).
   kg/(m s) and 2.5326e-2 W/mK (Table 10, p. 20). Table 2 prints 110 for the constant 110.4 (errata).
 - Limitation: no temperature range is given, only that Eq. 51 fails at very high and very low temperatures.
 
+**smith-1991.** T. F. Smith, C. Beckermann, S. W. Weber, "Combined Conduction, Natural Convection, and Radiation Heat Transfer in an Electronic Chassis", *J. Electronic Packaging* 113(4), 382-391, 1991.
+DOI 10.1115/1.2905424. Access: partial (abstract, Tables 1-2, discussion of the modes; authors' copy at the University of Iowa).
+
+- Computed, not measured: a sealed chassis, three boards held by card guides, 118 W per metre of depth, two-dimensional flow. Emittance 0.8 of boards and components, 0.5 of the inner walls (Table 1).
+- Mean rise of the boards (Table 2): 63.1 C with all modes, 63.1 without convection, 66.0 without radiation, 66.2 without both.
+- With guides of 0.01 W/(m K) instead of 4.69: 100.1 C with all modes, 101.7 without convection, 142.5 without radiation. So radiation matters when conduction is poor, and the air little in both.
+
+**energyplus-mrt.** U.S. Department of Energy, *EnergyPlus Engineering Reference* 9.6, "Inside Heat Balance", section CarrollMRT. Access: full (this section, bigladdersoftware.com).
+
+- Carroll's method (1980, not read): one mean radiant temperature, `F_i = 1/(1 - A_i F_i / sum A_j F_j)`, resistance `(1 - eps)/eps + 1/F`. Says that the iteration for `F` need not converge for two or three surfaces of very different area.
+- Our solution by one unknown, and its error against exact radiosity of boxes: `checks/cavity_radiation.py` (derived here).
+
 ### 1.2 Contact conductance
 
 **yovanovich-2005.** M. M. Yovanovich, "Four decades of research on thermal contact, gap, and joint resistance in

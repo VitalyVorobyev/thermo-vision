@@ -8,10 +8,10 @@ A phase is done when its gate runs as a test in this repository and the book des
 
 ## Now: phase 9, air in a closed device
 
-Most devices are boxes. On a mesh, a film gives its heat to the room, so the inner walls of a box, the boards and the cameras inside exchange none, and the program
-does not say how much that changes. After this phase, a cavity exchanges heat between its walls by its air and by radiation, in the network and on a mesh.
+Most devices are boxes, often with a board on spacers inside. The inner walls and parts exchange no heat in the model, which can change the error by a factor ([D-011](decisions/011-cavity.md)). After
+this phase, a cavity exchanges heat between its walls by its air and by radiation, in the network and on a mesh.
 
-**Gate**: two walls with a cavity between them agree with the closed form on a mesh, settled and over time; the camera box has its cavity, and the book says what it changes in the error.
+**Gate**: two walls with a cavity between them agree with the closed form, in the network and on a mesh, settled and over time; an example has a board on spacers in a box, and the book says what the cavity changes in its error.
 
 ## Later, not ordered
 

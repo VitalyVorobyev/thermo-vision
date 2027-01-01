@@ -93,7 +93,7 @@ valid: [number, number]
 coupling: string
 kind: "unusual_air"
 /**
- * Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.
+ * Mean of the temperatures of the surface and of the room or cavity, in kelvin. The data are used from 200 to 400 K.
  */
 temperature: number
 } | {
@@ -354,7 +354,8 @@ reference: string
  */
 export interface CompensationPlan {
 /**
- * Ids of the nodes where a thermometer can sit, at least one and each of them once.
+ * Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: a thermometer in its air also feels the
+ * radiation of the walls, so it is a lump with a surface of its own.
  */
 candidates: string[]
 conditions: Conditions

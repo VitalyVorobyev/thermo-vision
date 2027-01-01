@@ -4,7 +4,7 @@ import type { Study } from "../kernel/useStudy";
 import type { CompensationStudy } from "../kernel/types/compensation-study";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Axis } from "../model/answer";
-import { type Use, beyondInWords, planInWords, remaining } from "../model/correction";
+import { type Use, beyondInWords, placesOf, planInWords, remaining } from "../model/correction";
 import { inWords } from "../model/warnings";
 import { Assumed } from "./Assumed";
 import { Table } from "./Table";
@@ -109,7 +109,7 @@ function Numbers({
 
 function Plan({ device, use, onUse }: { device: Manifest; use: Use; onUse: (use: Use) => void }) {
   const change = (part: Partial<Use>) => onUse({ ...use, ...part });
-  const nodes = device.thermal.nodes.map(({ id }) => id);
+  const nodes = placesOf(device);
   const places = nodes.filter((id) => !use.without.includes(id));
   const one = (
     label: string,

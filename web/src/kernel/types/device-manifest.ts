@@ -93,6 +93,15 @@ kind: "surface"
  * Id of the node behind the surface.
  */
 node: string
+/**
+ * Id of the cavity that the surface faces. Without it, the surface faces the surroundings.
+ */
+to?: (string | null)
+/**
+ * Name of the flat wall of the cavity of which this surface is a piece. Pieces with the same name do not see each other. Without it, the
+ * surface is a wall of its own.
+ */
+wall?: (string | null)
 })
 
 /**
@@ -125,7 +134,8 @@ name: string
 parts?: Part[]
 thermal: Thermal
 /**
- * Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.
+ * Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if
+ * it has nothing that came later.
  */
 version: number
 }
@@ -564,6 +574,12 @@ weight: number
  */
 capacity?: (Quantity | null)
 kind: "lump"
+} | {
+kind: "cavity"
+/**
+ * Volume of the air in m³. It gives the heat capacity.
+ */
+volume: number
 })
 /**
  * Unique name. `ambient` is reserved.

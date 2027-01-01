@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
-use nalgebra::{Cholesky, DMatrix, DVector, Dyn};
+use nalgebra::{DMatrix, DVector};
 use thermo_vision_device::{
     AMBIENT, AMBIENT_RANGE, Coupling, Device, Material, NodeBody, Part, Quantity,
 };
 use thiserror::Error;
 
 use crate::air::{self, Coefficient};
+use crate::cavity::{CavitySurface, cavity_exchange};
+use crate::factor::Factor;
 use crate::{NodeCheck, SMALL_RATIO, Warning};
 
 /// A Newton step below this size in kelvin ends the iteration. The step after it would be of the order of
@@ -115,7 +117,8 @@ pub enum ThermalError {
     /// decide its temperature.
     #[error(
         "node `{node}` is connected to its neighbours more than ten million times better than to the \
-         surroundings, too much to compute its temperature; merge it with a neighbour"
+         surroundings, too much to compute its temperature; merge it with a neighbour, or check \
+         the films if it is a cavity"
     )]
     TooDifferentConductances {
         /// Id of one of the nodes.
@@ -189,7 +192,7 @@ pub struct SteadyState {
     /// Temperature of each node in kelvin.
     pub temperatures: Vec<f64>,
     /// Heat through each coupling in watts, from its first to its second end. For a surface this is the
-    /// heat given to the surroundings.
+    /// heat given to the surroundings, or to the air and to the other walls of its cavity.
     pub heat_flows: Vec<f64>,
     /// The numbers behind the warnings on single nodes, for every node of a part that has a surface.
     pub checks: Vec<NodeCheck>,
@@ -212,7 +215,12 @@ pub struct Transient {
 ///
 /// Heat flows are `G (T_a − T_b)` with a constant `G` for conduction and joints. A surface loses
 /// `A (h + h_r) (T − T_ambient)`, where the radiation coefficient `h_r`, and `h` for natural convection,
-/// depend on the temperature.
+/// depend on both temperatures.
+///
+/// The node of a cavity is its air, whose temperature takes the place of `T_ambient` for the films. Radiation passes the air: the walls of
+/// a cavity exchange it among each other, as [`cavity_exchange`](crate::cavity_exchange) describes. Natural convection uses
+/// the same formula as in the open. That holds while air can circulate between the walls. In a gap narrower than about `2 k / h`, which is 10 mm
+/// for `h` = 5 W/(m² K), it conducts, and more than two films in a row: this needs a given film or a conductance.
 #[derive(Debug, Clone)]
 pub struct ThermalNetwork<'d> {
     device: &'d Device,
@@ -221,6 +229,19 @@ pub struct ThermalNetwork<'d> {
     ends: Vec<(Option<usize>, Option<usize>)>,
     /// The node of each source.
     source_nodes: Vec<usize>,
+    /// Radiation between the walls of the cavities.
+    exchanges: Vec<Exchange>,
+}
+
+/// Two walls of a cavity that radiate to each other.
+#[derive(Debug, Clone)]
+struct Exchange {
+    /// Positions of the two surfaces among the couplings.
+    surfaces: [usize; 2],
+    /// Their nodes.
+    nodes: [usize; 2],
+    /// The heat is `σ area (T_i⁴ − T_j⁴)`.
+    area: f64,
 }
 
 impl<'d> ThermalNetwork<'d> {
@@ -241,6 +262,14 @@ impl<'d> ThermalNetwork<'d> {
             .map(|material| (material.id.as_str(), material))
             .collect();
         let end = |id: &str| (id != AMBIENT).then(|| nodes[id]);
+        let ends: Vec<_> = thermal
+            .couplings
+            .iter()
+            .map(|coupling| {
+                let (a, b) = coupling.ends();
+                (end(a), end(b))
+            })
+            .collect();
         Self {
             device,
             parts: manifest
@@ -248,14 +277,8 @@ impl<'d> ThermalNetwork<'d> {
                 .iter()
                 .map(|part| (part.id.as_str(), (part, materials[part.material.as_str()])))
                 .collect(),
-            ends: thermal
-                .couplings
-                .iter()
-                .map(|coupling| {
-                    let (a, b) = coupling.ends();
-                    (end(a), end(b))
-                })
-                .collect(),
+            exchanges: exchanges(&thermal.couplings, &ends),
+            ends,
             source_nodes: thermal
                 .sources
                 .iter()
@@ -359,9 +382,9 @@ impl<'d> ThermalNetwork<'d> {
         self.device.manifest().thermal.nodes.len()
     }
 
-    /// Conductance of a coupling in W/K at the given temperature of its node, which matters only for a
-    /// surface.
-    fn conductance(&self, coupling: &Coupling, node: f64, ambient: f64) -> Coefficient {
+    /// Conductance of a coupling in W/K at the temperatures of its ends, which matter only for a surface. `emissivity` is for its radiation to
+    /// the second end.
+    fn conductance(&self, coupling: &Coupling, emissivity: f64, [a, b]: [f64; 2]) -> Coefficient {
         let constant = Coefficient::constant;
         match coupling {
             Coupling::Conduction {
@@ -371,14 +394,9 @@ impl<'d> ThermalNetwork<'d> {
                 coefficient, area, ..
             } => constant(coefficient.value * area),
             Coupling::Conductance { conductance, .. } => constant(conductance.value),
-            Coupling::Surface {
-                area,
-                film,
-                emissivity,
-                ..
-            } => {
-                let radiation = air::radiation(emissivity.value, node, ambient);
-                let film = Coefficient::of_film(film, node, ambient);
+            Coupling::Surface { area, film, .. } => {
+                let radiation = air::radiation(emissivity, a, b);
+                let film = Coefficient::of_film(film, a, b);
                 Coefficient {
                     secant: area * (film.secant + radiation.secant),
                     tangent: area * (film.tangent + radiation.tangent),
@@ -388,32 +406,74 @@ impl<'d> ThermalNetwork<'d> {
         }
     }
 
-    /// Conductance of every coupling with its ends.
+    /// Conductance of every coupling with its ends. Of a surface in a cavity, only the film: the air is no end for radiation.
     fn paths(
         &self,
         rise: &DVector<f64>,
         ambient: f64,
     ) -> impl Iterator<Item = (Option<usize>, Option<usize>, Coefficient)> {
+        let at = move |end: Option<usize>| ambient + end.map_or(0.0, |node| rise[node]);
         self.couplings()
             .iter()
             .zip(&self.ends)
             .map(move |(coupling, &(a, b))| {
-                let node = ambient + a.map_or(0.0, |a| rise[a]);
-                (a, b, self.conductance(coupling, node, ambient))
+                let emissivity = match coupling {
+                    Coupling::Surface { emissivity, .. } if b.is_none() => emissivity.value,
+                    _ => 0.0,
+                };
+                let conductance = self.conductance(coupling, emissivity, [at(a), at(b)]);
+                (a, b, conductance)
             })
     }
 
-    /// Heat through each coupling, from its first to its second end.
-    fn flows(&self, rise: &DVector<f64>, ambient: f64) -> impl Iterator<Item = f64> {
-        let at = |end: Option<usize>| end.map_or(0.0, |node| rise[node]);
-        self.paths(rise, ambient)
-            .map(move |(a, b, conductance)| conductance.secant * (at(a) - at(b)))
+    /// Conductance in W/K of the radiation between each two walls of a cavity.
+    fn radiation(
+        &self,
+        rise: &DVector<f64>,
+        ambient: f64,
+    ) -> impl Iterator<Item = (&Exchange, Coefficient)> {
+        self.exchanges.iter().map(move |exchange| {
+            let [a, b] = exchange.nodes.map(|node| ambient + rise[node]);
+            (exchange, air::radiation(exchange.area, a, b))
+        })
     }
 
-    /// Heat that leaves each node through its couplings.
+    /// Heat through each coupling, from its first to its second end, with the radiation that a surface in a cavity gives to the others.
+    fn flows(&self, rise: &DVector<f64>, ambient: f64) -> Vec<f64> {
+        let at = |end: Option<usize>| end.map_or(0.0, |node| rise[node]);
+        let mut flows: Vec<f64> = self
+            .paths(rise, ambient)
+            .map(|(a, b, conductance)| conductance.secant * (at(a) - at(b)))
+            .collect();
+        for (exchange, conductance) in self.radiation(rise, ambient) {
+            let [a, b] = exchange.nodes;
+            let flow = conductance.secant * (rise[a] - rise[b]);
+            flows[exchange.surfaces[0]] += flow;
+            flows[exchange.surfaces[1]] -= flow;
+        }
+        flows
+    }
+
+    /// Every way for heat between two nodes, or from a node to the surroundings.
+    fn all_paths(
+        &self,
+        rise: &DVector<f64>,
+        ambient: f64,
+    ) -> impl Iterator<Item = (Option<usize>, Option<usize>, Coefficient)> {
+        let radiation = self.radiation(rise, ambient);
+        let radiation = radiation.map(|(exchange, conductance)| {
+            let [a, b] = exchange.nodes;
+            (Some(a), Some(b), conductance)
+        });
+        self.paths(rise, ambient).chain(radiation)
+    }
+
+    /// Heat that leaves each node.
     pub(crate) fn outflow(&self, rise: &DVector<f64>, ambient: f64) -> DVector<f64> {
+        let at = |end: Option<usize>| end.map_or(0.0, |node| rise[node]);
         let mut outflow = DVector::zeros(self.node_count());
-        for (&(a, b), flow) in self.ends.iter().zip(self.flows(rise, ambient)) {
+        for (a, b, conductance) in self.all_paths(rise, ambient) {
+            let flow = conductance.secant * (at(a) - at(b));
             if let Some(a) = a {
                 outflow[a] += flow;
             }
@@ -424,17 +484,23 @@ impl<'d> ThermalNetwork<'d> {
         outflow
     }
 
-    /// Derivative of [`Self::outflow`]: symmetric and, as every node has a path to the surroundings,
-    /// positive definite.
+    /// Derivative of [`Self::outflow`], one column per node that changes. What leaves a node arrives elsewhere, so the diagonal of a
+    /// column is the sum of its other numbers, which are negative, and of the way to the surroundings. The matrix is symmetric only
+    /// without cavities: a film and radiation change differently with the temperatures of their two ends.
     pub(crate) fn slope(&self, rise: &DVector<f64>, ambient: f64) -> DMatrix<f64> {
         let mut slope = DMatrix::zeros(self.node_count(), self.node_count());
-        for (a, b, conductance) in self.paths(rise, ambient) {
-            for node in [a, b].into_iter().flatten() {
-                slope[(node, node)] += conductance.tangent;
-            }
-            if let (Some(a), Some(b)) = (a, b) {
-                slope[(a, b)] -= conductance.tangent;
-                slope[(b, a)] -= conductance.tangent;
+        for (a, b, conductance) in self.all_paths(rise, ambient) {
+            for (from, to, tangent) in [
+                (a, b, conductance.tangent),
+                (b, a, conductance.ambient_tangent),
+            ] {
+                let Some(from) = from else {
+                    continue;
+                };
+                slope[(from, from)] += tangent;
+                if let Some(to) = to {
+                    slope[(to, from)] -= tangent;
+                }
             }
         }
         slope
@@ -455,27 +521,12 @@ impl<'d> ThermalNetwork<'d> {
         &self.source_nodes
     }
 
-    /// Cholesky factor of [`Self::slope`], refused if rounding decides one of its pivots.
+    /// Factors of [`Self::slope`], refused if rounding decides one of the pivots.
     ///
-    /// The square of a pivot is a difference from the diagonal: what is left of the conductances of a node
-    /// when all earlier nodes are free to follow it. It is positive, so a factor that does not exist has
-    /// lost it as well.
-    pub(crate) fn factor(&self, slope: DMatrix<f64>) -> Result<Cholesky<f64, Dyn>, ThermalError> {
-        let diagonal = slope.diagonal();
-        let is_lost = |factor: &Cholesky<f64, Dyn>, node: usize| {
-            factor.l_dirty()[(node, node)].powi(2) < WORST_RATIO * diagonal[node]
-        };
-        let leading = |count: usize| slope.view((0, 0), (count, count)).into_owned().cholesky();
-        let lost = match slope.clone().cholesky() {
-            Some(factor) => match (0..self.node_count()).find(|&node| is_lost(&factor, node)) {
-                None => return Ok(factor),
-                Some(node) => node,
-            },
-            None => (0..self.node_count())
-                .find(|&node| leading(node + 1).is_none())
-                .unwrap_or_default(),
-        };
-        Err(ThermalError::TooDifferentConductances {
+    /// A pivot is a difference from the diagonal: what is left of the conductances of a node when all earlier nodes are free to
+    /// follow it.
+    pub(crate) fn factor(&self, slope: DMatrix<f64>) -> Result<Factor, ThermalError> {
+        Factor::new(slope, WORST_RATIO).map_err(|lost| ThermalError::TooDifferentConductances {
             node: self.device.manifest().thermal.nodes[lost].id.clone(),
         })
     }
@@ -484,7 +535,7 @@ impl<'d> ThermalNetwork<'d> {
         let (checks, warnings) = self.validity(rise, ambient);
         SteadyState {
             temperatures: rise.iter().map(|rise| ambient + rise).collect(),
-            heat_flows: self.flows(rise, ambient).collect(),
+            heat_flows: self.flows(rise, ambient),
             checks,
             warnings,
         }
@@ -510,7 +561,7 @@ impl<'d> ThermalNetwork<'d> {
         warnings: &mut Vec<Warning>,
     ) -> Vec<NodeCheck> {
         let nodes = &self.device.manifest().thermal.nodes;
-        let paths: Vec<_> = self.paths(rise, ambient).collect();
+        let at = |end: Option<usize>| ambient + end.map_or(0.0, |node| rise[node]);
         let mut checks = Vec::new();
         for (node, entry) in nodes.iter().enumerate() {
             let NodeBody::Part {
@@ -523,10 +574,15 @@ impl<'d> ThermalNetwork<'d> {
             };
             let mut surfaces = 0.0;
             let mut largest_coefficient = 0.0_f64;
-            for (coupling, (a, _, conductance)) in self.couplings().iter().zip(&paths) {
-                if let Coupling::Surface { area, .. } = coupling
-                    && *a == Some(node)
+            for (coupling, &(a, b)) in self.couplings().iter().zip(&self.ends) {
+                if let Coupling::Surface {
+                    area, emissivity, ..
+                } = coupling
+                    && a == Some(node)
                 {
+                    // What a warmer place of the wall radiates more, which is all that counts inside of the wall, follows its own
+                    // emissivity also in a cavity. Its air stands for the temperature of the other walls.
+                    let conductance = self.conductance(coupling, emissivity.value, [at(a), at(b)]);
                     surfaces += conductance.secant;
                     largest_coefficient = largest_coefficient.max(conductance.secant / area);
                 }
@@ -568,8 +624,13 @@ impl<'d> ThermalNetwork<'d> {
     /// Is every value used at temperatures for which it is meant?
     fn check_validity(&self, rise: &DVector<f64>, ambient: f64, warnings: &mut Vec<Warning>) {
         for (coupling, &(a, b)) in self.couplings().iter().zip(&self.ends) {
-            let ends = [a, b].into_iter().flatten();
-            let ends: Vec<f64> = ends.map(|node| ambient + rise[node]).collect();
+            let at = |node: usize| ambient + rise[node];
+            // For a surface, the cavity takes the place of the surroundings.
+            if let (Coupling::Surface { .. }, Some(wall), Some(cavity)) = (coupling, a, b) {
+                warnings.extend(Warning::of_coupling(coupling, &[at(wall)], at(cavity)));
+                continue;
+            }
+            let ends: Vec<f64> = [a, b].into_iter().flatten().map(at).collect();
             if let Coupling::Conduction { part, .. } = coupling {
                 let conductivity = conductivity(self.parts[part.as_str()].1);
                 let value = ("conductivity", conductivity);
@@ -578,6 +639,46 @@ impl<'d> ThermalNetwork<'d> {
             warnings.extend(Warning::of_coupling(coupling, &ends, ambient));
         }
     }
+}
+
+/// Radiation between the walls of every cavity.
+fn exchanges(couplings: &[Coupling], ends: &[(Option<usize>, Option<usize>)]) -> Vec<Exchange> {
+    // The surfaces of each cavity, with their positions and nodes.
+    type Places<'a> = (Vec<(usize, usize)>, Vec<CavitySurface<'a>>);
+    let mut cavities: BTreeMap<usize, Places<'_>> = BTreeMap::new();
+    for (position, (coupling, &ends)) in couplings.iter().zip(ends).enumerate() {
+        if let Coupling::Surface {
+            area,
+            emissivity,
+            wall,
+            ..
+        } = coupling
+            && let (Some(node), Some(cavity)) = ends
+        {
+            let (places, surfaces) = cavities.entry(cavity).or_default();
+            places.push((position, node));
+            surfaces.push(CavitySurface {
+                area: *area,
+                emissivity: emissivity.value,
+                wall: wall.as_deref(),
+            });
+        }
+    }
+    let mut exchanges = Vec::new();
+    for (places, surfaces) in cavities.values() {
+        for (pair, area) in cavity_exchange(surfaces) {
+            let [(one, a), (other, b)] = pair.map(|surface| places[surface]);
+            // Two surfaces of one node have the same temperature.
+            if a != b {
+                exchanges.push(Exchange {
+                    surfaces: [one, other],
+                    nodes: [a, b],
+                    area,
+                });
+            }
+        }
+    }
+    exchanges
 }
 
 fn conductivity(material: &Material) -> &Quantity {

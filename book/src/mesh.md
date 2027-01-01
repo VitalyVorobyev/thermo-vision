@@ -370,5 +370,5 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time and no study of a correction from a mesh.
 - **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
-- **Air in a cavity** is missing. A film gives its heat to the room, so inner walls get none.
+- **Cavities** are not computed on a mesh, and a device that has one is refused. A film without a cavity gives its heat to the room, so inner walls get none of it. The [network](heat.md#cavities) has cavities.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

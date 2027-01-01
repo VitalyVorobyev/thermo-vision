@@ -66,7 +66,7 @@
       "description": "How a correction from thermometers shall be tried out on the computer.",
       "properties": {
         "candidates": {
-          "description": "Ids of the nodes where a thermometer can sit, at least one and each of them once.",
+          "description": "Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: a thermometer in its air also feels the\nradiation of the walls, so it is a lump with a surface of its own.",
           "items": {
             "type": "string"
           },
@@ -579,7 +579,7 @@
               "type": "string"
             },
             "temperature": {
-              "description": "Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.",
+              "description": "Mean of the temperatures of the surface and of the room or cavity, in kelvin. The data are used from 200 to 400 K.",
               "type": "number"
             }
           },

@@ -57,11 +57,92 @@ mean, it is 0.1 %.
 
 Air in a gap of a few millimetres does not circulate. It conducts, and a gap of 2 mm counts for 13 W/(m²K).
 
+## Cavities
+
+A board on spacers in a closed housing gives its heat to the air and the walls inside, and only the walls pass it on to the room. So it is wrong to let inner surfaces face the room.
+
+| Approach | For | Against |
+|---|---|---|
+| Inner surfaces face the room | no further node | the board is cooled by air that it never meets |
+| One node for air and radiation | simple | radiation warms the air, which in reality lets it pass: 24 to 33 % too much heat for a painted board in a box of bare metal, depending on the number of surfaces that describe the box (*computed here*) |
+| **A node for the air, radiation between the walls from their areas** | needs only areas, emissivities and the volume | does not know which walls see each other |
+| The same with view factors | exact for the radiation | needs the geometry of the cavity |
+| Simulated flow | the film comes out | a model of its own for each device |
+
+**The air** has the temperature $T_c$ and takes $A_i\,h_i\,(T_i - T_c)$ from wall $i$. The film $h_i$ is the same as towards the room, with $T_c$ in place of $T_\infty$.
+
+**Radiation** goes from wall to wall. Each wall has the resistance
+
+$$R_i = \frac{1}{A_i}\left(\frac{1-\varepsilon_i}{\varepsilon_i} + \frac{1}{F_i}\right)$$
+
+towards a radiant temperature that all walls share. The first term belongs to the grey surface, the second to the way to the others. What one wall gives, the others take, so this temperature follows from the walls and can be eliminated:
+
+$$q_{ij} = \frac{\sigma\,(T_i^4 - T_j^4)}{R_i + R_j + R_i R_j \sum_{k \ne i,j} 1/R_k} .$$
+
+For $F_i$ we use the mean radiant temperature of Carroll, as in the building simulation [EnergyPlus](references.md#energyplus-mrt). It needs the areas only:
+
+$$F_i = \frac{1}{1 - A_i F_i / \sum_j A_j F_j} .$$
+
+With $S = \sum_j A_j F_j$, each $1/F_i$ is $(1 \pm \sqrt{1 - 4A_i/S})/2$, where only the largest wall can have the minus sign. This leaves one equation for $S$, which the library solves by bisection (*derived here*), because the usual iteration for the
+$F_i$ need not converge. If one wall is as large as the others together, or larger, like a box around small bodies, $1/F$ is 0 for this wall and 1 for the others: they see nothing else.
+
+**Pieces of a wall.** A wall whose temperature varies needs several nodes. Their surfaces do not see each other, so give them the same [`wall`](manifest.md#cavities). The same radiation then arrives everywhere on this wall, and each piece takes
+part in $q_{ij}$ with its share $A\,\varepsilon / \sum A\,\varepsilon$. Pieces of one temperature act like the undivided wall. Without the name, they count as walls that see each other, and too little heat crosses. For two plates of 0.2 × 0.2 m with an emissivity of 0.9, a
+film of 5 W/(m²K) and 4 W (*computed here*):
+
+| Nodes per plate | 1 | 2 | 4 |
+|---|---|---|---|
+| Difference to the room with a common `wall` | 13.1 K | 13.1 K | 13.1 K |
+| without it | 13.1 K | 16.1 K | 17.4 K |
+
+**How good is that?** Two undivided walls, and bodies that see only a box of one temperature, are exact. Otherwise we compared the radiation of the walls with the exact radiosity from view factors, for random temperatures of all walls (*computed here*, root mean
+square over the walls):
+
+| Cavity | Emissivity | Median of 300 draws | Worst of 300 draws |
+|---|---|---|---|
+| box 1 : 1 : 1 | any | 0.0 % | 0.0 % |
+| box 2 : 1.5 : 1 | 0.85 | 2.5 % | 4.1 % |
+| box 6 : 4 : 1 | 0.85 | 2.4 % | 7.3 % |
+| box 10 : 1 : 1 | 0.85 | 5.6 % | 9.6 % |
+| box 10 : 1 : 1 | each wall 0.1 or 0.9 | 3.0 % | 9.5 % |
+| wide board in the middle of a long box | board 0.9, box 0.1 | 1.4 % | 6.5 % |
+| the same | all 0.9 | 15 % | 38 % |
+
+The last row is the weak point. The board hides the lower wall from the upper one, and the model lets them radiate to each other. The heat of the board itself is much better: if it is the hot part and the temperatures of the walls differ by up to a fifth of its
+distance from them, it is off by about 3 % at most. The worst possible temperatures give little more than the worst draw: 8 % for the box of 6 : 4 : 1, 10 % for 10 : 1 : 1.
+
+The air and the way to the room make the temperatures better than the radiation. For these four boxes with an emissivity of 0.9 and equal powers in any set of their walls, a wall was off by at most 2 % of the largest rise with a film of 4 W/(m²K), and by 3 % with 0.5 W/(m²K).
+The film in a closed box is not known that well.
+
+**Does it matter?** Less if the parts conduct well to the walls. In a computed chassis with boards in card guides, the boards were 63.1 K warmer than outside with all modes, and 66.2 K without air and radiation inside. With guides that hardly
+conduct, 0.01 W/(m K), it was 100.1 K, and 142.5 K without the radiation ([Smith et al., 1991](references.md#smith-1991)).
+
+**Limits of a cavity:**
+
+- **Narrow gaps conduct.** The films of the two walls in a row give $h/2$, and still air in a gap of width $s$ gives $k_\text{air}/s$, with $k_\text{air}$ = 0.026 W/(m K). Below $s = 2k_\text{air}/h$, about 10 mm for 5 W/(m²K), conduction wins. Then give both walls of
+  the gap a `given` film of $2k_\text{air}/s$, which makes $k_\text{air}/s$ in a row: 17 W/(m²K) for 3 mm. The radiation stays as it is. The library does not know the width and does not warn.
+- **Horizontal layers and large boxes.** The correlation is that of a vertical wall in the open. Air over a warm floor circulates more, and air under a warm lid not at all. The range of the `factor` has to cover this, or the film is given.
+- **Pieces with different temperatures.** The model does not know which piece of the lid is above which piece of the floor, and heats all of the floor alike. The table is for a flat box of 1 × 0.5 × 0.05 m with lid and floor in halves, an emissivity of 0.9 and 2 W/(m²K)
+  to the room. The radiation of the single surfaces is off by much more than the temperatures, by about half in the last row.
+
+  | Heat in the halves of the lid | Temperature error, film 4 W/(m²K) | Film 0.5 W/(m²K) |
+  |---|---|---|
+  | equal | 0.4 % of the largest rise | 0.8 % |
+  | 3 : 1 | 6 % | 14 % |
+  | all in one | 11 % | 22 % |
+
+  (*Computed here.*)
+- **A plate that divides a box** makes two cavities, one for each of its sides, if hardly any air passes.
+- **The air stores little.** Its heat capacity, with the density at the ambient temperature of the calibration and at constant pressure, is 1.2 J/K per litre.
+
 ## Solving the network
 
 The steady state is found with Newton's method: the network is linearised at the current temperatures, solved, and linearised again, until the temperatures change by less than a billionth of a
 kelvin, or by less than a millionth if rounding prevents a better balance. The linearisation uses the exact derivatives of convection and radiation. A step that makes the heat balance worse is shortened. Constant conductances need one step. A node that is connected to a neighbour ten million times better than to the
 surroundings is refused, because rounding would decide its temperature. Such nodes are one body and should be merged.
+
+The matrix of the derivatives is not symmetric if there is a cavity: radiation and natural convection change in one way with the temperature of the warmer end, and in another way with that of the colder one. In each column the diagonal still outweighs the rest, because what
+leaves a node arrives in another one or in the room. So its factors $LU$ are stable without exchanging rows.
 
 **Natural convection** is the correlation of Churchill and Chu for laminar flow along a vertical wall, with the properties of dry air at 1 atm and the mean of wall and air temperature. Viscosity
 and conductivity of air are those of the [U.S. Standard Atmosphere (1976)](references.md#ussa-1976), used without a warning from 200 to 400 K:
@@ -121,7 +202,7 @@ at most 2 % for a part divided along its length and about 3 % for a single node.
 a back side, as bending requires, has nodes as long as the bar, so this division does not improve the check.
 
 Some things are not checked: a board or another lump, which has no dimensions; a part that is cooled only through its joints; and heat that enters a part at one place and leaves it at
-another, or spreads from a screw into a plate. These need several nodes even if the surface plays no role.
+another, or spreads from a screw into a plate. These need several nodes even if the surface plays no role. If such nodes face a [cavity](#cavities), their surfaces are pieces of one wall and need a common `wall`.
 
 **For bending**, one node per section is never enough. A part that can bend needs nodes on both sides, see [The linear thermal
 response](response.md#what-a-layer-of-constant-temperature-loses).
@@ -167,6 +248,6 @@ aluminium, and 9.5 minutes for the same length of stainless steel. What happens 
 
 ## Limits
 
-- **Air flow between parts**, fans and enclosures need a measured or simulated film coefficient. The model does not compute flow.
+- **Air flow**: fans and plumes from one part to the next need a measured or simulated film coefficient. The model does not compute flow. A closed space with still air is a [cavity](#cavities).
 - **Orientation and surroundings**: a camera on a warm robot arm or in the sun has other boundary conditions. They are inputs.
 - **Data sheets** give a maximum power, not the power in the user's mode of operation.

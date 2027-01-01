@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use serde_json::{Value, json};
 use thermo_fem::mesh::{Elements, Mesh, MeshData, Triangles};
-use thermo_vision_device::Device;
+use thermo_vision_device::{Coupling, Device, Node, NodeBody};
 use thermo_vision_fem::{FemError, MeshedDevice, MeshedModel};
 use thermo_vision_graph::Loads;
 
@@ -317,12 +317,35 @@ fn two_bodies() {
     assert!(matches!(error, FemError::Conduction(_)), "{error:?}");
 }
 
+/// A device with a cavity is refused whatever its map says, and not computed without the cavity.
+#[test]
+fn a_cavity() {
+    let mut manifest = cubes().into_manifest();
+    manifest.version = 3;
+    manifest.thermal.nodes.push(Node {
+        id: "gap".into(),
+        body: NodeBody::Cavity { volume: 1e-7 },
+    });
+    for (name, wall) in [("one", "first"), ("other", "second")] {
+        let mut surface = manifest.thermal.couplings[2].clone();
+        let Coupling::Surface { id, node, to, .. } = &mut surface else {
+            panic!()
+        };
+        (*id, *node, *to) = (name.into(), wall.into(), Some("gap".into()));
+        manifest.thermal.couplings.push(surface);
+    }
+    let device = Device::new(manifest).unwrap();
+    let mesh = Mesh::new(good_data()).unwrap();
+    let error = MeshedDevice::new(&device, &map(&good_map()), &mesh).unwrap_err();
+    assert_eq!(error, FemError::Cavity { node: "gap".into() });
+}
+
 /// The same faces under two names, for two films of one part.
 #[test]
 fn two_films_on_one_face() {
     let mut manifest = cubes().into_manifest();
     let mut second = manifest.thermal.couplings[2].clone();
-    if let thermo_vision_device::Coupling::Surface { id, .. } = &mut second {
+    if let Coupling::Surface { id, .. } = &mut second {
         *id = "draught".into();
     }
     manifest.thermal.couplings.push(second);

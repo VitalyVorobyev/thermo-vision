@@ -19,6 +19,14 @@ pub enum FemError {
         "the mesh has linear tetrahedra, which bend far too little; make one with quadratic elements"
     )]
     LinearElements,
+    /// The device has a cavity, which finite elements do not compute.
+    #[error(
+        "the node `{node}` is a cavity, which cannot be computed on a mesh; without a mesh, the thermal network computes it"
+    )]
+    Cavity {
+        /// Id of the node.
+        node: String,
+    },
     /// A region of the mesh belongs to no part.
     #[error("the region `{region}` of the mesh belongs to no part")]
     RegionWithoutPart {

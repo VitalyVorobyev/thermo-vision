@@ -4,7 +4,7 @@ use crate::Quantity;
 
 /// The newest manifest version that this crate reads, and the one for a new manifest. An older document keeps its number when it is
 /// written again.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The name that stands for the surroundings where a coupling expects a node.
 pub const AMBIENT: &str = "ambient";
@@ -22,8 +22,9 @@ pub const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    /// Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 2)))]
+    /// Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if
+    /// it has nothing that came later.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 3)))]
     pub version: u32,
     /// Name of the device, free text.
     pub name: String,
@@ -195,6 +196,13 @@ pub enum NodeBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         capacity: Option<Quantity>,
     },
+    /// A closed space inside the device. The node is its air, and its walls also exchange radiation with each other. Only
+    /// surfaces that name it in `to` exchange heat with it, at least two. Together they should be all of its walls and everything
+    /// inside, because their areas decide how much radiation they exchange.
+    Cavity {
+        /// Volume of the air in m³. It gives the heat capacity.
+        volume: f64,
+    },
 }
 
 /// A path of heat between two ends `a` and `b`. An end is the id of a node, or `ambient`.
@@ -242,12 +250,19 @@ pub enum Coupling {
         /// Conductance in W/K.
         conductance: Quantity,
     },
-    /// A surface that faces the surroundings and loses heat to the air and by radiation.
+    /// A surface that gives heat to the air and by radiation, to the surroundings or to a cavity.
     Surface {
         /// Unique name.
         id: String,
         /// Id of the node behind the surface.
         node: String,
+        /// Id of the cavity that the surface faces. Without it, the surface faces the surroundings.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+        /// Name of the flat wall of the cavity of which this surface is a piece. Pieces with the same name do not see each other. Without it, the
+        /// surface is a wall of its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wall: Option<String>,
         /// Area in m².
         area: f64,
         /// Heat transfer to the air.
@@ -270,14 +285,14 @@ impl Coupling {
         }
     }
 
-    /// The two ends. A surface ends at [`AMBIENT`].
+    /// The two ends. The second one of a surface is its cavity, or [`AMBIENT`].
     #[must_use]
     pub fn ends(&self) -> (&str, &str) {
         match self {
             Self::Conduction { a, b, .. }
             | Self::Contact { a, b, .. }
             | Self::Conductance { a, b, .. } => (a, b),
-            Self::Surface { node, .. } => (node, AMBIENT),
+            Self::Surface { node, to, .. } => (node, to.as_deref().unwrap_or(AMBIENT)),
         }
     }
 }

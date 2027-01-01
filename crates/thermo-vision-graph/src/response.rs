@@ -44,22 +44,7 @@ pub enum ResponseError {
         /// Name of the numbers.
         what: &'static str,
     },
-    /// The course over time cannot be computed precisely enough.
-    #[error(
-        "the heat capacities of the nodes, {smallest:e} to {largest:e} J/K, are too different for a \
-         response over time"
-    )]
-    CapacitiesTooDifferent {
-        /// The smallest one in J/K.
-        smallest: f64,
-        /// The largest one in J/K.
-        largest: f64,
-    },
 }
-
-/// Largest ratio of heat capacities. The error grows with it: with random networks, it stays below 1e-4 K per
-/// kelvin up to a ratio of 1e16, and reaches 1e-2 at 1e20.
-const CAPACITY_RATIO: f64 = 1e12;
 
 /// Changes per unit change of each load. The first column belongs to the ambient temperature, per kelvin; the
 /// others to the heat sources in the order of the manifest, per watt.
@@ -266,8 +251,7 @@ impl<'a> LinearModel<'a> {
     ///
     /// # Errors
     ///
-    /// Everything that prevents the reference state or the mechanical tree, [`ResponseError::InvalidTime`] and
-    /// [`ResponseError::CapacitiesTooDifferent`].
+    /// Everything that prevents the reference state or the mechanical tree, and [`ResponseError::InvalidTime`].
     pub fn new(device: &'a Device, datum: &str, times: &[f64]) -> Result<Self, ResponseError> {
         if let Some(&time) = times.iter().find(|time| !time.is_finite() || **time < 0.0) {
             return Err(ResponseError::InvalidTime { time });
@@ -296,19 +280,14 @@ impl<'a> LinearModel<'a> {
         for (source, &node) in network.source_nodes().iter().enumerate() {
             heat[(node, 1 + source)] = 1.0;
         }
-        let factor = network.factor(slope)?;
-        let settled = factor.solve(&heat);
+        let settled = network.factor(slope.clone())?.solve_columns(&heat);
 
         let mut after = Vec::with_capacity(times.len());
         if with_capacity {
             let capacities = network.capacities()?;
-            let (smallest, largest) = (capacities.min(), capacities.max());
-            if largest > CAPACITY_RATIO * smallest {
-                return Err(ResponseError::CapacitiesTooDifferent { smallest, largest });
-            }
-            let modes = Modes::new(&capacities, &factor.inverse(), &settled);
             for &time in times {
-                after.push((time, influence(modes.after(time, &settled))));
+                let changes = part_settled(&network, &capacities, &slope, &settled, time)?;
+                after.push((time, influence(changes)));
             }
             warnings.extend(network.parts_without_nodes());
         }
@@ -488,55 +467,43 @@ fn product(a: &DMatrix<f64>, b: &DMatrix<f64>) -> DMatrix<f64> {
     product
 }
 
-/// The modes in which a linear network approaches its settled state.
+// One step of the method of second order with a single pole that damps the fastest parts completely:
+// exp(−z) ≈ (1 + √2) N² − √2 N with N = 1 / (1 + POLE z).
+const POLE: f64 = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+
+/// The time is divided into 2 to this power equal steps. Their error is below `0.06 / 4^DOUBLINGS` of the settled change, less than
+/// rounding.
+const DOUBLINGS: i32 = 24;
+
+/// How much of a settled change has happened some time after a sudden change of a load.
 ///
-/// With heat capacities `C` and conductances `K`, the eigenvalues of `C^½ K⁻¹ C^½` are the time constants. This
-/// form keeps the precision of the slow modes. The fast ones lose it, but they have decayed long before it matters.
-/// The eigenvalues of `C^-½ K C^-½`, the rates, would lose the slow ones.
-struct Modes {
-    time_constants: DVector<f64>,
-    /// Shape of each mode, one column per mode, in kelvin.
-    shapes: DMatrix<f64>,
-    /// How much of each mode is missing at the start, one column per load.
-    amplitudes: DMatrix<f64>,
-}
-
-impl Modes {
-    fn new(capacities: &DVector<f64>, resistances: &DMatrix<f64>, settled: &DMatrix<f64>) -> Self {
-        let root = capacities.map(f64::sqrt);
-        let n = root.len();
-        let scaled = DMatrix::from_fn(n, n, |i, j| root[i] * resistances[(i, j)] * root[j]);
-        let eigen = scaled.symmetric_eigen();
-        let scale = |matrix: &DMatrix<f64>, by: &DVector<f64>| {
-            let mut scaled = matrix.clone();
-            for mut column in scaled.column_iter_mut() {
-                column.component_mul_assign(by);
-            }
-            scaled
-        };
-        Self {
-            time_constants: eigen.eigenvalues,
-            amplitudes: product(&eigen.eigenvectors.transpose(), &scale(settled, &root)),
-            shapes: scale(&eigen.eigenvectors, &root.map(f64::recip)),
-        }
+/// The changes follow `C dx/dt = K (settled − x)` with the heat capacities `C` and the derivative `K` of the heat flows, so what is missing
+/// is `exp(−t C⁻¹ K)` of the settled change. `K` need not be symmetric, and then there are no orthogonal modes. Instead, one very short step
+/// is doubled again and again. The work is on `D = exp(…) − 1`, for which two equal steps give `2 D + D²`: near 1, the slow
+/// parts would lose their digits.
+fn part_settled(
+    network: &ThermalNetwork<'_>,
+    capacities: &DVector<f64>,
+    slope: &DMatrix<f64>,
+    settled: &DMatrix<f64>,
+    time: f64,
+) -> Result<DMatrix<f64>, ThermalError> {
+    if time == 0.0 {
+        return Ok(settled * 0.0);
     }
-
-    /// Temperature changes some time after a unit change of each load.
-    fn after(&self, time: f64, settled: &DMatrix<f64>) -> DMatrix<f64> {
-        if time == 0.0 {
-            return settled * 0.0;
-        }
-        let mut missing = self.amplitudes.clone();
-        for (mut row, &time_constant) in missing.row_iter_mut().zip(&self.time_constants) {
-            // Rounding can make the smallest ones negative.
-            row *= if time_constant > 0.0 {
-                libm::exp(-time / time_constant)
-            } else {
-                0.0
-            };
-        }
-        settled - product(&self.shapes, &missing)
+    let step = time / f64::from(1 << DOUBLINGS);
+    let mut matrix = slope.clone();
+    for (node, capacity) in capacities.iter().enumerate() {
+        matrix[(node, node)] += capacity / (POLE * step);
     }
+    // E = 1 − N, so that D = (1 + √2) E² − (2 + √2) E.
+    let e = network.factor(matrix)?.solve_columns(slope);
+    let root = std::f64::consts::SQRT_2;
+    let mut change = (1.0 + root) * product(&e, &e) - (2.0 + root) * e;
+    for _ in 0..DOUBLINGS {
+        change = product(&change, &change) + 2.0 * change;
+    }
+    Ok(-product(&change, settled))
 }
 
 #[cfg(test)]

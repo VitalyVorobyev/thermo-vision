@@ -157,6 +157,48 @@ pub enum Problem {
     /// No path of heat leads from a node to the surroundings, so it has no steady temperature.
     #[error("no path of heat leads from this node to the surroundings")]
     FloatingNode,
+    /// A surface faces a node that is not a cavity.
+    #[error(
+        "the node `{node}` is not a cavity; a surface faces the surroundings, without this field, or a cavity"
+    )]
+    NotACavity {
+        /// Id of the node.
+        node: String,
+    },
+    /// A cavity stands where a solid body is needed.
+    #[error("the node `{node}` is a cavity; {rule}")]
+    IsCavity {
+        /// Id of the cavity.
+        node: String,
+        /// What is required.
+        rule: &'static str,
+    },
+    /// A cavity does not have the walls between which it carries heat.
+    #[error(
+        "a cavity needs surfaces of at least two walls that name it in `to`, this one has {found}"
+    )]
+    FewWalls {
+        /// Number of its walls. Surfaces with the same `wall` count as one.
+        found: usize,
+    },
+    /// A surface is a piece of a wall, but of no cavity.
+    #[error(
+        "a surface that faces the surroundings has no `wall`; the field joins the pieces of a wall of the cavity in `to`"
+    )]
+    WallWithoutCavity,
+    /// The walls of a cavity cannot enclose its volume.
+    #[error(
+        "{volume:.3e} m³ do not fit between surfaces of {area:.3e} m² together, which enclose {most:.3e} m³ at most; either the volume is wrong, \
+         or surfaces of the cavity are missing"
+    )]
+    VolumeTooLarge {
+        /// The volume in m³.
+        volume: f64,
+        /// Sum of the areas of its surfaces in m².
+        area: f64,
+        /// Volume of a sphere with this surface in m³.
+        most: f64,
+    },
     /// A frame is not linked to another frame of the same part. The part could then be held twice
     /// without anyone noticing.
     #[error("no link connects this frame to frame `{other}` on the same part `{part}`")]

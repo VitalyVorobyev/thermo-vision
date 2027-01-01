@@ -3,7 +3,7 @@ use thermo_vision_device::{AMBIENT_RANGE, Material, NodeBody, Quantity};
 
 use crate::network::{Loads, ROUNDING_STEP, ThermalError, ThermalNetwork, narrow};
 use crate::warning::Worst;
-use crate::{Transient, Warning};
+use crate::{Transient, Warning, air};
 
 /// Largest estimated error of one step in kelvin.
 const STEP_ERROR: f64 = 1e-5;
@@ -326,7 +326,7 @@ impl ThermalNetwork<'_> {
         }
     }
 
-    /// Heat capacity of each node in J/K.
+    /// Heat capacity of each node in J/K. That of a cavity is its air at the ambient temperature of the calibration.
     pub(crate) fn capacities(&self) -> Result<DVector<f64>, ThermalError> {
         let nodes = &self.device().manifest().thermal.nodes;
         let capacities = nodes
@@ -348,6 +348,15 @@ impl ThermalNetwork<'_> {
                         capacity.as_ref().map(|capacity| capacity.value),
                         "the lump needs a capacity".to_owned(),
                     ),
+                    // So little that its change with the temperature does not matter.
+                    NodeBody::Cavity { volume } => {
+                        let thermal = &self.device().manifest().thermal;
+                        let temperature = thermal.ambient.reference_temperature.value;
+                        (
+                            Some(air::volumetric_capacity(temperature) * volume),
+                            String::new(),
+                        )
+                    }
                 };
                 capacity.ok_or_else(|| ThermalError::NoCapacity {
                     node: node.id.clone(),
@@ -367,6 +376,7 @@ impl ThermalNetwork<'_> {
                     [&material.density, &material.specific_heat]
                 }
                 NodeBody::Lump { capacity } => [capacity, &None],
+                NodeBody::Cavity { .. } => [&None, &None],
             };
             for value in values.into_iter().flatten() {
                 narrow(range, value);

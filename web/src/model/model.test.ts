@@ -8,6 +8,7 @@ import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { BiasField, WarmUp } from "../kernel/types/warm-up";
 import { assumedShare, overTime } from "./answer";
+import { USE, placesOf, planOf } from "./correction";
 import { read } from "./files";
 import { micrometres, signed, time } from "./format";
 import { inWords } from "./warnings";
@@ -16,6 +17,7 @@ import {
   elementOf,
   elements,
   faultsByElement,
+  inItsVersion,
   inputName,
   kept,
   placeOfFault,
@@ -169,6 +171,21 @@ test("every element of the example has a schema with its fields", () => {
     }
   }
   expect(seen).toBeGreaterThan(20);
+});
+
+test("a cavity needs the third version, and no thermometer", () => {
+  expect(inItsVersion(device)).toBe(device);
+  const node = { id: "gap", body: { kind: "cavity", volume: 1e-4 } } as const;
+  const thermal = { ...device.thermal, nodes: [...device.thermal.nodes, node] };
+  const withCavity = { ...device, thermal };
+  expect(inItsVersion(withCavity)).toEqual({ ...withCavity, version: 3 });
+  expect(placesOf(withCavity)).toEqual(device.thermal.nodes.map(({ id }) => id));
+  expect(planOf(withCavity, USE)).toEqual(planOf(device, USE));
+
+  const couplings = device.thermal.couplings.map((coupling) =>
+    coupling.id === "board_air" ? { ...coupling, to: "gap" } : coupling,
+  ) as Manifest["thermal"]["couplings"];
+  expect(inItsVersion({ ...device, thermal: { ...device.thermal, couplings } }).version).toBe(3);
 });
 
 test("files", () => {

@@ -94,6 +94,16 @@ export function kept(before: unknown, after: unknown): unknown {
   );
 }
 
+/** The device with a version that has all of its fields. An older number would be a fault of a field that the page itself has offered. */
+export function inItsVersion(device: Manifest): Manifest {
+  const { nodes, couplings } = device.thermal;
+  const hasCavities =
+    nodes.some(({ body }) => body.kind === "cavity") ||
+    couplings.some((coupling) => coupling.kind === "surface" && typeof coupling.to === "string");
+  const needed = hasCavities ? 3 : device.materials?.some((material) => material.poisson_ratio) ? 2 : 1;
+  return device.version < needed ? { ...device, version: needed } : device;
+}
+
 /** The schema of one element, with the definitions that it refers to. */
 export function schemaOf(root: JsonSchema, path: string): JsonSchema {
   const definitions = (root as { $defs?: Record<string, JsonSchema> }).$defs ?? {};

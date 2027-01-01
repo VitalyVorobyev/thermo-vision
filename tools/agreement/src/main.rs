@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt::Write;
 
 use nalgebra::{Isometry3, Point3};
-use thermo_vision_device::Device;
+use thermo_vision_device::{Coupling, Device, Node, NodeBody};
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
@@ -91,6 +91,24 @@ fn numbers(pose: &Isometry3<f64>) -> [f64; 7] {
     [i, j, k, w, x, y, z]
 }
 
+/// The example with the board and the back of its bar around a cavity.
+fn with_cavity(device: &Device) -> Result<Device, Box<dyn Error>> {
+    let mut manifest = device.manifest().clone();
+    manifest.version = 3;
+    manifest.thermal.nodes.push(Node {
+        id: "gap".to_owned(),
+        body: NodeBody::Cavity { volume: 1e-4 },
+    });
+    for coupling in &mut manifest.thermal.couplings {
+        if let Coupling::Surface { node, to, .. } = coupling
+            && ["board", "bar_left_back", "bar_right_back"].contains(&node.as_str())
+        {
+            *to = Some("gap".to_owned());
+        }
+    }
+    Ok(Device::new(manifest)?)
+}
+
 fn results() -> Result<String, Box<dyn Error>> {
     let mut lines = Lines(String::new());
     let device = Device::from_json(DEVICE)?;
@@ -136,6 +154,17 @@ fn results() -> Result<String, Box<dyn Error>> {
             );
         }
     }
+
+    let cavity = with_cavity(&device)?;
+    let cavity = LinearModel::new(&cavity, DATUM, &TIMES)?;
+    let found = cavity.response();
+    lines.add("cavity.temperatures", &found.reference_temperatures);
+    let after = found.after.iter().map(|(_, influence)| influence);
+    for influence in std::iter::once(&found.steady).chain(after) {
+        lines.add("cavity.response", influence.temperatures.iter());
+    }
+    let course = cavity.full_over_time(&history, &TIMES)?;
+    lines.add("cavity.transient", course.temperatures.iter().flatten());
 
     let poses = response.reference_poses.iter();
     lines.add(

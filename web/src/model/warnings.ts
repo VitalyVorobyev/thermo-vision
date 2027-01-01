@@ -10,7 +10,7 @@ export function inWords(warning: Warning | OpticsWarning): string {
     case "thick_node":
       return `Node ${warning.node}: the temperature varies across the part (Biot number ${warning.biot.toFixed(2)}). Divide it across its thickness.`;
     case "long_node":
-      return `Node ${warning.node}: the temperature varies along the part ((m l)² = ${warning.ratio.toFixed(2)}). Divide it into more nodes.`;
+      return `Node ${warning.node}: the temperature varies along the part ((m l)² = ${warning.ratio.toFixed(2)}). Divide it into more nodes, whose surfaces in a cavity need a common wall.`;
     case "not_checked":
       return `Node ${warning.node}: it was not checked if one temperature is enough, because material ${warning.material} has no conductivity.`;
     case "outside_validity":

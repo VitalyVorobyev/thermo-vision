@@ -277,6 +277,54 @@ test("another kind of a coupling keeps its name, and an optional value can be re
   await compare(page);
 });
 
+test("a cavity is computed and edited", async ({ page }) => {
+  await page.goto("./");
+  const device = manifest();
+  device.version = 3;
+  const surface = (id: string) => {
+    const found = device.thermal.couplings.find((coupling) => coupling.id === id);
+    if (found?.kind !== "surface") throw new Error(id);
+    return found;
+  };
+  device.thermal.nodes.push({ id: "gap", body: { kind: "cavity", volume: 5e-5 } });
+  surface("board_air").to = "gap";
+  surface("bar_left_back_air").to = "gap";
+  await open(page, "cavity.json", device);
+  await compare(page);
+  const error = await page.getByTestId("error").textContent();
+
+  const element = async (group: string, name: string) => {
+    const row = page.getByRole("treeitem", { name, exact: true });
+    if (!(await row.isVisible())) await page.getByRole("treeitem", { name: group, exact: true }).click();
+    await row.click();
+  };
+  const form = page.getByRole("complementary", { name: "Device" });
+  // One more surface faces the cavity.
+  await element("Couplings", "bar_right_back_air");
+  const to = form.getByRole("textbox", { name: "To", exact: true });
+  await to.fill("gap");
+  await expect(page.getByTestId("error")).not.toHaveText(error!);
+  await compare(page);
+  // An empty field is no cavity, so the surface faces the room again.
+  await to.fill("");
+  await expect(page.getByTestId("error")).toHaveText(error!);
+  await to.fill("gap");
+  // With the other back, it is one wall, and then they do not see each other.
+  const apart = await page.getByTestId("error").textContent();
+  await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
+  await element("Couplings", "bar_left_back_air");
+  await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
+  await compare(page);
+  expect(await page.getByTestId("error").textContent()).not.toBe(apart);
+
+  await element("Nodes", "gap");
+  const volume = form.getByRole("spinbutton", { name: /volume/i });
+  await volume.fill("-1");
+  await expect(page.getByRole("treeitem", { name: /^gap/ })).toContainText("fault");
+  await volume.fill("0.00006");
+  await compare(page);
+});
+
 test("a fault in a list is said at the list, and a click leads to it", async ({ page }) => {
   await page.goto("./");
   const device = manifest();
