@@ -1,0 +1,137 @@
+use thermo_fem::elastic::ElasticError;
+use thermo_fem::material::MaterialError;
+use thermo_fem::mesh::MeshError;
+use thermo_fem::surface::SurfaceError;
+use thermo_fem::thermal::ThermalError;
+use thermo_vision_device::DocumentError;
+use thermo_vision_graph::{MechanicalError, ThermalError as LoadError};
+use thiserror::Error;
+
+/// Why a device has no response from finite elements.
+#[derive(Debug, Clone, PartialEq, Error)]
+#[non_exhaustive]
+pub enum FemError {
+    /// The mesh map is not valid, or does not fit the device.
+    #[error(transparent)]
+    Map(#[from] DocumentError),
+    /// The mesh has linear elements, which are much too stiff in bending.
+    #[error(
+        "the mesh has linear tetrahedra, which bend far too little; make one with quadratic elements"
+    )]
+    LinearElements,
+    /// A region of the mesh belongs to no part.
+    #[error("the region `{region}` of the mesh belongs to no part")]
+    RegionWithoutPart {
+        /// Name of the region.
+        region: String,
+    },
+    /// The mesh has no such region or surface.
+    #[error("{element} `{id}`: the mesh has no {kind} `{name}`")]
+    NotInMesh {
+        /// What needs the place, for example `part` or `frame`.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// `region` or `surface`.
+        kind: &'static str,
+        /// The name that was not found.
+        name: String,
+    },
+    /// An element of the device has its place on another part than in the description.
+    #[error(
+        "{element} `{id}` belongs to the part `{part}`, but `{name}` in the mesh does not, or not everywhere"
+    )]
+    OtherPart {
+        /// What has the place, for example `coupling` or `frame`.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// Id of the part in the description.
+        part: String,
+        /// Name of the region or surface.
+        name: String,
+    },
+    /// A node or a heat source is on a joint, whose two sides have different temperatures.
+    #[error("{element} `{id}`: the surface `{surface}` has two sides with different temperatures")]
+    TwoSides {
+        /// `node` or `heat source`.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// Name of the surface.
+        surface: String,
+    },
+    /// A coupling with the surroundings has a surface inside of the device, or one between two nodes has one on the outside.
+    #[error("coupling `{coupling}`: the surface `{surface}` must lie {place}")]
+    WrongSide {
+        /// Id of the coupling.
+        coupling: String,
+        /// Name of the surface.
+        surface: String,
+        /// Where it must lie.
+        place: &'static str,
+    },
+    /// Two couplings have common faces. Their heat flows would be added, which is more often a mistake than meant.
+    #[error("the surfaces of the couplings `{first}` and `{second}` have common faces")]
+    CommonFaces {
+        /// Id of one coupling.
+        first: String,
+        /// Id of the other.
+        second: String,
+    },
+    /// A coupling has a place between two parts, but its nodes do not belong to two different parts.
+    #[error(
+        "coupling `{coupling}` does not connect two different parts, so it has no surface in the mesh; leave it out"
+    )]
+    NotBetweenParts {
+        /// Id of the coupling.
+        coupling: String,
+    },
+    /// Motions are measured against a frame that has no place in the mesh.
+    #[error("the frame `{datum}`, against which motions are measured, has no place in the mesh")]
+    DatumNotInMesh {
+        /// Id of the frame.
+        datum: String,
+    },
+    /// The coefficient of natural convection and the temperature of its surface do not settle.
+    #[error(
+        "the temperatures of the surfaces with natural convection do not settle; they still change by {change} K"
+    )]
+    FilmsDoNotSettle {
+        /// The last change in kelvin.
+        change: f64,
+    },
+    /// The loads do not fit the device or are not possible.
+    #[error(transparent)]
+    Loads(#[from] LoadError),
+    /// The poses of the frames could not be computed.
+    #[error(transparent)]
+    Mechanical(#[from] MechanicalError),
+    /// The mesh cannot be separated at a joint.
+    #[error("the mesh: {0}")]
+    Mesh(#[from] MeshError),
+    /// A material is not possible.
+    #[error("the material of region `{region}`: {error}")]
+    Material {
+        /// Name of the region.
+        region: String,
+        /// What is wrong.
+        error: MaterialError,
+    },
+    /// The temperatures could not be computed.
+    #[error("heat conduction: {0}")]
+    Conduction(#[from] ThermalError),
+    /// The deformation could not be computed.
+    #[error("deformation: {0}")]
+    Elasticity(#[from] ElasticError),
+    /// The place of an element is a surface that cannot be evaluated, for example one inside a single part, which has no outside.
+    #[error("{element} `{id}`: {error}")]
+    Surface {
+        /// What has the place, for example `frame`.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// What is wrong.
+        error: SurfaceError,
+    },
+}

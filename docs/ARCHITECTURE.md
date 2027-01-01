@@ -23,7 +23,7 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
 | `wasm` | the library for browsers: JSON text in, the JSON of the program out, errors with their place in the document; calculates nothing | yes |
 | `web/` | the page: shows the JSON of `wasm`, calculates nothing ([design](studio.md)) | yes |
-| `fem` | thermo-fem fields → `ThermalResponse` | no |
+| `fem` | `MeshMap` (where the elements of a device are in a mesh), `MeshedModel`: thermo-fem fields → `ThermalResponse`; native only | yes |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
 | `xtask` | repository tasks | yes |
 
@@ -82,7 +82,7 @@ a wildcard would ignore it silently. `ThermalResponse` counts as an input, since
 | `vision-mvg`, `vision-calibration-optim` 1.9 | compensation: rectification, least-squares fits with covariance; 136 packages, so only where needed |
 | `etendue-optics` (git tag) | `Lens`, `CameraOptics`, defocus and `blur_budget` |
 | `@vitavision/*` (npm, from lab-ui) | the studio's components, charts and 3D scene |
-| thermo-fem | problem and result documents, load cases, solver parity |
+| `thermo-fem` 0.1 (crates.io) | conduction and elasticity on a mesh, rigid fit of a face |
 
 Gaps and their state are in [`upstream.md`](upstream.md).
 

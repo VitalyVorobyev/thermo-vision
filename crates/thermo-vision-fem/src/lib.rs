@@ -1,0 +1,25 @@
+//! The thermal response of a camera device from finite elements.
+//!
+//! A network with one temperature per node and a tree of links are fast, but a tree cannot describe a part that is held at several
+//! places, and a node cannot show how a face warps. This crate solves heat conduction and elasticity on a mesh instead and gives the
+//! same [`ThermalResponse`](thermo_vision_graph::ThermalResponse), so everything that follows from it stays the same.
+//!
+//! The device is described by the same manifest. A [`MeshMap`] tells where its elements are in the mesh, [`MeshedDevice`] finds
+//! them, and [`MeshedModel`] computes.
+//!
+//! The mesh comes from elsewhere: `thermo-fem-io` reads the files of Gmsh. It needs quadratic tetrahedra, and its lengths are in metres.
+
+#![warn(clippy::disallowed_methods)]
+
+mod error;
+mod map;
+mod meshed;
+mod model;
+
+pub use error::FemError;
+pub use map::{
+    CouplingPlace, FramePlace, LeftOut, MESH_MAP_VERSION, MeshMap, NodePlace, PartPlace, Place,
+    SourcePlace,
+};
+pub use meshed::{MeshedDevice, SizeCheck};
+pub use model::{MeshedModel, MeshedState};
