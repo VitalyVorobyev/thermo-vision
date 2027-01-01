@@ -8,8 +8,7 @@ A phase is done when its gate runs as a test in this repository and the book des
 
 ## Now: phase 8, a mesh answers all questions
 
-A mesh gives the error of the settled device, and its interval takes minutes. How long the device needs to warm up is known only from the network. And the elastic values, which every
-mesh needs, are guesses in all our examples. After this phase, the library has elastic values with sources, an interval on a mesh takes less than a minute for the closed frame, and `warm-up` runs on a mesh.
+A mesh gives the error of the settled device, and its interval takes minutes. How long the device needs to warm up is known only from the network. After this phase, an interval on a mesh takes less than a minute for the closed frame, and `warm-up` runs on a mesh.
 
 **Gate**: the warm-up of a block on a mesh agrees with a closed form, and that of the closed frame ends in its settled budget; no value of its materials is assumed.
 

@@ -5,6 +5,8 @@ file formats.
 
 ## [Unreleased]
 
+- The material records have elastic modulus and Poisson's ratio, each with its source, and the examples on a mesh use them instead of guesses.
+
 ## [0.4.0] - 2027-01-01
 
 Devices from a CAD file: finite elements for a camera pair that is held in several places, on a mesh of a STEP file. And every result says which assumed values it rests on.

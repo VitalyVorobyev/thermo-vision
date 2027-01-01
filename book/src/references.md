@@ -27,6 +27,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="dang-2009"></a>T. Dang, C. Hoffmann, C. Stiller. Continuous Stereo Self-Calibration by Camera Parameter Tracking. *IEEE Trans. Image Processing* 18(7), 1536–1550, 2009. [doi:10.1109/TIP.2009.2017824](https://doi.org/10.1109/TIP.2009.2017824) [abstract]
 
+<a id="datta-1982"></a>S. K. Datta, H. M. Ledbetter. Elastic Constants of Fiber-Reinforced Boron-Aluminum: A Critical Comparison of Observation and Theory. In: R. P. Reed, N. J. Simon (eds.), *Materials Studies for Magnetic Fusion Energy Applications at Low Temperatures V*, NBSIR 82-1667. National Bureau of Standards, 1982. <https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir82-1667.pdf> [partial]
+
 <a id="delicata-2019"></a>M. Delicata. The comparison of numerical methods for the calculation of thermo-elastic deformations of satellite structures. MSc thesis, Politecnico di Torino, 2019. <https://webthesis.biblio.polito.it/11576/> [partial]
 
 <a id="elias-2020"></a>M. Elias, A. Eltner, F. Liebold, H.-G. Maas. Assessing the Influence of Temperature Changes on the Geometric Stability of Smartphone- and Raspberry Pi Cameras. *Sensors* 20(3), 643, 2020. [doi:10.3390/s20030643](https://doi.org/10.3390/s20030643) [full]
@@ -36,6 +38,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="fan-2024"></a>Y. Fan, W. Feng, Z. Ren, B. Liu, D. Wang. Lumped Parameter Thermal Network Modeling and Thermal Optimization Design of an Aerial Camera. *Sensors* 24(12), 3982, 2024. [doi:10.3390/s24123982](https://doi.org/10.3390/s24123982) [partial]
 
 <a id="falk-2022"></a>A. Falk, O. Pop, J. Dopeux, L. Marsavina. Assessment of Strains Produced by Thermal Expansion in Printed Circuit Boards. *Materials* 15(11), 3916, 2022. [doi:10.3390/ma15113916](https://doi.org/10.3390/ma15113916) [partial]
+
+<a id="folkner-2024"></a>D. A. Folkner, Z. Chen, G. Barbalinardo, F. Knoop, D. Donadio. Elastic moduli and thermal conductivity of quantum materials at finite temperature. *J. Applied Physics* 136(22), 221101, 2024. [doi:10.1063/5.0238723](https://doi.org/10.1063/5.0238723), read as [arXiv:2409.09551](https://arxiv.org/abs/2409.09551) [partial]
 
 <a id="frater-2012"></a>E. Frater. Athermal bond thickness for axisymmetric optical elements. Tutorial, University of Arizona, 2012. <https://wp.optics.arizona.edu/optomech> [full]
 
@@ -79,6 +83,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="lechleiter-jannot"></a>F. Lechleiter, Y. Jannot. Development of a Consistent and Reliable Thermal Conductivity Measurement Method, Adapted to Typical Composite Materials Used in the PCB Industry. Venue and year not established. [partial]
 
+<a id="ledbetter-1980"></a>H. M. Ledbetter, N. V. Frederick, M. W. Austin. Elastic-constant variability in stainless-steel 304. *J. Applied Physics* 51(1), 305–309, 1980. [doi:10.1063/1.327371](https://doi.org/10.1063/1.327371), read as the report in [NBSIR 79-1609](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir79-1609.pdf) [partial]
+
 <a id="lienhard-2024"></a>J. H. Lienhard V, J. H. Lienhard IV. *A Heat Transfer Textbook*, 6th ed. Phlogiston Press, 2024. <https://ahtt.mit.edu/> [partial]
 
 <a id="liu-2025"></a>N. Liu, S. Seyedmohammadi, H. Yun, M. Tsai. Advanced Modeling of Cure Shrinkage and Viscoelasticity for Warpage Prediction on Image Sensor Packaging. *IMAPSource Proceedings*, 2025. [doi:10.4071/001c.147119](https://doi.org/10.4071/001c.147119) [partial]
@@ -104,6 +110,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="patera-2014"></a>A. T. Patera, M. Yano. Numerical Treatment of IVP ODEs in a Nutshell. Course notes, Massachusetts Institute of Technology, draft V1.3, 2014. [partial]
 
 <a id="rae-2024"></a>P. Rae. The linear thermal expansion of 11 polymers from approximately −100 to +100 °C. LA-UR-24-26094, Los Alamos National Laboratory, 2024. <https://www.osti.gov/biblio/2377322> [full]
+
+<a id="rehmer-2023"></a>B. Rehmer, F. Bayram, L. A. Ávila Calderón, G. Mohr, B. Skrotzki. Elastic modulus data for additively and conventionally manufactured variants of Ti-6Al-4V, IN718 and AISI 316L. *Scientific Data* 10, 474, 2023. [doi:10.1038/s41597-023-02387-6](https://doi.org/10.1038/s41597-023-02387-6), with the data for Ti-6Al-4V, [doi:10.5281/zenodo.14617243](https://doi.org/10.5281/zenodo.14617243) [partial]
 
 <a id="robson-2016"></a>S. Robson, L. MacDonald, S. Kyle, M. R. Shortis. Close range calibration of long focal length lenses in a changing environment. *Int. Arch. Photogramm. Remote Sens. Spatial Inf. Sci.* XLI-B5, 115–122, 2016. [doi:10.5194/isprs-archives-XLI-B5-115-2016](https://doi.org/10.5194/isprs-archives-XLI-B5-115-2016) [full]
 

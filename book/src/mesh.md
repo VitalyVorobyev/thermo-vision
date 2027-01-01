@@ -164,17 +164,17 @@ Closed frame with its electronics at 12 W instead of 2 W
 Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
 
   load             change  rotation  translation  focal length  principal point  tilt      sum
-  electronics    +10.00 W   +1565.8       -166.8         -79.5            +11.0   0.0  +1330.4
+  electronics    +10.00 W   +1567.3       -166.7         -79.5            +10.9   0.0  +1331.9
   ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
   camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
   camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
-  linear total              +1565.8       -166.8         -79.5            +11.0   0.0  +1330.4
-  full model                                                                           +1325.0
-  linear − full                                                                           +5.3
+  linear total              +1567.3       -166.7         -79.5            +10.9   0.0  +1331.9
+  full model                                                                           +1326.6
+  linear − full                                                                           +5.4
 ...
 ```
 
-**The beam bends.** The base gets 4.4 K warmer than the beam and longer, so the whole frame curves, and the cameras turn against each other by 238 µrad. This alone makes an error of 1.5 mm, and the other causes take a little away from it. Without the mesh, one foot carries nothing, no camera turns, and the same command gives −282 µm:
+**The beam bends.** The base gets 4.4 K warmer than the beam and longer, so the whole frame curves, and the cameras turn against each other by 239 µrad. This alone makes an error of 1.6 mm, and the other causes take a little away from it. Without the mesh, one foot carries nothing, no camera turns, and the same command gives −282 µm:
 the wrong sign and a fifth of the size. A released joint is an assumption, and here it is a bad one.
 
 **Is it plausible?** Two equal beams at the distance $d$, joined firmly at their ends, curve by $\alpha\,\Delta T / d$. Over the 160 mm between the cameras this is 229 µrad. A mesh with eight times as many nodes changes the error by 0.1 % (*computed here*).
@@ -207,7 +207,7 @@ On a mesh, nobody knows the exact interval. So eight more random devices are sol
 ends of the interval as an estimate. If the mesh has no solution for one of the eight, the report says so: the curves would hide it.
 
 For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The two joints at the feet cause more than half of it, because they decide how much warmer the base gets. The eight devices were missed by up to 42 µm, 6 % of the width. The ends are better than that: with the
-first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.08 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
+first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.09 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
 5 % here.
 
 ## Try it: parts from public files
@@ -235,12 +235,12 @@ Camera box with its electronics at 12 W instead of 2 W
 Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
 
   load             change  rotation  translation  focal length  principal point  tilt      sum
-  electronics    +10.00 W   -1086.3       -376.6        -180.8            -11.7   0.0  -1655.2
+  electronics    +10.00 W   -1092.1       -376.8        -180.8            -11.7   0.0  -1661.3
   ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
   camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
   camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
-  linear total              -1086.3       -376.6        -180.8            -11.7   0.0  -1655.2
-  full model                                                                           -1611.8
+  linear total              -1092.1       -376.8        -180.8            -11.7   0.0  -1661.3
+  full model                                                                           -1617.9
   linear − full                                                                          -43.4
 ...
 ```
@@ -257,12 +257,12 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 
 Each makes about one half. Without the mesh, the plate has one temperature and expands freely, nothing turns, and the error is −0.45 mm where it is largest.
 
-**What to do about it?** The interval goes from −2.78 to −1.13 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
+**What to do about it?** The interval goes from −2.80 to −1.13 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
 
 | Contact under the feet, W/(m² K) | Error along z |
 |---|---|
-| 1000 | −2.75 mm |
-| 3000 | −1.61 mm |
+| 1000 | −2.76 mm |
+| 3000 | −1.62 mm |
 | 9000 | −1.22 mm |
 | 100 000 | −1.00 mm |
 
