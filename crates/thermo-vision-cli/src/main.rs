@@ -3,6 +3,7 @@
 //! It reads files, calls the library and prints the result, as a table or with `--json` as JSON in SI units, with image
 //! quantities in pixels.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::fmt::Display;
 use std::io::{self, Write};
@@ -12,11 +13,15 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use thermo_vision_device::Device;
+use thermo_vision_fem::MeshReport;
 use thermo_vision_study::{
     Budget, BudgetReport, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
-    KnownLoads, ResponseReport, Sampling, Scenario, WarmUp,
+    KnownLoads, PropagationError, ResponseReport, Sampling, Scenario, StudyError, WarmUp,
 };
 
+use crate::mesh::{MeshFiles, OnMesh, Progress, WithMesh};
+
+mod mesh;
 mod table;
 mod text;
 
@@ -36,6 +41,8 @@ enum Command {
         device: PathBuf,
         /// Scenario (JSON)
         scenario: Option<PathBuf>,
+        #[command(flatten)]
+        mesh: MeshFiles,
     },
     /// What one kelvin of ambient temperature and one watt of each heat source do to the cameras
     Response {
@@ -45,8 +52,15 @@ enum Command {
         #[arg(long)]
         datum: Option<String>,
         /// Also at these times in seconds after the change, separated by commas
-        #[arg(long, value_delimiter = ',', allow_negative_numbers = true)]
+        #[arg(
+            long,
+            value_delimiter = ',',
+            allow_negative_numbers = true,
+            conflicts_with = "mesh"
+        )]
         times: Vec<f64>,
+        #[command(flatten)]
+        mesh: MeshFiles,
         /// Print JSON in SI units, image quantities in pixels, with all nodes and frames
         #[arg(long)]
         json: bool,
@@ -58,6 +72,8 @@ enum Command {
         /// Number of random devices for the interval that follows from the ranges of the inputs, at least 146; 0 leaves it out
         #[arg(long, default_value_t = Sampling::default().samples, value_parser = clap::value_parser!(u32).range(..=1_000_000))]
         samples: u32,
+        #[command(flatten)]
+        mesh: MeshFiles,
     },
     /// The error over time, for a scenario with a history
     WarmUp(Question),
@@ -125,6 +141,9 @@ struct Trial {
 
 /// States that are looked at in each run.
 const STATES: u32 = 8;
+
+/// Random devices that are computed on the mesh to check the interpolation between the others.
+const CHECKS: u32 = 8;
 
 fn range(text: &str) -> std::result::Result<[f64; 2], String> {
     let numbers: Vec<f64> = text
@@ -209,12 +228,25 @@ fn main() -> ExitCode {
 
 fn run(command: &Command) -> Result<String> {
     match command {
-        Command::Check { device, scenario } => {
+        Command::Check {
+            device,
+            scenario,
+            mesh,
+        } => {
             let known = read_device(device)?;
             let mut text = format!("{}: valid\n", device.display());
+            let mut question = None;
             if let Some(path) = scenario {
-                read_scenario(path, &known)?;
+                question = Some((path, read_scenario(path, &known)?));
                 text += &format!("{}: valid\n", path.display());
+            }
+            if let Some(mesh) = mesh.read()? {
+                let report = match question {
+                    None => mesh.response(&known, mesh.datum(&known)?)?.1,
+                    // Whether everything that the scenario needs has a place in the mesh.
+                    Some((path, scenario)) => in_file(path, mesh.budget(&known, &scenario))?.1,
+                };
+                text += &text::mesh(&report);
             }
             Ok(text)
         }
@@ -222,26 +254,40 @@ fn run(command: &Command) -> Result<String> {
             device,
             datum,
             times,
+            mesh,
             json,
         } => {
             let known = read_device(device)?;
-            let response = ResponseReport::new(&known, datum.as_deref(), times);
-            let response = response.map_err(|error| format!("{}: {error}", device.display()))?;
-            if *json {
-                to_json(&response)
+            let (response, mesh) = if let Some(mesh) = mesh.read()? {
+                let datum = datum.as_deref().map_or_else(|| mesh.datum(&known), Ok)?;
+                let (response, report) = mesh.response(&known, datum)?;
+                (ResponseReport::of_response(&known, &response), Some(report))
             } else {
-                Ok(text::response(&response))
+                (ResponseReport::new(&known, datum.as_deref(), times), None)
+            };
+            let result = response.map_err(|error| format!("{}: {error}", device.display()))?;
+            if *json {
+                to_json(&WithMesh { result, mesh })
+            } else {
+                let mesh = mesh.as_ref().map(text::mesh).unwrap_or_default();
+                Ok(text::response(&result) + &mesh)
             }
         }
-        Command::Budget { question, samples } => {
+        Command::Budget {
+            question,
+            samples,
+            mesh,
+        } => {
             let (device, scenario) = question.read()?;
-            let budget = question.named(Budget::new(&device, &scenario))?;
-            let uncertainty = question.uncertainty(&device, &scenario, *samples)?;
-            let report = BudgetReport::new(budget, uncertainty);
+            let (result, mesh) = match mesh.read()? {
+                Some(mesh) => question.budget_on(&mesh, &device, &scenario, *samples)?,
+                None => (question.budget(&device, &scenario, *samples)?, None),
+            };
             if question.json {
-                to_json(&report)
+                to_json(&WithMesh { result, mesh })
             } else {
-                Ok(text::budget(&scenario.name, &report, question.axis))
+                let mesh = mesh.as_ref().map(text::mesh).unwrap_or_default();
+                Ok(text::budget(&scenario.name, &result, question.axis) + &mesh)
             }
         }
         Command::WarmUp(question) => {
@@ -273,20 +319,56 @@ impl Question {
         Ok((device, scenario))
     }
 
-    fn uncertainty(
+    fn budget(&self, device: &Device, scenario: &Scenario, samples: u32) -> Result<BudgetReport> {
+        let budget = self.named(Budget::new(device, scenario))?;
+        let uncertainty = self.uncertainty(samples, |sampling| {
+            BudgetUncertainty::new(device, scenario, sampling)
+        })?;
+        Ok(BudgetReport::new(budget, uncertainty))
+    }
+
+    /// The budget of the device on a mesh.
+    fn budget_on(
         &self,
+        mesh: &OnMesh,
         device: &Device,
         scenario: &Scenario,
         samples: u32,
+    ) -> Result<(BudgetReport, Option<MeshReport>)> {
+        let progress = Progress::new();
+        let computed = Cell::new(0);
+        let count = || {
+            computed.set(computed.get() + 1);
+            progress.devices(computed.get());
+        };
+        let (budget, report) = self.named(mesh.budget(device, scenario))?;
+        count();
+        let uncertainty = self.uncertainty(samples, |sampling| {
+            BudgetUncertainty::of_model(device, scenario, sampling, CHECKS, |device| {
+                let (response, full, _) = mesh.state(device, scenario)?;
+                count();
+                Ok((response, full))
+            })
+        });
+        progress.end();
+        Ok((BudgetReport::new(budget, uncertainty?), Some(report)))
+    }
+
+    fn uncertainty(
+        &self,
+        samples: u32,
+        compute: impl FnOnce(
+            Sampling,
+        )
+            -> std::result::Result<BudgetUncertainty, PropagationError<StudyError>>,
     ) -> Result<Option<BudgetUncertainty>> {
         if samples == 0 {
             return Ok(None);
         }
-        let sampling = Sampling {
+        let uncertainty = compute(Sampling {
             samples,
             ..Sampling::default()
-        };
-        let uncertainty = BudgetUncertainty::new(device, scenario, sampling);
+        });
         let uncertainty = uncertainty.map_err(|error| {
             format!("no uncertainty: {error}; `--samples 0` gives the budget without it")
         });

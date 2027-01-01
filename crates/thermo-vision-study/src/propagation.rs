@@ -26,7 +26,7 @@ const MOST_SAMPLES: u32 = 1_000_000;
 
 /// Difference of an interval end between the two methods, as a part of the width of the interval, from which it counts as
 /// clear.
-const CLEAR: f64 = 0.05;
+pub(crate) const CLEAR: f64 = 0.05;
 
 /// How many random devices to compute, and which ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +180,16 @@ pub enum PropagationError<E> {
         /// What went wrong.
         failure: Failure<E>,
     },
+    /// The model has no result for a device with an input at the end of its range.
+    #[error("with {place} at {value}, an end of its range: {failure}")]
+    EndOfRange {
+        /// Place of the input in the manifest.
+        place: String,
+        /// The end of the range.
+        value: f64,
+        /// What went wrong.
+        failure: Failure<E>,
+    },
     /// The number of samples is not possible.
     #[error("{0}")]
     Sampling(DocumentError),
@@ -206,11 +216,12 @@ pub enum PropagationError<E> {
 }
 
 /// A quantity that is not known exactly.
-struct Input {
+#[derive(Debug, Clone)]
+pub(crate) struct Input {
     /// Position among the quantities of the manifest.
-    index: usize,
-    place: String,
-    quantity: Quantity,
+    pub(crate) index: usize,
+    pub(crate) place: String,
+    pub(crate) quantity: Quantity,
     limits: [f64; 2],
 }
 
@@ -240,7 +251,10 @@ fn draw(inputs: &[Input], generator: &mut Generator) -> Vec<(usize, f64)> {
 }
 
 /// The device in which some quantities, given by their positions, have another value, taken as exact.
-fn with_values(manifest: &Manifest, changes: &[(usize, f64)]) -> Result<Device, DocumentError> {
+pub(crate) fn with_values(
+    manifest: &Manifest,
+    changes: &[(usize, f64)],
+) -> Result<Device, DocumentError> {
     let mut manifest = manifest.clone();
     let mut quantities = manifest.quantities_mut();
     for &(index, value) in changes {
@@ -390,7 +404,7 @@ fn computed<E>(
     Ok(numbers)
 }
 
-fn uncertain_inputs(manifest: &Manifest) -> Vec<Input> {
+pub(crate) fn uncertain_inputs(manifest: &Manifest) -> Vec<Input> {
     let quantities = manifest.quantities().into_iter().enumerate();
     quantities
         .filter(|(_, placed)| placed.quantity.range[0] < placed.quantity.range[1])

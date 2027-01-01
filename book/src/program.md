@@ -16,8 +16,9 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `--json` | all but `check` | SI units, with focal length, principal point and epipolar error in pixels. For a scenario, all points, axes and causes. That of `budget` has two parts, `budget` and `uncertainty`; for `response`, all nodes, frames and the change of focus |
 | `--axis x`, `y` or `z` | `budget`, `warm-up`, `compensate` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
 | `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out |
-| `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device |
-| `--times 60,600` | `response` | also these times in seconds after a sudden change |
+| `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |
+| `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device. On a mesh where the base has no place, the first frame of the map |
+| `--times 60,600` | `response` | also these times in seconds after a sudden change; not with a mesh |
 | `--room-celsius 15,35` | `compensate`, required | lowest and highest temperature of the room in use |
 | `--power-percent 70,130` | `compensate`, required | smallest and largest power of each heat source in use, relative to its reference power |
 | `--hours 4` | `compensate`, required | how long the device is watched after each event |

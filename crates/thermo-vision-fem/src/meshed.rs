@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Serialize;
 use thermo_fem::element::quadrature::TET_14;
 use thermo_fem::element::{ReferenceElement, TET4_FACES, Tet10, map_volume};
 use thermo_fem::material::{Conductivity, Elasticity, Expansion, MaterialError};
@@ -105,7 +106,8 @@ impl Mean {
 }
 
 /// A size that both the description of the device and the mesh have.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct SizeCheck {
     /// `part` for a volume in m³, `coupling` for an area in m².
@@ -251,6 +253,7 @@ impl<'d> MeshedDevice<'d> {
                 described: part.shape.volume(),
                 meshed,
             }));
+            self.sizes.last().map_or(Ok(()), check_size)?;
         }
         let mut regions = self.mesh.regions().iter().map(Region::name);
         match regions.find(|region| !self.solids.contains_key(*region)) {
@@ -276,6 +279,7 @@ impl<'d> MeshedDevice<'d> {
                 described: *area,
                 meshed,
             });
+            self.sizes.last().map_or(Ok(()), check_size)?;
         }
         Ok(meshed)
     }
@@ -350,6 +354,20 @@ impl<'d> MeshedDevice<'d> {
         }
         Ok(surface)
     }
+}
+
+/// A description may simplify, but a factor of 10 is a mistake. The usual one is a mesh in millimetres.
+fn check_size(size: &SizeCheck) -> Result<(), FemError> {
+    const MOST: f64 = 10.0;
+    let ratio = size.meshed / size.described;
+    if (1.0 / MOST..=MOST).contains(&ratio) {
+        return Ok(());
+    }
+    Err(FemError::OtherSize {
+        element: size.element,
+        id: size.id.clone(),
+        ratio,
+    })
 }
 
 /// A face belongs to one coupling at most, whatever the names of its surfaces.

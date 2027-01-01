@@ -13,6 +13,7 @@ use thermo_vision_study::{
 };
 
 const CHAPTER: &str = include_str!("../../../book/src/compensation.md");
+const MESH_CHAPTER: &str = include_str!("../../../book/src/mesh.md");
 const README: &str = include_str!("../../../README.md");
 const DEVICE: &str = "examples/stereo-rig.json";
 const WARM_ROOM: &str = "examples/stereo-rig-warm-room.json";
@@ -54,6 +55,141 @@ fn the_quick_start() {
 #[test]
 fn the_example_of_a_compensation() {
     assert_eq!(shown_commands(CHAPTER), 1);
+}
+
+#[test]
+fn the_example_on_a_mesh() {
+    assert_eq!(shown_commands(MESH_CHAPTER), 1);
+}
+
+const FRAME: &str = "examples/closed-frame.json";
+const FULL_POWER: &str = "examples/closed-frame-full-power.json";
+const ON_MESH: [&str; 4] = [
+    "--mesh",
+    "examples/closed-frame.msh",
+    "--mesh-map",
+    "examples/closed-frame-map.json",
+];
+
+fn with<'a>(arguments: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
+    [arguments, more].concat()
+}
+
+/// The mesh has the same form of result, with a part about itself.
+#[test]
+fn json_from_a_mesh() {
+    let json = |arguments: &[&str]| -> Value {
+        serde_json::from_str(&printed(&with(arguments, &ON_MESH))).expect("the program prints JSON")
+    };
+    let text = printed(&with(&["check", FRAME, FULL_POWER], &ON_MESH));
+    assert!(
+        text.contains("All volumes and areas are within 5 % of the description."),
+        "{text}"
+    );
+
+    let report = json(&["budget", FRAME, FULL_POWER, "--samples", "0", "--json"]);
+    let depth = report["budget"]["full"]["worst"][2].as_f64().unwrap();
+    let network = printed(&["budget", FRAME, FULL_POWER, "--samples", "0", "--json"]);
+    let network: Value = serde_json::from_str(&network).unwrap();
+    assert!(network.get("mesh").is_none());
+    let without = network["budget"]["full"]["worst"][2].as_f64().unwrap();
+    assert!(depth > 1.3e-3 && without < -2.5e-4, "{depth} {without}");
+    assert_eq!(report["mesh"]["frames"][1]["frame"], "lens_left");
+    assert!(report["mesh"]["frames"][1]["residual"].as_f64().unwrap() > 1e-6);
+
+    // Against the first frame in the mesh, because the base has no place there.
+    let response = json(&["response", FRAME, "--json"]);
+    assert_eq!(response["datum"], "sensor_left");
+    assert!(response["mesh"]["frames"][1]["residual"].is_null());
+}
+
+/// Two uncertain inputs, so that few devices are computed.
+#[test]
+fn an_interval_from_a_mesh() {
+    let mut manifest = Device::from_json(include_str!("../../../examples/closed-frame.json"))
+        .unwrap()
+        .into_manifest();
+    let places: Vec<String> = manifest.quantities().into_iter().map(|q| q.place).collect();
+    for (quantity, place) in manifest.quantities_mut().into_iter().zip(places) {
+        if !place.contains("foot_left") && !place.contains("[left].lens.focal_length_slope") {
+            quantity.range = [quantity.value; 2];
+        }
+    }
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("closed-frame-two-inputs.json");
+    std::fs::write(&path, Device::new(manifest).unwrap().to_json()).unwrap();
+    let device = path.to_str().unwrap();
+    let text = printed(&with(&["budget", device, FULL_POWER], &ON_MESH));
+    for expected in [
+        "Finite elements computed 3 devices: ",
+        "For 8 others, finite elements gave errors that differ by up to ",
+        "  thermal.couplings[foot_left].coefficient  ",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+/// The map of the example after a change, as a file.
+fn changed_map(name: &str, change: impl FnOnce(&str) -> String) -> String {
+    let map = change(include_str!("../../../examples/closed-frame-map.json"));
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, map).expect("the folder for tests exists");
+    path.to_str().expect("the path is UTF-8").to_owned()
+}
+
+/// Left and right exchanged everywhere: each name fits, and the error gets the wrong sign. Only the places of the frames tell.
+#[test]
+fn a_mirrored_map() {
+    let map = changed_map("mirrored.json", |map| {
+        let names = ["post", "foot", "head", "mount", "housing", "sensor", "rim"];
+        names.iter().fold(map.to_owned(), |map, name| {
+            let [left, right] = ["left", "right"].map(|side| format!("\"{name} {side}"));
+            map.replace(&left, "\"?")
+                .replace(&right, &left)
+                .replace("\"?", &right)
+        })
+    });
+    let arguments = ["check", FRAME, "--mesh", ON_MESH[1], "--mesh-map", &map];
+    let text = printed(&arguments);
+    assert_eq!(text.matches("Warning: frame `").count(), 4, "{text}");
+    assert!(
+        text.contains("frame `lens_left` is 160.0 mm from the centre of its face"),
+        "{text}"
+    );
+    let good = printed(&with(&["check", FRAME], &ON_MESH));
+    assert!(!good.contains("Warning"), "{good}");
+}
+
+/// The scenario needs the lens, so the check of both together says it.
+#[test]
+fn a_frame_that_the_scenario_needs() {
+    let map = changed_map("without-a-lens.json", |map| {
+        let entry = ",\n    { \"frame\": \"lens_right\", \"surface\": \"rim right\" }";
+        assert!(map.contains(entry));
+        map.replace(entry, "").replace(
+            "      \"rig\",\n",
+            "      \"rig\",\n      \"lens_right\",\n",
+        )
+    });
+    let files = ["--mesh", ON_MESH[1], "--mesh-map", &map];
+    printed(&with(&["check", FRAME], &files));
+    let error = refused(&with(&["check", FRAME, FULL_POWER], &files));
+    assert!(error.contains("lens_right"), "{error}");
+}
+
+#[test]
+fn a_mesh_that_does_not_fit() {
+    let output = run(&["budget", FRAME, FULL_POWER, "--mesh", ON_MESH[1]]);
+    assert_eq!(output.status.code(), Some(2));
+    let output = run(&with(&["response", FRAME, "--times", "60"], &ON_MESH));
+    assert_eq!(output.status.code(), Some(2));
+    let error = refused(&with(&["budget", DEVICE, WARM_ROOM], &ON_MESH));
+    let files = format!(
+        "{WARM_ROOM} for {DEVICE}: {} on {}: ",
+        ON_MESH[3], ON_MESH[1]
+    );
+    assert!(error.starts_with(&format!("error: {files}")), "{error}");
+    let error = refused(&["check", FRAME, "--mesh", FRAME, "--mesh-map", ON_MESH[3]]);
+    assert!(error.starts_with(&format!("error: {FRAME}: ")), "{error}");
 }
 
 /// Runs them and returns their number.

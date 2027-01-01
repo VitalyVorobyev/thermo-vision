@@ -15,6 +15,7 @@ mod error;
 mod map;
 mod meshed;
 mod model;
+mod report;
 
 pub use error::FemError;
 pub use map::{
@@ -23,3 +24,4 @@ pub use map::{
 };
 pub use meshed::{MeshedDevice, SizeCheck};
 pub use model::{MeshedModel, MeshedState};
+pub use report::{FrameFace, MeshReport};

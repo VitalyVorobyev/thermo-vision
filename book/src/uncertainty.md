@@ -78,6 +78,8 @@ library then finds, for any numbers that follow from a device:
 **A sample is another device.** It was calibrated in its own reference state, and its drift counts from there. The loads of the scenario stay as they are. If the room is at 306.15 K now and was at 296.15 ± 1 K during the calibration, the
 change is 9 to 11 K.
 
+**Slow models.** A device on a mesh takes seconds, so its samples are [interpolated between a few solutions](mesh.md#an-interval-from-few-solutions).
+
 **Two sides.** The two sides of a range may differ. The linear method then takes the mean of both. For a single normal input its interval has the right width in the wrong place. Monte Carlo has no such problem. For a uniform
 input, the linear method uses the standard deviation of a rectangle.
 

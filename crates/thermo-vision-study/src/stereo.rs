@@ -96,6 +96,12 @@ pub enum StudyError {
         /// What is different.
         what: String,
     },
+    /// Another model of the device has no thermal response.
+    #[error("{what}")]
+    OtherModel {
+        /// What the model says.
+        what: String,
+    },
     /// Nothing can move, since the device has no mechanics.
     #[error("the device has no frames")]
     NoFrames,

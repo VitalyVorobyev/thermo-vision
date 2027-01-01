@@ -43,9 +43,14 @@ pub struct MeshedModel<'m> {
     /// `mesh_se3_frame` of each frame in the reference state.
     poses: Vec<Isometry3<f64>>,
     reference: Vec<f64>,
+    /// Mean temperature of the surface of each film in the reference state.
+    reference_film_means: DVector<f64>,
+    /// Its change per unit change of each load, one column per load.
+    film_means: DMatrix<f64>,
     response: ThermalResponse,
     residuals: DMatrix<f64>,
     distances: Vec<f64>,
+    face_radii: Vec<f64>,
 }
 
 /// A device that has settled.
@@ -103,13 +108,20 @@ impl<'m> MeshedModel<'m> {
 
         let at_rest = vec![[0.0; 3]; meshed.mesh.nodes().len()];
         let mut distances = Vec::with_capacity(poses.len());
+        let mut face_radii = Vec::with_capacity(poses.len());
         for ((id, surface), pose) in meshed.frames.iter().zip(&poses) {
             let centre = meshed.rigid_fit(id, surface, &at_rest)?.centroid;
-            distances.push((pose.translation.vector - Vector3::from(centre)).norm());
+            let centre = Vector3::from(centre);
+            distances.push((pose.translation.vector - centre).norm());
+            let weights = view(&meshed.mesh, "frame", id, surface)?.nodal_weights();
+            let nodes = weights.iter().map(|&(node, _)| meshed.mesh.nodes()[node]);
+            let away = nodes.map(|at| (Vector3::from(at) - centre).norm());
+            face_radii.push(away.fold(0.0, f64::max));
         }
 
         let reference_loads = Loads::reference(meshed.device);
-        let field = meshed.temperatures(&reference_loads)?;
+        let at_ambient = meshed.all_at(reference_loads.ambient_temperature);
+        let field = meshed.temperatures(&reference_loads, at_ambient)?;
         let node_ids: Vec<String> = meshed.nodes.iter().map(|(id, _)| id.clone()).collect();
         let sources = manifest
             .thermal
@@ -141,12 +153,18 @@ impl<'m> MeshedModel<'m> {
             },
             residuals: DMatrix::zeros(poses.len(), manifest.thermal.sources.len() + 1),
             reference: Vec::new(),
+            film_means: DMatrix::zeros(meshed.films.len(), manifest.thermal.sources.len() + 1),
+            reference_film_means: meshed.film_means(&field.temperatures),
             distances,
+            face_radii,
             poses,
             meshed,
         };
+        let columns = meshed.film_columns(&field, &model.response.reference_loads)?;
         for load in 0..model.response.load_ids.len() {
-            let change = meshed.respond(&field, &model.response.reference_loads, load)?;
+            let loads = &model.response.reference_loads;
+            let (change, film_means) = meshed.respond(&field, &columns, loads, load)?;
+            model.film_means.set_column(load, &film_means);
             let motions = model.motions(&change)?;
             let steady = &mut model.response.steady;
             for (row, mean) in meshed.means(&change).into_iter().enumerate() {
@@ -186,13 +204,25 @@ impl<'m> MeshedModel<'m> {
         &self.distances
     }
 
+    /// Distance in metres from the centre of each frame's face to its farthest point, to compare with [`Self::distances`].
+    pub(crate) fn face_radii(&self) -> &[f64] {
+        &self.face_radii
+    }
+
     /// The state after the device has settled under some loads, without the linear approximation of films and radiation.
     ///
     /// # Errors
     ///
     /// Loads that do not fit the device or are not possible, or for which the model has no solution.
     pub fn full(&self, loads: &Loads) -> Result<MeshedState, FemError> {
-        let field = self.meshed.temperatures(loads)?;
+        // The linear response is a good start. Far away from the reference state it may be a bad one, or not possible at all.
+        let field = self
+            .meshed
+            .temperatures(loads, self.predicted_film_means(loads))
+            .or_else(|_| {
+                let at_ambient = self.meshed.all_at(loads.ambient_temperature);
+                self.meshed.temperatures(loads, at_ambient)
+            })?;
         let pairs = field.temperatures.iter().zip(&self.reference);
         let change: Vec<f64> = pairs.map(|(now, then)| now - then).collect();
         let motions = self.motions(&change)?;
@@ -202,6 +232,18 @@ impl<'m> MeshedModel<'m> {
             prediction: Prediction::new(temperatures, motions.relative, warnings),
             residuals: motions.residuals,
         })
+    }
+
+    fn predicted_film_means(&self, loads: &Loads) -> DVector<f64> {
+        let reference = &self.response.reference_loads;
+        let ambient = loads.ambient_temperature - reference.ambient_temperature;
+        let powers = loads.source_powers.iter().zip(&reference.source_powers);
+        let changes = std::iter::once(ambient).chain(powers.map(|(new, old)| new - old));
+        let columns = self.film_means.column_iter().zip(changes);
+        columns.fold(
+            self.reference_film_means.clone(),
+            |means, (column, change)| means + column * change,
+        )
     }
 
     /// Motions of the frames relative to the datum that follow from temperature changes at the nodes of the mesh.
@@ -319,10 +361,12 @@ impl MeshedDevice<'_> {
     ///
     /// The coefficient of a film belongs to the mean temperature of its surface. Newton's method finds the means that agree with the field
     /// they lead to.
-    fn temperatures(&self, loads: &Loads) -> Result<Field<'_>, FemError> {
+    ///
+    /// `start` has the means to begin with. They only decide how many rounds it takes.
+    fn temperatures(&self, loads: &Loads, start: DVector<f64>) -> Result<Field<'_>, FemError> {
         loads.check_for(self.device)?;
         let ambient = loads.ambient_temperature;
-        let mut means = DVector::from_element(self.films.len(), ambient);
+        let mut means = start;
         let mut change = f64::INFINITY;
         for _ in 0..MOST_ROUNDS {
             let films = self.films.iter().zip(&means);
@@ -344,14 +388,22 @@ impl MeshedDevice<'_> {
             if change <= SETTLED || !self.films.iter().any(FilmPlace::depends_on_temperature) {
                 return Ok(field);
             }
-            let (_, step) = self.with_films(&field, loads, &difference, 0.0)?;
-            means += step;
+            let columns = self.film_columns(&field, loads)?;
+            means += self.with_films(&field, &columns, &difference, 0.0)?;
         }
         Err(FemError::FilmsDoNotSettle { change })
     }
 
     /// Change of the temperatures in a state per unit change of one load: the ambient temperature, or a heat source.
-    fn respond(&self, field: &Field<'_>, loads: &Loads, load: usize) -> Result<Vec<f64>, FemError> {
+    ///
+    /// `columns` are those of [`Self::film_columns`]. The second result has the change of the mean temperature of each film.
+    fn respond(
+        &self,
+        field: &Field<'_>,
+        columns: &[Vec<f64>],
+        loads: &Loads,
+        load: usize,
+    ) -> Result<(Vec<f64>, DVector<f64>), FemError> {
         let ambient = if load == 0 { 1.0 } else { 0.0 };
         let mut powers = vec![0.0; self.sources.len()];
         if load > 0 {
@@ -360,31 +412,19 @@ impl MeshedDevice<'_> {
         // With constant coefficients of the films.
         let change = self.loads(|_| Value::Uniform(ambient), ambient, &powers);
         let mut change = field.respond(self, loads, &change)?;
-        let (columns, means) = self.with_films(field, loads, &self.film_means(&change), ambient)?;
+        let means = self.with_films(field, columns, &self.film_means(&change), ambient)?;
         for ((column, film), mean) in columns.iter().zip(&field.films).zip(&means) {
             let coefficient = film.per_kelvin * mean + film.per_kelvin_of_ambient * ambient;
             for (change, column) in change.iter_mut().zip(column) {
                 *change += coefficient * column;
             }
         }
-        Ok(change)
+        Ok((change, means))
     }
 
-    /// What the changing coefficients of the films add to a change of the temperatures.
-    ///
-    /// `constant` is the change of the mean temperature of each film for constant coefficients. The first result has the change of all
-    /// temperatures per unit of each coefficient, the second the change of the means with everything included. The coefficient of
-    /// one film is one number, so as many unknowns are left as there are films.
-    fn with_films(
-        &self,
-        field: &Field<'_>,
-        loads: &Loads,
-        constant: &DVector<f64>,
-        ambient: f64,
-    ) -> Result<(Vec<Vec<f64>>, DVector<f64>), FemError> {
+    /// Change of all temperatures per unit of the coefficient of each film. Empty for a film whose coefficient cannot change.
+    fn film_columns(&self, field: &Field<'_>, loads: &Loads) -> Result<Vec<Vec<f64>>, FemError> {
         let mut columns = Vec::with_capacity(self.films.len());
-        let mut matrix = DMatrix::identity(self.films.len(), self.films.len());
-        let mut right = constant.clone();
         for (index, (place, film)) in self.films.iter().zip(&field.films).enumerate() {
             if film.per_kelvin == 0.0 && film.per_kelvin_of_ambient == 0.0 {
                 columns.push(Vec::new());
@@ -404,18 +444,40 @@ impl MeshedDevice<'_> {
                 0.0,
                 &vec![0.0; self.sources.len()],
             );
-            let column = field.respond(self, loads, &change)?;
-            let means = self.film_means(&column);
-            right += &means * (film.per_kelvin_of_ambient * ambient);
-            let mut of_film = matrix.column_mut(index);
-            of_film -= means * film.per_kelvin;
-            columns.push(column);
+            columns.push(field.respond(self, loads, &change)?);
+        }
+        Ok(columns)
+    }
+
+    /// The change of the mean temperature of each film, with the effect of the changing coefficients.
+    ///
+    /// `constant` is the same for constant coefficients. The coefficient of one film is one number, so as many unknowns are left as there are
+    /// films.
+    fn with_films(
+        &self,
+        field: &Field<'_>,
+        columns: &[Vec<f64>],
+        constant: &DVector<f64>,
+        ambient: f64,
+    ) -> Result<DVector<f64>, FemError> {
+        let mut matrix = DMatrix::identity(self.films.len(), self.films.len());
+        let mut right = constant.clone();
+        for (index, (column, film)) in columns.iter().zip(&field.films).enumerate() {
+            if !column.is_empty() {
+                let means = self.film_means(column);
+                right += &means * (film.per_kelvin_of_ambient * ambient);
+                let mut of_film = matrix.column_mut(index);
+                of_film -= means * film.per_kelvin;
+            }
         }
         let means = matrix.lu().solve(&right);
-        let means = means.ok_or(FemError::FilmsDoNotSettle {
+        means.ok_or(FemError::FilmsDoNotSettle {
             change: f64::INFINITY,
-        })?;
-        Ok((columns, means))
+        })
+    }
+
+    fn all_at(&self, temperature: f64) -> DVector<f64> {
+        DVector::from_element(self.films.len(), temperature)
     }
 
     fn film_means(&self, field: &[f64]) -> DVector<f64> {

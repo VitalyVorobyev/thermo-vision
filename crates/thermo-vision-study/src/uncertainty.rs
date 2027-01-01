@@ -1,10 +1,14 @@
-use nalgebra::Point3;
+use nalgebra::{Point3, Vector3};
 use serde::Serialize;
 use thermo_vision_device::Device;
+use thermo_vision_graph::{Prediction, ThermalResponse};
 
+use crate::curves::{Curves, Solution};
+use crate::propagation::CLEAR;
+use crate::random::Generator;
 use crate::{
     Budget, NonRepeatable, PropagationError, Sampling, Scenario, StereoBias, StudyError,
-    UncertainNumber, propagate,
+    UncertainNumber, propagate, random_device,
 };
 
 /// How sure a [`Budget`] is, and which inputs one would have to know better.
@@ -51,6 +55,30 @@ pub struct BudgetUncertainty {
     pub failed: u32,
     /// What went wrong in the first of them.
     pub first_failure: Option<String>,
+    /// How the samples follow from a model that is too slow to compute each of them, see [`Self::of_model`]. `None` if each sample was
+    /// computed by itself.
+    pub interpolation: Option<Interpolation>,
+}
+
+/// How good an interpolation between the results of a slow model is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
+pub struct Interpolation {
+    /// Number of devices that the model has computed for it: the nominal one, and two for each uncertain input that matters to the model.
+    pub computed: u32,
+    /// Number of random devices for which the interpolation was compared with the model.
+    pub checked: u32,
+    /// Number of further random devices for which the curves give a result but the model has none. The samples contain such devices.
+    pub failed: u32,
+    /// What went wrong in the first of them.
+    pub first_failure: Option<String>,
+    /// The largest difference among the checked ones in the error by the full model, for each number by itself: magnitudes, in metres and pixels.
+    /// It is not in any interval. Zero if nothing was checked.
+    pub largest_error: StereoBias,
+    /// True if the interval deserves no trust without a closer look: one of these differences exceeds 0.05 of the width of its interval,
+    /// the model failed for a device, or no device was checked.
+    pub doubtful: bool,
 }
 
 /// The error of a measured point with its uncertainty.
@@ -108,13 +136,112 @@ impl BudgetUncertainty {
         scenario: &Scenario,
         sampling: Sampling,
     ) -> Result<Self, PropagationError<StudyError>> {
-        let budget = Budget::new(device, scenario)
+        Self::of_budgets(device, scenario, sampling, |device, point| {
+            Budget::at(device, scenario, point)
+        })
+    }
+
+    /// As [`Self::new`], for another model of the device that is too slow for hundreds of samples, such as finite elements.
+    ///
+    /// `model` gives the response and the settled state under [`Scenario::loads_of`] that [`Budget::of_response`] needs. It computes the
+    /// nominal device and two more for each uncertain input, with this input at the two ends of its range. For a sample, each temperature
+    /// and each motion is interpolated: over each input by a parabola through the three results, over the logarithm of a lognormal one,
+    /// and with the changes from all inputs added. The cameras are computed for each sample as usual.
+    ///
+    /// What this leaves out is that the effect of one input depends on the others, and curves that are no parabola. So the model
+    /// also computes `checks` random devices, and [`Interpolation`] tells how far off the interpolation was. Eight are a good start.
+    ///
+    /// Inputs that cannot matter to a settled device are not given to the model: heat capacities, densities, the cameras, and
+    /// materials that neither a part nor a layer of a link is made of.
+    ///
+    /// # Errors
+    ///
+    /// [`PropagationError`], with the error of the model as it is.
+    pub fn of_model(
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Sampling,
+        checks: u32,
+        model: impl Fn(&Device) -> Result<(ThermalResponse, Prediction), StudyError>,
+    ) -> Result<Self, PropagationError<StudyError>> {
+        // Before the model computes for minutes.
+        sampling.check().map_err(PropagationError::Sampling)?;
+        let budget = |device: &Device, (response, full): &Solution, point| {
+            Budget::of_response_at(device, scenario, response, full, point)
+        };
+        let curves = Curves::new(device, &model)?;
+        let mut uncertainty = Self::of_budgets(device, scenario, sampling, |device, point| {
+            budget(device, &curves.at(device), point)
+        })?;
+
+        let point = Some(uncertainty.point);
+        let mut largest_error = StereoBias {
+            position: Vector3::zeros(),
+            epipolar_error: 0.0,
+        };
+        let (mut checked, mut failed, mut first_failure) = (0, 0, None);
+        // Other devices than the samples. The number is arbitrary.
+        let mut seeds = Generator::new(sampling.seed ^ 0x6375_7276_6573);
+        for _ in 0..checks {
+            // What is no device or has no cameras is missing in the samples too, and counted there.
+            let Ok(device) = random_device(device, seeds.seed()) else {
+                continue;
+            };
+            let Ok(interpolated) = budget(&device, &curves.at(&device), point) else {
+                continue;
+            };
+            let computed = curves.computed_for(&device, &model);
+            match computed.and_then(|found| budget(&device, &found, point)) {
+                Ok(computed) => {
+                    let (found, expected) = (interpolated.full.bias[0], computed.full.bias[0]);
+                    let position = (found.position - expected.position).abs();
+                    largest_error.position = largest_error.position.sup(&position);
+                    let pixels = (found.epipolar_error - expected.epipolar_error).abs();
+                    largest_error.epipolar_error = largest_error.epipolar_error.max(pixels);
+                    checked += 1;
+                }
+                // The curves hide that the model has no result.
+                Err(error) => {
+                    failed += 1;
+                    first_failure.get_or_insert(error.to_string());
+                }
+            }
+        }
+        let UncertainBias {
+            position,
+            epipolar_error,
+        } = &uncertainty.full;
+        let errors = largest_error.position.iter();
+        let errors = errors.chain([&largest_error.epipolar_error]);
+        let clear = errors
+            .zip(position.iter().chain([epipolar_error]))
+            .any(|(error, number)| error / CLEAR > number.interval[1] - number.interval[0]);
+        uncertainty.interpolation = Some(Interpolation {
+            computed: curves.computed(),
+            checked,
+            failed,
+            first_failure,
+            largest_error,
+            doubtful: failed > 0 || checked == 0 || clear,
+        });
+        Ok(uncertainty)
+    }
+
+    /// `budget` computes it for a device, and for one point instead of the volume if there is one.
+    fn of_budgets(
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Sampling,
+        budget: impl Fn(&Device, Option<Point3<f64>>) -> Result<Budget, StudyError>,
+    ) -> Result<Self, PropagationError<StudyError>> {
+        let at = budget;
+        let budget = at(device, None)
             .map_err(|error| PropagationError::Nominal(crate::Failure::Computation(error)))?;
         let point = budget.points[budget.full.worst_point];
         let loads: Vec<String> = budget.loads.into_iter().map(|load| load.load).collect();
 
         let numbers = |device: &Device| -> Result<_, StudyError> {
-            let budget = Budget::at(device, scenario, Some(point))?;
+            let budget = at(device, Some(point))?;
             let mut numbers = Vec::with_capacity(4 * (1 + loads.len()));
             let mut add = |bias: &StereoBias| {
                 numbers.extend(bias.position.iter());
@@ -151,6 +278,7 @@ impl BudgetUncertainty {
             sampling: uncertainty.sampling,
             failed: uncertainty.failed,
             first_failure: uncertainty.first_failure,
+            interpolation: None,
         })
     }
 }

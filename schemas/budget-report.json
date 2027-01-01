@@ -157,6 +157,17 @@
           "$ref": "#/$defs/UncertainBias",
           "description": "The error there by the full model."
         },
+        "interpolation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Interpolation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the samples follow from a model that is too slow to compute each of them, see `Self::of_model`. `None` if each sample was\ncomputed by itself."
+        },
         "loads": {
           "description": "What each load contributes there in the linear approximation, in the order of `Budget::loads`.",
           "items": {
@@ -196,7 +207,8 @@
         "non_repeatable",
         "sampling",
         "failed",
-        "first_failure"
+        "first_failure",
+        "interpolation"
       ],
       "type": "object"
     },
@@ -381,6 +393,50 @@
         "place",
         "effect",
         "share"
+      ],
+      "type": "object"
+    },
+    "Interpolation": {
+      "description": "How good an interpolation between the results of a slow model is.",
+      "properties": {
+        "checked": {
+          "description": "Number of random devices for which the interpolation was compared with the model.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "computed": {
+          "description": "Number of devices that the model has computed for it: the nominal one, and two for each uncertain input that matters to the model.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doubtful": {
+          "description": "True if the interval deserves no trust without a closer look: one of these differences exceeds 0.05 of the width of its interval,\nthe model failed for a device, or no device was checked.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "Number of further random devices for which the curves give a result but the model has none. The samples contain such devices.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "largest_error": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "The largest difference among the checked ones in the error by the full model, for each number by itself: magnitudes, in metres and pixels.\nIt is not in any interval. Zero if nothing was checked."
+        }
+      },
+      "required": [
+        "computed",
+        "checked",
+        "failed",
+        "first_failure",
+        "largest_error",
+        "doubtful"
       ],
       "type": "object"
     },

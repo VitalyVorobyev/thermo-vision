@@ -1,9 +1,12 @@
 //! How sure an error budget is. Evidence of kind A.
 
-use thermo_vision_device::{Device, Source, SourceKind};
+use std::cell::Cell;
+
+use thermo_vision_device::{Device, Layer, LinkBody, Quantity, Source, SourceKind, WeightedNode};
+use thermo_vision_graph::LinearModel;
 use thermo_vision_study::{
-    Budget, BudgetUncertainty, NonRepeatable, Sampling, Scenario, SourcePower, StereoBias,
-    UncertainBias, UncertainNumber, Volume,
+    Budget, BudgetUncertainty, NonRepeatable, PropagationError, Sampling, Scenario, SourcePower,
+    StereoBias, StudyError, UncertainBias, UncertainNumber, Volume,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -342,4 +345,205 @@ fn nothing_has_changed() {
         assert_eq!((number.difference, number.methods_differ), (0.0, false));
         assert!(number.inputs.iter().all(|input| input.share == 0.0));
     }
+}
+
+/// The network as if it were slow, and the same with each sample computed by itself. The samples are the same devices, so the intervals
+/// differ only by the interpolation. Gives both, and the number of computed devices.
+fn slow_and_exact(device: &Device, scenario: &Scenario) -> [BudgetUncertainty; 2] {
+    let sampling = Sampling {
+        samples: 1000,
+        seed: 1,
+    };
+    let computed = Cell::new(0);
+    let model = |device: &Device| {
+        computed.set(computed.get() + 1);
+        let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+        let full = model.full(&scenario.loads_of(device)?)?;
+        Ok((model.response().clone(), full))
+    };
+    let found = BudgetUncertainty::of_model(device, scenario, sampling, 8, model)
+        .expect("the device has a budget");
+    let exact =
+        BudgetUncertainty::new(device, scenario, sampling).expect("the device has a budget");
+    let interpolation = found
+        .interpolation
+        .as_ref()
+        .expect("the samples are interpolated");
+    assert_eq!(interpolation.checked, 8);
+    assert_eq!(computed.get(), interpolation.computed + 8);
+    assert!(exact.interpolation.is_none());
+    for (found, exact) in found.full.position.iter().zip(&exact.full.position) {
+        assert_eq!(found.nominal, exact.nominal);
+    }
+    [found, exact]
+}
+
+/// Distance of both ends of an interval from those of the exact one, as a part of its width.
+fn off(interval: [f64; 2], exact: [f64; 2]) -> f64 {
+    let width = exact[1] - exact[0];
+    let ends = interval.iter().zip(exact);
+    ends.map(|(end, exact)| (end - exact).abs() / width)
+        .fold(0.0, f64::max)
+}
+
+/// 47 devices instead of 1000. What is left comes from pairs of inputs, such as a power and the film that it passes.
+#[test]
+fn between_the_ends_of_the_ranges() {
+    for scenario in [warm_room(), switched_off()] {
+        let [found, exact] = slow_and_exact(&device(), &scenario);
+        assert_eq!(found.failed, exact.failed);
+        let interpolation = found.interpolation.as_ref().unwrap();
+        // Heat capacities, silicon and the lenses have no effect on temperatures and motions.
+        assert_eq!(interpolation.computed, 47);
+        assert!(!interpolation.doubtful);
+        let pairs = found.full.position.iter().zip(&exact.full.position);
+        for ((found, exact), limit) in pairs.zip([0.03, 0.005, 0.005]) {
+            let off = off(found.interval, exact.interval);
+            assert!(off < limit, "{off}");
+        }
+        for (found, exact) in found.loads.iter().zip(&exact.loads) {
+            assert_eq!(found.load, exact.load);
+            let [found, exact] = [found, exact].map(|load| load.bias.position[2].interval);
+            assert!(found == exact || off(found, exact) < 0.02);
+        }
+    }
+}
+
+/// The screws under the board conduct 0.3 W/K, known to a factor of 10. A joint cannot get better than perfect, so the error is far from linear.
+/// The linear interval misses an end by a third of the width, a parabola through the ends of the range does not.
+#[test]
+fn a_joint_that_is_hardly_known() {
+    const SCREWS: &str = "thermal.couplings[board_screws].conductance";
+    for (device, limit) in [(uncertain_only_in(&[SCREWS]), 0.01), (device(), 0.04)] {
+        let mut manifest = device.into_manifest();
+        let mut places = manifest.quantities().into_iter();
+        let screws = places.position(|q| q.place == SCREWS).unwrap();
+        let screws = &mut *manifest.quantities_mut()[screws];
+        (screws.value, screws.range) = (0.3, [0.03, 3.0]);
+        let device = Device::new(manifest).unwrap();
+        // In the warm room, the joint matters little. Its interval is narrow, and the curve is off by more of it.
+        let warm = slow_and_exact(&device, &warm_room());
+        let [found, exact] = warm.map(|uncertainty| uncertainty.full.position[2].clone());
+        assert!(off(found.interval, exact.interval) < 0.08);
+        let [found, exact] = slow_and_exact(&device, &switched_off());
+        for (found, exact) in found.full.position.iter().zip(&exact.full.position) {
+            let off = [found.interval, exact.linear].map(|interval| off(interval, exact.interval));
+            assert!(off[0] < limit, "{off:?}");
+            assert!(limit > 0.01 || off[1] > 0.3, "{off:?}");
+        }
+        // A random device beyond the range can be far off, which is no harm to the interval. The check says it anyway.
+        assert!(found.interpolation.unwrap().doubtful);
+    }
+}
+
+/// A strip of aluminium and steel carries the left camera. No part is made of the steel, but its expansion decides how the strip bends.
+#[test]
+fn a_material_that_only_a_layer_has() {
+    let mut manifest = device().into_manifest();
+    let mut steel = manifest.materials[0].clone();
+    "steel".clone_into(&mut steel.id);
+    let known = |value: f64, range: [f64; 2]| Quantity {
+        value,
+        range,
+        ..manifest.thermal.ambient.reference_temperature.clone()
+    };
+    steel.expansion = Some(known(1.2e-5, [1.0e-5, 1.4e-5]));
+    steel.elastic_modulus = Some(known(2.0e11, [2.0e11; 2]));
+    let modulus = known(6.9e10, [6.9e10; 2]);
+    manifest.materials[0].elastic_modulus = Some(modulus);
+    manifest.materials.push(steel);
+    let layer = |material: &str, node: &str| Layer {
+        material: material.to_owned(),
+        thickness: 0.01,
+        mean: vec![WeightedNode {
+            node: node.to_owned(),
+            weight: 1.0,
+        }],
+    };
+    let mut links = manifest
+        .mechanics
+        .iter_mut()
+        .flat_map(|mechanics| &mut mechanics.links);
+    links.find(|link| link.id == "bar_left").unwrap().body = LinkBody::Bonded {
+        low: layer("aluminium_6061_t6", "bar_left_back"),
+        high: layer("steel", "bar_left_front"),
+        direction: [0.0, 0.0, 1.0],
+        interface: 0.0,
+    };
+    let device = Device::new(manifest).unwrap();
+    let [found, exact] = slow_and_exact(&device, &warm_room());
+    let [found, exact] = [found, exact].map(|uncertainty| uncertainty.full.position[2].clone());
+    assert_eq!(found.inputs[0].place, "materials[steel].expansion");
+    let off = off(found.interval, exact.interval);
+    assert!(off < 0.02, "{off}");
+}
+
+/// The curves have a result for every device. If the model has none for some of them, or nonsense, the report says so.
+#[test]
+fn a_slow_model_that_fails_now_and_then() {
+    for nonsense in [false, true] {
+        let (calls, scenario) = (Cell::new(0), warm_room());
+        let model = |device: &Device| {
+            calls.set(calls.get() + 1);
+            let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+            let mut full = model.full(&scenario.loads_of(device)?)?;
+            // The first 47 belong to the curves.
+            if calls.get() > 47 && calls.get() % 2 == 0 {
+                if !nonsense {
+                    return Err(StudyError::OtherModel {
+                        what: "no solution".to_owned(),
+                    });
+                }
+                full.motions[0].x = f64::NAN;
+            }
+            Ok((model.response().clone(), full))
+        };
+        let found = BudgetUncertainty::of_model(&device(), &scenario, FEW, 8, model).unwrap();
+        let found = found.interpolation.unwrap();
+        assert_eq!((found.checked, found.failed, found.doubtful), (4, 4, true));
+        let reason = if nonsense {
+            "the thermal response does not fit: one of its numbers is not finite"
+        } else {
+            "no solution"
+        };
+        assert_eq!(found.first_failure.as_deref(), Some(reason));
+    }
+    // Without a check, nobody knows.
+    let scenario = warm_room();
+    let model = |device: &Device| {
+        let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+        Ok((
+            model.response().clone(),
+            model.full(&scenario.loads_of(device)?)?,
+        ))
+    };
+    let found = BudgetUncertainty::of_model(&device(), &scenario, FEW, 0, model).unwrap();
+    assert!(found.interpolation.unwrap().doubtful);
+}
+
+/// A model that fails says for which input.
+#[test]
+fn a_slow_model_without_a_result() {
+    let model = |device: &Device| {
+        let powers = &device.manifest().thermal.sources;
+        if powers[0].reference_power.value
+            > device.manifest().thermal.sources[1].reference_power.value * 2.2
+        {
+            return Err(StudyError::OtherModel {
+                what: "too hot".to_owned(),
+            });
+        }
+        let scenario = warm_room();
+        let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+        Ok((
+            model.response().clone(),
+            model.full(&scenario.loads_of(device)?)?,
+        ))
+    };
+    let error = BudgetUncertainty::of_model(&device(), &warm_room(), FEW, 0, model).unwrap_err();
+    println!("{error}");
+    assert!(
+        matches!(error, PropagationError::EndOfRange { .. }),
+        "{error}"
+    );
 }

@@ -151,6 +151,17 @@ impl Budget {
         response: &ThermalResponse,
         full: &Prediction,
     ) -> Result<Self, StudyError> {
+        Self::of_response_at(device, scenario, response, full, None)
+    }
+
+    /// As [`Self::of_response`], for the volume of the scenario or for one `point`.
+    pub(crate) fn of_response_at(
+        device: &Device,
+        scenario: &Scenario,
+        response: &ThermalResponse,
+        full: &Prediction,
+        point: Option<Point3<f64>>,
+    ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
         let other = |what: String| Err(StudyError::OtherResponse { what });
         if response.datum != question.datum() {
@@ -174,7 +185,7 @@ impl Budget {
             linear: |loads: &Loads| response.predict(loads),
             full: |_: &Loads| Ok(full.clone()),
         };
-        Self::from_states(device, &question, scenario, response, states, None)
+        Self::from_states(device, &question, scenario, response, states, point)
     }
 
     /// The budget for the volume of the scenario, or for one `point` in its frame, whether the cameras see it or not.

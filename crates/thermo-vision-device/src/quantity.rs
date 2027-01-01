@@ -42,16 +42,17 @@ impl Quantity {
         let (sign, end) = if above { (1.0, high) } else { (-1.0, low) };
         Side {
             sign,
-            width: self.distance(end),
+            width: self.distance(end).abs(),
         }
     }
 
-    /// Distance of a number from the median, for a lognormal quantity in the logarithm.
-    fn distance(&self, number: f64) -> f64 {
+    /// Signed distance of a number from the median, for a lognormal quantity in the logarithm.
+    #[must_use]
+    pub fn distance(&self, number: f64) -> f64 {
         match self.distribution {
             // Zero and what is below it are infinitely far away.
-            Distribution::Lognormal => libm::log(number.max(0.0) / self.value).abs(),
-            Distribution::Normal | Distribution::Uniform => (number - self.value).abs(),
+            Distribution::Lognormal => libm::log(number.max(0.0) / self.value),
+            Distribution::Normal | Distribution::Uniform => number - self.value,
         }
     }
 
@@ -88,7 +89,7 @@ impl Quantity {
         if width == 0.0 {
             return Some(self.value);
         }
-        let room = self.distance(limits[usize::from(above)]);
+        let room = self.distance(limits[usize::from(above)]).abs();
         let distance = match self.distribution {
             Distribution::Uniform => (1.0 - 2.0 * beyond) * (width / 0.95).min(room),
             Distribution::Normal | Distribution::Lognormal => {

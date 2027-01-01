@@ -111,8 +111,15 @@ impl ResponseReport {
         let mechanics = device.manifest().mechanics.as_ref();
         let base = mechanics.map(|mechanics| mechanics.base.as_str());
         let datum = datum.or(base).ok_or(StudyError::NoFrames)?;
-        let model = LinearModel::new(device, datum, times)?;
-        let response = model.response();
+        Self::of_response(device, LinearModel::new(device, datum, times)?.response())
+    }
+
+    /// The same for a response that comes from another model of the device, such as finite elements.
+    ///
+    /// # Errors
+    ///
+    /// [`StudyError::Optics`], also if the response lacks a node or a frame that a camera needs.
+    pub fn of_response(device: &Device, response: &ThermalResponse) -> Result<Self, StudyError> {
         let rig = RigModel::new(device, response)?;
         let drift = rig.drift_per_load();
         let settled = (None, &response.steady, &drift.steady);

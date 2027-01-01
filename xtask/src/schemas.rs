@@ -13,6 +13,10 @@ fn schemas() -> Vec<(&'static str, String)> {
             render::<thermo_vision_device::Manifest>(),
         ),
         ("mesh-map.json", render::<thermo_vision_fem::MeshMap>()),
+        (
+            "mesh-report.json",
+            result::<thermo_vision_fem::MeshReport>(),
+        ),
         ("scenario.json", render::<thermo_vision_study::Scenario>()),
         (
             "budget-report.json",
