@@ -1,7 +1,7 @@
 use nalgebra::{Point3, Vector3};
 use serde::Serialize;
-use thermo_vision_device::Device;
-use thermo_vision_graph::{Loads, Prediction, Warning};
+use thermo_vision_device::{AMBIENT, Device};
+use thermo_vision_graph::{Loads, Prediction, ResponseError, ThermalResponse, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
 use crate::question::{Question, drift};
@@ -135,6 +135,48 @@ impl Budget {
         Self::at(device, scenario, None)
     }
 
+    /// As [`Self::new`], for a response that comes from another model of the device, such as finite elements. Motions must be measured
+    /// against [`Scenario::datum`], and `full` is the result of that model for [`Scenario::loads_of`].
+    ///
+    /// `full` is a list of plain numbers. Only their count is checked: if they belong to other loads, another datum, another device or
+    /// another order of nodes and frames than `response`, the budget is wrong without an error.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::new`], and [`StudyError::OtherResponse`]. An [`StudyError::Optics`] if the response lacks a node or a frame
+    /// that a camera needs, or if `full` has another number of them.
+    pub fn of_response(
+        device: &Device,
+        scenario: &Scenario,
+        response: &ThermalResponse,
+        full: &Prediction,
+    ) -> Result<Self, StudyError> {
+        let question = Question::new(device, scenario)?;
+        let other = |what: String| Err(StudyError::OtherResponse { what });
+        if response.datum != question.datum() {
+            let (found, needed) = (&response.datum, question.datum());
+            return other(format!(
+                "its motions are measured against `{found}`, not against `{needed}`"
+            ));
+        }
+        let sources = device.manifest().thermal.sources.iter();
+        let sources = sources.map(|source| source.id.as_str());
+        if !std::iter::once(AMBIENT)
+            .chain(sources)
+            .eq(response.load_ids.iter().map(String::as_str))
+        {
+            return other("its loads are not those of the device in their order".to_owned());
+        }
+        if response.reference_loads != Loads::reference(device) {
+            return other("its reference loads are not those of the device".to_owned());
+        }
+        let states = States {
+            linear: |loads: &Loads| response.predict(loads),
+            full: |_: &Loads| Ok(full.clone()),
+        };
+        Self::from_states(device, &question, scenario, response, states, None)
+    }
+
     /// The budget for the volume of the scenario, or for one `point` in its frame, whether the cameras see it or not.
     pub(crate) fn at(
         device: &Device,
@@ -143,7 +185,26 @@ impl Budget {
     ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
         let model = question.model(device)?;
-        let response = model.response();
+        let states = States {
+            linear: |loads: &Loads| model.predict(loads),
+            full: |loads: &Loads| model.full(loads),
+        };
+        Self::from_states(device, &question, scenario, model.response(), states, point)
+    }
+
+    /// Asks for a state only when everything before it has a result, so that an error names the first cause.
+    fn from_states<L, F>(
+        device: &Device,
+        question: &Question<'_>,
+        scenario: &Scenario,
+        response: &ThermalResponse,
+        states: States<L, F>,
+        point: Option<Point3<f64>>,
+    ) -> Result<Self, StudyError>
+    where
+        L: FnOnce(&Loads) -> Result<Prediction, ResponseError>,
+        F: FnOnce(&Loads) -> Result<Prediction, ResponseError>,
+    {
         let rig = RigModel::new(device, response)?;
         let pair = question.pair(&rig)?;
         let (points, unseen_points) = match point {
@@ -173,8 +234,8 @@ impl Budget {
             });
         }
 
-        let linear_total = linear(&drift(&model.predict(&loads)?)?)?;
-        let state = model.full(&loads)?;
+        let linear_total = linear(&drift(&(states.linear)(&loads)?)?)?;
+        let state = (states.full)(&loads)?;
         let drifts = drift(&state)?;
         let full = pair.bias(&drifts, &points)?;
         let differences = linear_total.total.bias.iter().zip(&full);
@@ -197,6 +258,12 @@ impl Budget {
             points,
         })
     }
+}
+
+/// Ways to the settled states of a device for some loads, by its linear response and by the full model.
+struct States<L, F> {
+    linear: L,
+    full: F,
 }
 
 /// The loads by the size of their error, the largest first. Those that are equal but for rounding keep their order. A sort

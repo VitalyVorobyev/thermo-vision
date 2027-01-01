@@ -15,6 +15,7 @@ agree with their closed forms; the response equals the derivative of the full mo
 
 A device that is a tree, in both tiers, with the difference explained. Then two posts and a plate: the residual of the rigid fit, and how far the network is off when one joint is released. This is the gate of the phase.
 
-### TV-043 The budget from a mesh
+### TV-043 The budget from a mesh in the program
 
-`Budget`, `BudgetUncertainty` and the program take a response from either tier; the program reads a Gmsh file and a mesh map. The interval needs a solution per draw: measure its cost first, then choose between all inputs by finite elements and a linear model around the nominal one.
+`Budget::of_response` takes the response of either tier. Missing: the program reads a Gmsh file and a mesh map, and an interval. A response takes 0.3 s with 2 700 nodes and 8 s with 59 000, a further state 0.03 s and 1 s, so random draws by finite elements are too slow.
+Use the slopes of each input around the nominal device instead, and compare with draws on a small mesh.

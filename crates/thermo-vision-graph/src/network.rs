@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 
 use nalgebra::{Cholesky, DMatrix, DVector, Dyn};
 use thermo_vision_device::{
-    AMBIENT, AMBIENT_RANGE, Coupling, Device, Film, Material, NodeBody, Part, Quantity,
+    AMBIENT, AMBIENT_RANGE, Coupling, Device, Material, NodeBody, Part, Quantity,
 };
 use thiserror::Error;
 
-use crate::air::{self, AIR_RANGE, Coefficient, LARGEST_RAYLEIGH};
+use crate::air::{self, Coefficient};
 use crate::{NodeCheck, SMALL_RATIO, Warning};
 
 /// A Newton step below this size in kelvin ends the iteration. The step after it would be of the order of
@@ -568,69 +568,14 @@ impl<'d> ThermalNetwork<'d> {
     /// Is every value used at temperatures for which it is meant?
     fn check_validity(&self, rise: &DVector<f64>, ambient: f64, warnings: &mut Vec<Warning>) {
         for (coupling, &(a, b)) in self.couplings().iter().zip(&self.ends) {
-            let ends = || {
-                [a, b]
-                    .into_iter()
-                    .flatten()
-                    .map(|node| ambient + rise[node])
-            };
-            for (quantity, value) in self.values(coupling) {
-                let Some(valid) = value.valid else { continue };
-                let outside = |t: f64| (valid[0] - t).max(t - valid[1]);
-                // The end that is furthest outside.
-                let worst = ends().max_by(|s, t| outside(*s).total_cmp(&outside(*t)));
-                if let Some(temperature) = worst
-                    && outside(temperature) > 0.0
-                {
-                    warnings.push(Warning::OutsideValidity {
-                        coupling: coupling.id().to_owned(),
-                        quantity,
-                        temperature,
-                        valid,
-                    });
-                }
+            let ends = [a, b].into_iter().flatten();
+            let ends: Vec<f64> = ends.map(|node| ambient + rise[node]).collect();
+            if let Coupling::Conduction { part, .. } = coupling {
+                let conductivity = conductivity(self.parts[part.as_str()].1);
+                let value = ("conductivity", conductivity);
+                warnings.extend(Warning::outside(coupling.id(), value, &ends));
             }
-            if let Coupling::Surface {
-                film: Film::Natural { height, .. },
-                ..
-            } = coupling
-                && let Some(node) = ends().next()
-            {
-                let temperature = 0.5 * (node + ambient);
-                if !AIR_RANGE.contains(&temperature) {
-                    warnings.push(Warning::UnusualAir {
-                        coupling: coupling.id().to_owned(),
-                        temperature,
-                    });
-                }
-                let rayleigh = air::rayleigh(*height, node, ambient);
-                if rayleigh > LARGEST_RAYLEIGH {
-                    warnings.push(Warning::TurbulentAir {
-                        coupling: coupling.id().to_owned(),
-                        rayleigh,
-                    });
-                }
-            }
-        }
-    }
-
-    /// The physical values that a coupling uses, with their names.
-    fn values<'a>(&'a self, coupling: &'a Coupling) -> Vec<(&'static str, &'a Quantity)> {
-        match coupling {
-            Coupling::Conduction { part, .. } => {
-                vec![("conductivity", conductivity(self.parts[part.as_str()].1))]
-            }
-            Coupling::Contact { coefficient, .. } => vec![("coefficient", coefficient)],
-            Coupling::Conductance { conductance, .. } => vec![("conductance", conductance)],
-            Coupling::Surface {
-                film, emissivity, ..
-            } => {
-                let film = match film {
-                    Film::Given { coefficient } => ("film coefficient", coefficient),
-                    Film::Natural { factor, .. } => ("film factor", factor),
-                };
-                vec![film, ("emissivity", emissivity)]
-            }
+            warnings.extend(Warning::of_coupling(coupling, &ends, ambient));
         }
     }
 }

@@ -6,7 +6,7 @@ use thermo_vision_device::{
 };
 use thermo_vision_graph::{
     LinearModel, LoadPoint, Loads, MechanicalTree, ResponseError, ThermalError, ThermalNetwork,
-    Warning,
+    ThermalResponse, Warning,
 };
 
 mod common;
@@ -733,4 +733,43 @@ fn impossible_inputs_are_refused() {
         ),
         "{error}"
     );
+}
+
+/// The fields of a response are public, so they may not fit together. That is an error and no panic.
+#[test]
+fn a_response_that_does_not_fit_together() {
+    let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let loads = Loads::reference(&device);
+    let good = model.response();
+    assert_eq!(
+        good.predict(&loads).unwrap().temperatures,
+        good.reference_temperatures
+    );
+    type Change = fn(&mut ThermalResponse);
+    let changes: [(Change, &str); 5] = [
+        (|r| r.load_ids.clear(), "reference powers"),
+        (
+            |r| r.reference_loads.source_powers.truncate(1),
+            "reference powers",
+        ),
+        (
+            |r| r.reference_temperatures.clear(),
+            "reference temperatures",
+        ),
+        (
+            |r| r.steady.temperatures = r.steady.temperatures.clone().remove_column(0),
+            "temperatures",
+        ),
+        (
+            |r| r.steady.motions = r.steady.motions.clone().remove_row(0),
+            "motions",
+        ),
+    ];
+    for (change, expected) in changes {
+        let mut response = good.clone();
+        change(&mut response);
+        let error = response.predict(&loads).unwrap_err();
+        assert_eq!(error, ResponseError::WrongSize { what: expected });
+    }
 }

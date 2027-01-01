@@ -3,7 +3,9 @@ use std::fmt;
 
 use serde::Serialize;
 
-use crate::air::AIR_RANGE;
+use thermo_vision_device::{Coupling, Film, Quantity};
+
+use crate::air::{self, AIR_RANGE, LARGEST_RAYLEIGH};
 
 /// Up to this Biot number, and this ratio of surface to axial conductance, one temperature describes a
 /// region with an error of about 3 %.
@@ -101,6 +103,72 @@ pub enum Warning {
 }
 
 impl Warning {
+    /// What is doubtful about a coupling at the given `temperatures` of its ends in kelvin, without the one of the surroundings: a value
+    /// for which they are not meant, and natural convection outside of the range of its correlation. A conduction has no value of its
+    /// own, so there is no warning for it.
+    #[must_use]
+    pub fn of_coupling(coupling: &Coupling, temperatures: &[f64], ambient: f64) -> Vec<Self> {
+        let id = coupling.id();
+        let values = match coupling {
+            Coupling::Conduction { .. } => vec![],
+            Coupling::Contact { coefficient, .. } => vec![("coefficient", coefficient)],
+            Coupling::Conductance { conductance, .. } => vec![("conductance", conductance)],
+            Coupling::Surface {
+                film, emissivity, ..
+            } => {
+                let film = match film {
+                    Film::Given { coefficient } => ("film coefficient", coefficient),
+                    Film::Natural { factor, .. } => ("film factor", factor),
+                };
+                vec![film, ("emissivity", emissivity)]
+            }
+        };
+        let values = values.into_iter();
+        let mut warnings: Vec<Self> = values
+            .filter_map(|value| Self::outside(id, value, temperatures))
+            .collect();
+        if let Coupling::Surface {
+            film: Film::Natural { height, .. },
+            ..
+        } = coupling
+            && let Some(&surface) = temperatures.first()
+        {
+            let temperature = 0.5 * (surface + ambient);
+            if !AIR_RANGE.contains(&temperature) {
+                warnings.push(Self::UnusualAir {
+                    coupling: id.to_owned(),
+                    temperature,
+                });
+            }
+            let rayleigh = air::rayleigh(*height, surface, ambient);
+            if rayleigh > LARGEST_RAYLEIGH {
+                warnings.push(Self::TurbulentAir {
+                    coupling: id.to_owned(),
+                    rayleigh,
+                });
+            }
+        }
+        warnings
+    }
+
+    /// A warning if a value is not meant for one of the temperatures, with the one that is furthest outside.
+    pub(crate) fn outside(
+        coupling: &str,
+        (quantity, value): (&'static str, &Quantity),
+        temperatures: &[f64],
+    ) -> Option<Self> {
+        let valid = value.valid?;
+        let outside = |t: f64| (valid[0] - t).max(t - valid[1]);
+        let temperatures = temperatures.iter().copied();
+        let worst = temperatures.max_by(|s, t| outside(*s).total_cmp(&outside(*t)))?;
+        (outside(worst) > 0.0).then(|| Self::OutsideValidity {
+            coupling: coupling.to_owned(),
+            quantity,
+            temperature: worst,
+            valid,
+        })
+    }
+
     /// Joins the warnings of several states of one device: of those on the same subject, the one with the largest number
     /// stays. The result is ordered by kind and element.
     #[must_use]
