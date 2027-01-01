@@ -15,6 +15,7 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 > computes how the calibration of each camera and the pose between two cameras drift, and how wrong a point becomes that two
 > cameras measure. For a [question](examples/stereo-rig-warm-room.json), such as "the room is 10 K warmer", it gives this
 > error over a volume, split into its causes, and how it changes after the device is [switched on](examples/stereo-rig-switched-on.json).
+> A device from a CAD file, or one that is held in several places, is computed with [finite elements](https://vitalyvorobyev.github.io/thermo-vision/mesh.html).
 > The ranges of the inputs give an interval, and a list of the inputs that one should know better.
 > [The book](https://vitalyvorobyev.github.io/thermo-vision/) explains the physics, compares the published methods and says
 > which of them the library is built on.
@@ -82,7 +83,7 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 ```
 
 `thermo-vision compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit ([example](https://vitalyvorobyev.github.io/thermo-vision/compensation.html#try-it-on-your-device)). `thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
-To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html).
+To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html). If you have a STEP file, [this one](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#names-from-a-cad-file) shows the way to a mesh.
 
 ## What it is for
 

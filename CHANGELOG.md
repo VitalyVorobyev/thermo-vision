@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-01
+
+Devices from a CAD file: finite elements for a camera pair that is held in several places, on a mesh of a STEP file. And every result says which assumed values it rests on.
+
 - New crate `thermo-vision-fem`: the thermal response from finite elements, for devices that are held in several places. A [mesh map](https://vitalyvorobyev.github.io/thermo-vision/mesh.html) says where the parts, couplings and frames of the description are in a mesh. The program uses it with `--mesh` and `--mesh-map` in `check`, `response` and `budget`, for a mesh of Gmsh. The map finds regions and surfaces of a CAD file by their place, without names in the file, and `examples/mesh-step.geo` makes the mesh of any STEP file with Gmsh. Examples: `closed-frame.json`, and `camera-box.json` with parts from public CAD files.
 - New command `mesh`, and `MeshContents` in the library: the solids of a mesh, where they touch, and their faces, to write a mesh map.
 - `BudgetUncertainty::of_model` gives the interval of a budget for a slow model, from a few solutions. `BudgetUncertainty` has the new field `interpolation`, also in the JSON.
