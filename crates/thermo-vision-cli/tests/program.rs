@@ -59,7 +59,7 @@ fn the_example_of_a_compensation() {
 
 #[test]
 fn the_example_on_a_mesh() {
-    assert_eq!(shown_commands(MESH_CHAPTER), 2);
+    assert_eq!(shown_commands(MESH_CHAPTER), 3);
 }
 
 const FRAME: &str = "examples/closed-frame.json";
@@ -101,6 +101,30 @@ fn json_from_a_mesh() {
     let response = json(&["response", FRAME, "--json"]);
     assert_eq!(response["datum"], "sensor_left");
     assert!(response["mesh"]["frames"][1]["residual"].is_null());
+}
+
+/// The list says where the face of a lens is, in the way a map needs it.
+#[test]
+fn what_is_in_a_mesh() {
+    let mesh = ON_MESH[1];
+    let faces = printed(&["mesh", mesh, "--faces", "solid 5", "--faces", "solid 1"]);
+    assert!(faces.starts_with("Faces of `solid 5`"), "{faces}");
+    assert!(faces.contains("\n\nFaces of `solid 1`"), "{faces}");
+    assert!(
+        faces.contains("[-0.08000, 0.00000, 0.08000]  [0.00, 0.00, -1.00]  solid 4"),
+        "{faces}"
+    );
+
+    let json: Value = serde_json::from_str(&printed(&["mesh", mesh, "--json"])).unwrap();
+    assert_eq!(json["regions"].as_array().unwrap().len(), 6);
+    assert_eq!(json["contacts"].as_array().unwrap().len(), 6);
+    assert_eq!(json["regions"][4]["faces"].as_array().unwrap().len(), 11);
+
+    let error = refused(&["mesh", mesh, "--faces", "post"]);
+    assert!(
+        error.contains("no region is called `post`; there are `solid 1`, "),
+        "{error}"
+    );
 }
 
 /// Two uncertain inputs, so that few devices are computed.

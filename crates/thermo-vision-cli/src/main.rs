@@ -44,6 +44,17 @@ enum Command {
         #[command(flatten)]
         mesh: MeshFiles,
     },
+    /// The solids of a mesh, where they touch, and their faces: what one needs to write a mesh map
+    Mesh {
+        /// Mesh of Gmsh (.msh) with quadratic tetrahedra, in metres
+        mesh: PathBuf,
+        /// Instead of the list, the faces of this region; can be repeated
+        #[arg(long, value_name = "REGION", conflicts_with = "json")]
+        faces: Vec<String>,
+        /// Print JSON in SI units, with the faces of all regions
+        #[arg(long)]
+        json: bool,
+    },
     /// What one kelvin of ambient temperature and one watt of each heat source do to the cameras
     Response {
         /// Description of the device (JSON)
@@ -249,6 +260,25 @@ fn run(command: &Command) -> Result<String> {
                 text += &text::mesh(&report);
             }
             Ok(text)
+        }
+        Command::Mesh { mesh, faces, json } => {
+            let contents = mesh::contents(mesh)?;
+            if *json {
+                return to_json(&contents);
+            }
+            if faces.is_empty() {
+                return Ok(text::contents(&contents));
+            }
+            let faces = faces.iter().map(|name| {
+                let region = contents.regions.iter().find(|region| region.name == *name);
+                let region = region.ok_or_else(|| {
+                    let names: Vec<_> = contents.regions.iter().map(|one| &*one.name).collect();
+                    let (file, names) = (mesh.display(), names.join("`, `"));
+                    format!("{file}: no region is called `{name}`; there are `{names}`")
+                })?;
+                Ok(text::faces(region))
+            });
+            Ok(faces.collect::<Result<Vec<_>>>()?.join("\n"))
         }
         Command::Response {
             device,

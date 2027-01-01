@@ -80,10 +80,10 @@ pub(crate) fn astray(
 }
 
 /// The box around some points, along the axes of the mesh.
-struct Around([[f64; 2]; 3]);
+pub(crate) struct Around([[f64; 2]; 3]);
 
 impl Around {
-    fn new(points: impl Iterator<Item = Point3<f64>>) -> Self {
+    pub(crate) fn new(points: impl Iterator<Item = Point3<f64>>) -> Self {
         let mut ends = [[f64::INFINITY, f64::NEG_INFINITY]; 3];
         for point in points {
             for (ends, x) in ends.iter_mut().zip(point.iter()) {
@@ -91,6 +91,11 @@ impl Around {
             }
         }
         Self(ends)
+    }
+
+    /// Smallest and largest coordinates.
+    pub(crate) fn ends(&self) -> ([f64; 3], [f64; 3]) {
+        (self.0.map(|[low, _]| low), self.0.map(|[_, high]| high))
     }
 
     fn diagonal(&self) -> f64 {

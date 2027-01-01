@@ -91,6 +91,33 @@ gmsh -3 examples/mesh-step.geo -setstring step device.step -setnumber size 0.01 
 
 `size` is the largest element in metres. Elements follow curved faces; around a small fillet they can fold, and the library refuses such a mesh. Then add `-setnumber curved 0` for straight edges. The path of the STEP file is relative to the script, or absolute. Parts must touch in the drawing: a gap of 1 µm already separates them, and the rule `between` then finds nothing.
 
+What is in the mesh? The program lists the solids and where they touch. The points inside go into the rule `at`, the volumes and areas into the description:
+
+```console
+$ thermo-vision mesh examples/closed-frame.msh
+3180 nodes, 1514 tetrahedra. Coordinates are in metres, as a mesh map needs them.
+
+  region       cm³  cm² to air                 a point inside                     low corner                   high corner  faces
+  solid 1  180.000      408.00  [-0.06972, -0.01542, 0.00500]  [-0.15000, -0.03000, 0.00000]   [0.15000, 0.03000, 0.01000]      8
+  solid 2   72.000       96.00   [-0.14500, 0.00000, 0.04758]  [-0.15000, -0.03000, 0.01000]  [-0.13000, 0.03000, 0.07000]      6
+  solid 3   72.000       96.00    [0.14500, 0.00000, 0.03242]   [0.13000, -0.03000, 0.01000]   [0.15000, 0.03000, 0.07000]      6
+  solid 4  180.000      390.00   [0.02052, -0.00087, 0.07500]  [-0.15000, -0.03000, 0.07000]   [0.15000, 0.03000, 0.08000]     10
+  solid 5   10.708       42.74   [-0.07256, 0.01119, 0.08150]  [-0.09500, -0.01500, 0.08000]  [-0.06500, 0.01500, 0.09876]     11
+  solid 6   10.708       42.74   [0.06881, -0.00744, 0.08150]   [0.06500, -0.01500, 0.08000]   [0.09500, 0.01500, 0.09876]     11
+
+Regions that touch
+
+  pair                    cm²                        centre
+  solid 1 and solid 2  12.000  [-0.14000, 0.00000, 0.01000]
+  solid 1 and solid 3  12.000   [0.14000, 0.00000, 0.01000]
+  solid 2 and solid 4  12.000  [-0.14000, 0.00000, 0.07000]
+  solid 3 and solid 4  12.000   [0.14000, 0.00000, 0.07000]
+  solid 4 and solid 5   9.000  [-0.08000, 0.00000, 0.08000]
+  solid 4 and solid 6   9.000   [0.08000, 0.00000, 0.08000]
+```
+
+With `--faces "solid 5"`, it lists the faces of this solid with their centres and directions. Names of solids, if the drawing has any, are only in the STEP file. The calculation has more nodes than this list, because parts that meet with a resistance to heat each have their own there.
+
 ## A wrong map
 
 A wrong map would give a wrong number that looks like any other. So the library refuses an element that has no place and is not in `left_out`, a place on another part than in the description, a face with two couplings, and a region without a part. It compares the volume of

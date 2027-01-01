@@ -1,7 +1,7 @@
 use std::fmt::Display;
 
 use thermo_vision_device::AMBIENT;
-use thermo_vision_fem::{MeshReport, SizeCheck};
+use thermo_vision_fem::{MeshContents, MeshReport, RegionContents, SizeCheck};
 use thermo_vision_study::{
     AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, InputShare,
     NonRepeatable, RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
@@ -513,7 +513,7 @@ pub(crate) fn mesh(report: &MeshReport) -> String {
     let all = report.frames.iter().all(|face| face.residual.is_some());
     text += "\nEach frame moves with its face. The expansion on the way from the face to the origin of the frame is not in the motion";
     text += if all {
-        ",\nand neither is the warping of the face (root mean square).\n\n"
+        ",\nand neither is the warping of the face in the new state (root mean square).\n\n"
     } else {
         ".\n\n"
     };
@@ -609,4 +609,115 @@ fn assumptions(
         }
     }
     text
+}
+
+/// Coordinates for a mesh map, in metres: 10 µm are enough to find a face.
+fn place(at: [f64; 3]) -> String {
+    let at = at.map(|x| match format!("{x:.5}") {
+        zero if zero == "-0.00000" => "0.00000".to_owned(),
+        number => number,
+    });
+    format!("[{}]", at.join(", "))
+}
+
+/// With at least five decimals, and all that the number has.
+fn exact(at: [f64; 3]) -> String {
+    let at = at.map(|x| {
+        let (short, long) = (format!("{x:.5}"), format!("{x}"));
+        if short.len() < long.len() {
+            long
+        } else {
+            short
+        }
+    });
+    format!("[{}]", at.join(", "))
+}
+
+pub(crate) fn contents(mesh: &MeshContents) -> String {
+    let mut text = format!(
+        "{} nodes, {} tetrahedra. Coordinates are in metres, as a mesh map needs them.\n\n",
+        mesh.nodes, mesh.elements
+    );
+    let rows: Vec<_> = (mesh.regions.iter())
+        .map(|region| {
+            vec![
+                region.name.clone(),
+                format!("{:.3}", region.volume * 1e6),
+                format!("{:.2}", region.air_area * 1e4),
+                // A point in a thin layer can have more decimals.
+                exact(region.inside),
+                place(region.low),
+                place(region.high),
+                region.faces.len().to_string(),
+            ]
+        })
+        .collect();
+    let header = [
+        "region",
+        "cm³",
+        "cm² to air",
+        "a point inside",
+        "low corner",
+        "high corner",
+        "faces",
+    ];
+    text += &table(&header, &rows);
+    if !mesh.contacts.is_empty() {
+        text += "\nRegions that touch\n\n";
+        let rows: Vec<_> = (mesh.contacts.iter())
+            .map(|contact| {
+                let pair = contact.regions.join(" and ");
+                vec![
+                    pair,
+                    format!("{:.3}", contact.area * 1e4),
+                    place(contact.centre),
+                ]
+            })
+            .collect();
+        text += &table(&["pair", "cm²", "centre"], &rows);
+    }
+    let alone = mesh.regions.iter().filter(|region| {
+        let mut contacts = mesh.contacts.iter();
+        !contacts.any(|contact| contact.regions.contains(&region.name))
+    });
+    let alone: Vec<_> = alone.map(|region| region.name.as_str()).collect();
+    if mesh.regions.len() > 1 && !alone.is_empty() {
+        text += &format!(
+            "\nThese touch no other region, perhaps because of a small gap in the drawing: `{}`\n",
+            alone.join("`, `")
+        );
+    }
+    if !mesh.spread.is_empty() {
+        text += &format!(
+            "\nThese surfaces belong to no single region as a whole: `{}`\n",
+            mesh.spread.join("`, `")
+        );
+    }
+    text
+}
+
+pub(crate) fn faces(region: &RegionContents) -> String {
+    let mut faces: Vec<_> = region.faces.iter().collect();
+    faces.sort_by(|a, b| b.area.total_cmp(&a.area));
+    let rows: Vec<_> = (faces.iter())
+        .map(|face| {
+            let normal = face.normal.map(|normal| {
+                let normal = normal.map(|x| signed(x, 2));
+                format!("[{}]", normal.join(", "))
+            });
+            vec![
+                face.name.clone(),
+                format!("{:.3}", face.area * 1e4),
+                place(face.centre),
+                normal.unwrap_or_else(|| "not flat".to_owned()),
+                face.touches.clone().unwrap_or_default(),
+            ]
+        })
+        .collect();
+    let header = ["face", "cm²", "centre", "direction", "touches"];
+    format!(
+        "Faces of `{}`, largest first. Coordinates are in metres.\n\n{}",
+        region.name,
+        table(&header, &rows)
+    )
 }

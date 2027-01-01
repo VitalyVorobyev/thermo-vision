@@ -6,6 +6,7 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | Command | Answers |
 |---|---|
 | `thermo-vision check device.json [scenario.json]` | Is the file valid? It lists every broken rule with its place |
+| `thermo-vision mesh device.msh` | What is in this mesh? It lists the solids, where they touch, and their faces: what you need to write a [mesh map](mesh.md#names-from-a-cad-file) |
 | `thermo-vision response device.json` | What do 1 K of ambient temperature and 1 W of each heat source do to each camera? |
 | `thermo-vision budget device.json scenario.json` | How wrong is a measurement in this scenario, and what causes it? |
 | `thermo-vision warm-up device.json scenario.json` | How does the error change until the device has settled? The scenario needs a `history` |
@@ -14,6 +15,7 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | Option | For | Meaning |
 |---|---|---|
 | `--json` | all but `check` | SI units, with focal length, principal point and epipolar error in pixels. For a scenario, all points, axes and causes. That of `budget` has two parts, `budget` and `uncertainty`; for `response`, all nodes, frames and the change of focus |
+| `--faces REGION` | `mesh` | instead of the list, the faces of this region with area, centre, direction, and the region that they touch. Can be repeated. The JSON has those of all regions |
 | `--axis x`, `y` or `z` | `budget`, `warm-up`, `compensate` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
 | `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out |
 | `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |

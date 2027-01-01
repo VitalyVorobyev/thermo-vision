@@ -12,6 +12,7 @@
 #![warn(clippy::disallowed_methods)]
 
 mod astray;
+mod contents;
 mod error;
 mod groups;
 mod map;
@@ -20,6 +21,7 @@ mod model;
 mod report;
 
 pub use astray::AstrayFrame;
+pub use contents::{Contact, FaceContents, MeshContents, RegionContents};
 pub use error::FemError;
 pub use groups::{Groups, NamedSurface, RegionAt, SurfaceRule, Target};
 pub use map::{
