@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::Quantity;
 
-/// The newest manifest version that this crate reads, and the one it writes.
-pub const VERSION: u32 = 1;
+/// The newest manifest version that this crate reads, and the one for a new manifest. An older document keeps its number when it is
+/// written again.
+pub const VERSION: u32 = 2;
 
 /// The name that stands for the surroundings where a coupling expects a node.
 pub const AMBIENT: &str = "ambient";
@@ -21,8 +22,8 @@ pub const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    /// Version of the document format.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 1)))]
+    /// Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 2)))]
     pub version: u32,
     /// Name of the device, free text.
     pub name: String,
@@ -61,9 +62,12 @@ pub struct Material {
     /// Linear thermal expansion coefficient in 1/K. May be negative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expansion: Option<Quantity>,
-    /// Elastic modulus in Pa. Only the layers of a bonded link need it.
+    /// Elastic modulus in Pa. Only the layers of a bonded link and finite elements need it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elastic_modulus: Option<Quantity>,
+    /// Poisson's ratio, from 0 to below 0.5. Only finite elements need it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poisson_ratio: Option<Quantity>,
 }
 
 /// A solid piece of one material.

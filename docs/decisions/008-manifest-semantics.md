@@ -20,8 +20,8 @@ correction in the library would change the result of an unchanged file.
 calibration happens with the camera running. A drift is the difference of two states of the same model. Node temperatures are computed,
 not entered.
 
-**Version.** One integer. Fields may join version 1 until release 0.1, when the first manifests exist outside this repository. From then on, every added field raises it. A reader accepts all versions up to its own and refuses newer ones; a
-writer writes its own version;
+**Version.** One integer. Every added field raises it: version 2 added Poisson's ratio. A reader accepts all versions up to its own and refuses newer ones; a
+document that is written again keeps its number;
 unknown fields are errors, so an old reader never ignores a field that changes the result.
 
 **Required, no default.** Emissivity of each surface that faces ambient, which is why convection and radiation are one coupling (paint against bare metal changes the temperature rise of a

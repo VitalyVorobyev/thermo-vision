@@ -21,7 +21,10 @@ fn complete() -> Manifest {
     let given = manifest.materials[0].density.clone();
     let mut modulus = given.expect("the example has it");
     (modulus.value, modulus.range) = (70e9, [69e9, 71e9]);
+    let mut ratio = modulus.clone();
+    (ratio.value, ratio.range) = (0.33, [0.31, 0.35]);
     manifest.materials[0].elastic_modulus = Some(modulus);
+    manifest.materials[0].poisson_ratio = Some(ratio);
     for coupling in &mut manifest.thermal.couplings {
         if let Coupling::Surface { id, film, .. } = coupling
             && id == "board_air"
@@ -138,6 +141,7 @@ fn each_quantity_has_its_own_limits() {
             | "principal_point_slope"
             | "pupil_magnification_slope" => small,
             "elastic_modulus" => [1e3, 1e13],
+            "poisson_ratio" => [0.0, 0.4999],
             "reference_temperature" => [100.0, 1000.0],
             "emissivity" => [0.0, 1.0],
             "reference_power" => [-1e30, 1e30],

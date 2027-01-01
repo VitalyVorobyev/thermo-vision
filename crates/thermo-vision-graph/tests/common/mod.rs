@@ -94,6 +94,7 @@ pub fn device(
                     conductivity: Some(exact(conductivity)),
                     expansion: None,
                     elastic_modulus: None,
+                    poisson_ratio: None,
                 },
                 Part {
                     id: "bar".into(),

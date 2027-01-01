@@ -125,7 +125,7 @@ name: string
 parts?: Part[]
 thermal: Thermal
 /**
- * Version of the document format.
+ * Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.
  */
 version: number
 }
@@ -273,7 +273,7 @@ conductivity?: (Quantity | null)
  */
 density?: (Quantity | null)
 /**
- * Elastic modulus in Pa. Only the layers of a bonded link need it.
+ * Elastic modulus in Pa. Only the layers of a bonded link and finite elements need it.
  */
 elastic_modulus?: (Quantity | null)
 /**
@@ -284,6 +284,10 @@ expansion?: (Quantity | null)
  * Unique name.
  */
 id: string
+/**
+ * Poisson's ratio, from 0 to below 0.5. Only finite elements need it.
+ */
+poisson_ratio?: (Quantity | null)
 /**
  * Specific heat capacity in J/(kg K).
  */
