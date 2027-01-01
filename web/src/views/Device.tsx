@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 
 import schema from "../../../schemas/device-manifest.json";
 import type { Manifest } from "../kernel/types/device-manifest";
-import { LISTS, ROOM, elements, fieldOf, isQuantity, kept, schemaOf, words } from "../model/places";
+import { LISTS, ROOM, elements, fieldOf, inItsVersion, isQuantity, kept, schemaOf, words } from "../model/places";
 import { QuantityField } from "./QuantityField";
 
 const root = schema as unknown as JsonSchema;
@@ -105,7 +105,9 @@ export function Device({
             schema={elementSchema}
             value={element}
             baseline={getAtPath(baseline, selected) ?? element}
-            onValueChange={(next) => onChange(setAtPath(device, selected, kept(element, next)) as Manifest)}
+            onValueChange={(next) =>
+              onChange(inItsVersion(setAtPath(device, selected, kept(element, next)) as Manifest))
+            }
             messages={problems}
             renderField={({ path, schema: of, value, onChange: change }) => {
               if (!isQuantity(value)) return undefined;

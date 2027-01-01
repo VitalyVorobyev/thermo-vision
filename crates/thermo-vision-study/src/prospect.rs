@@ -1,6 +1,6 @@
 use nalgebra::{Point3, Vector3};
 use serde::{Deserialize, Serialize};
-use thermo_vision_device::{Device, DocumentError, Problem, read_json};
+use thermo_vision_device::{Device, DocumentError, NodeBody, Problem, read_json};
 use thermo_vision_graph::{LinearModel, LoadPoint, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
@@ -33,7 +33,8 @@ const MOST_STATES_TO_FIT: u32 = 10_000;
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CompensationPlan {
-    /// Ids of the nodes where a thermometer can sit, at least one and each of them once.
+    /// Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: its temperature is a mean of air and
+    /// walls, which no thermometer shows.
     pub candidates: Vec<String>,
     /// The most thermometers to use. It can be zero if there are known loads.
     pub most: usize,
@@ -77,6 +78,13 @@ impl CompensationPlan {
             let mut nodes = device.manifest().thermal.nodes.iter();
             let known = nodes.any(|node| node.id == *id);
             violations.unless(known, &path, || unknown("node", id));
+            let mut nodes = device.manifest().thermal.nodes.iter();
+            let is_cavity =
+                nodes.any(|node| node.id == *id && matches!(node.body, NodeBody::Cavity { .. }));
+            violations.unless(!is_cavity, &path, || Problem::IsCavity {
+                node: id.clone(),
+                rule: "a thermometer needs a solid body",
+            });
             let first = self.candidates.iter().position(|other| other == id);
             let first = first.unwrap_or(index);
             violations.unless(first == index, &path, || Problem::DuplicateId {

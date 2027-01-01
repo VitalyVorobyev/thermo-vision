@@ -1,8 +1,8 @@
 //! The linear response against closed forms (evidence A) and against the full model.
 
 use thermo_vision_device::{
-    Coupling, Device, Film, Frame, Gradient, Joint, Layer, Link, LinkBody, Manifest, Material,
-    Mechanics, NodeBody, Part, Pose, Shape, WeightedNode,
+    Coupling, Device, Film, Frame, Gradient, Joint, Layer, LinkBody, Manifest, NodeBody,
+    WeightedNode,
 };
 use thermo_vision_graph::{
     LinearModel, LoadPoint, Loads, MechanicalTree, ResponseError, ThermalError, ThermalNetwork,
@@ -13,56 +13,6 @@ mod common;
 use common::*;
 
 const SIGMA: f64 = 5.670_374_419e-8;
-
-/// Adds a bar of 1 m that takes the temperature of the first node, with an expansion of 20 ppm/K and the
-/// frames `a` and `b` at its ends.
-fn with_bar(device: &Device) -> Manifest {
-    let mut manifest = device.manifest().clone();
-    let node = manifest.thermal.nodes[0].id.clone();
-    manifest.materials.push(Material {
-        id: "bar_metal".into(),
-        density: None,
-        specific_heat: None,
-        conductivity: None,
-        expansion: Some(exact(20e-6)),
-        elastic_modulus: None,
-        poisson_ratio: None,
-    });
-    manifest.parts.push(Part {
-        id: "long_bar".into(),
-        material: "bar_metal".into(),
-        shape: Shape::Box {
-            size: [1.0, 0.01, 0.01],
-        },
-    });
-    let frame = |id: &str| Frame {
-        id: id.into(),
-        part: "long_bar".into(),
-    };
-    manifest.mechanics = Some(Mechanics {
-        base: "a".into(),
-        frames: vec![frame("a"), frame("b")],
-        links: vec![Link {
-            id: "ab".into(),
-            a: "a".into(),
-            b: "b".into(),
-            a_se3_b: Pose {
-                rotation: [0.0, 0.0, 0.0, 1.0],
-                translation: [1.0, 0.0, 0.0],
-            },
-            body: LinkBody::Solid {
-                mean: vec![WeightedNode { node, weight: 1.0 }],
-                gradient: None,
-            },
-        }],
-        joints: vec![],
-    });
-    manifest
-}
-
-fn valid(manifest: Manifest) -> Device {
-    Device::new(manifest).expect("the test device is valid")
-}
 
 fn loads(ambient_temperature: f64, powers: &[f64]) -> Loads {
     Loads {
@@ -159,6 +109,28 @@ fn two_bodies_after_a_step() {
         .zip([1.0, 1.0, 14.0, 10.0])
     {
         assert_close(*found, expected, 1e-12);
+    }
+}
+
+/// Evidence A: a body that stores next to nothing follows its neighbour at once, 4 K per watt above it, however little it stores.
+#[test]
+fn very_different_heat_capacities() {
+    for small in [1e-9, 1e-15, 1e-28] {
+        let nodes = vec![heavy("first", small), heavy("second", 80.0)];
+        let couplings = vec![
+            conductance("first", "second", 0.25),
+            conductance("second", "ambient", 0.1),
+        ];
+        let device = valid(with_bar(&device(nodes, couplings, 1.0, None)));
+        let times = [1.0, 800.0, 1e5];
+        let model = LinearModel::new(&device, "a", &times).unwrap();
+        for (time, influence) in &model.response().after {
+            let second = -10.0 * (-time / 800.0).exp_m1();
+            // The ratio of the capacities is the part that is neglected here.
+            let allowed = 1e-11 + 10.0 * small / 80.0;
+            assert!((influence.temperatures[(1, 1)] - second).abs() < allowed);
+            assert!((influence.temperatures[(0, 1)] - second - 4.0).abs() < allowed);
+        }
     }
 }
 
@@ -706,19 +678,6 @@ fn impossible_inputs_are_refused() {
         matches!(&error, ResponseError::InfiniteMotion { frame } if frame == "b"),
         "{error}"
     );
-
-    let nodes = vec![heavy("first", 1e-11), heavy("second", 80.0)];
-    let couplings = vec![
-        conductance("first", "second", 0.25),
-        conductance("second", "ambient", 0.1),
-    ];
-    let device = valid(with_bar(&common::device(nodes, couplings, 1.0, None)));
-    let error = LinearModel::new(&device, "a", &[1.0]).unwrap_err();
-    assert!(
-        matches!(error, ResponseError::CapacitiesTooDifferent { .. }),
-        "{error}"
-    );
-    assert!(LinearModel::new(&device, "a", &[]).is_ok());
 
     // Only the response over time needs heat capacities.
     let couplings = vec![conductance("body", "ambient", 0.1)];

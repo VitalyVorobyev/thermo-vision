@@ -136,8 +136,13 @@ impl<'d> MeshedDevice<'d> {
     ///
     /// Those of [`MeshMap::check`], and every variant of [`FemError`] that names an element or the mesh.
     pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
-        map.check(device)?;
         let manifest = device.manifest();
+        let mut nodes = manifest.thermal.nodes.iter();
+        if let Some(cavity) = nodes.find(|node| matches!(node.body, NodeBody::Cavity { .. })) {
+            let node = cavity.id.clone();
+            return Err(FemError::Cavity { node });
+        }
+        map.check(device)?;
         let poses = if manifest.mechanics.is_some() {
             MechanicalTree::new(device)?.poses(&map.mesh_frame)?
         } else {
@@ -443,7 +448,7 @@ fn check_parts(device: &Device, map: &MeshMap, mesh: &Mesh) -> Result<(), FemErr
         let node = thermal.nodes.iter().find(|known| known.id == node)?;
         match &node.body {
             NodeBody::Part { part, .. } => Some(part.as_str()),
-            NodeBody::Lump { .. } => None,
+            NodeBody::Lump { .. } | NodeBody::Cavity { .. } => None,
         }
     };
     let check = |element: &'static str, id: &str, parts: &[Option<&str>], place: &Place| {

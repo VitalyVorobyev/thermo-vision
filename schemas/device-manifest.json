@@ -160,7 +160,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "A surface that faces the surroundings and loses heat to the air and by radiation.",
+          "description": "A surface that gives heat to the air and by radiation, to the surroundings or to a cavity.",
           "properties": {
             "area": {
               "description": "Area in m².",
@@ -185,6 +185,13 @@
             "node": {
               "description": "Id of the node behind the surface.",
               "type": "string"
+            },
+            "to": {
+              "description": "Id of the cavity that the surface faces. Without it, the surface faces the surroundings.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -771,6 +778,25 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A closed space inside the device. One temperature stands for its air and for the radiation between its walls. Only\nsurfaces that name it in `to` exchange heat with it, at least two. Together they should be all of its walls and everything\ninside, because their areas decide how much radiation they exchange.",
+          "properties": {
+            "kind": {
+              "const": "cavity",
+              "type": "string"
+            },
+            "volume": {
+              "description": "Volume of the air in m³. It gives the heat capacity.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "volume"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1134,8 +1160,8 @@
       "description": "The thermal network."
     },
     "version": {
-      "description": "Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.",
-      "maximum": 2,
+      "description": "Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if\nit has nothing that came later.",
+      "maximum": 3,
       "minimum": 1,
       "type": "integer"
     }

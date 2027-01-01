@@ -35,6 +35,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="eliot-2010"></a>F. Eliot, C. Thizy, A. Shannon, Y. Stockman, D. Logut. Thermo-elastic distortion measurements by holographic interferometry and correlation with finite element models for SiC connections/junctions on spacecraft. *Int. Astronautical Congress*, IAC-10-C2.2.6, 2010. <https://orbi.uliege.be/handle/2268/136037> [partial]
 
+<a id="energyplus-mrt"></a>U.S. Department of Energy. *EnergyPlus Engineering Reference* 9.6, chapter Inside Heat Balance, section CarrollMRT. <https://bigladdersoftware.com/epx/docs/9-6/engineering-reference/> [partial]
+
 <a id="fan-2024"></a>Y. Fan, W. Feng, Z. Ren, B. Liu, D. Wang. Lumped Parameter Thermal Network Modeling and Thermal Optimization Design of an Aerial Camera. *Sensors* 24(12), 3982, 2024. [doi:10.3390/s24123982](https://doi.org/10.3390/s24123982) [partial]
 
 <a id="falk-2022"></a>A. Falk, O. Pop, J. Dopeux, L. Marsavina. Assessment of Strains Produced by Thermal Expansion in Printed Circuit Boards. *Materials* 15(11), 3916, 2022. [doi:10.3390/ma15113916](https://doi.org/10.3390/ma15113916) [partial]
@@ -124,6 +126,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="schott-tie19"></a>SCHOTT. TIE-19: Temperature Coefficient of the Refractive Index. Technical information, 2023. <https://media.schott.com/api/public/content/0dcd87a2d36942a3946d033f0a9065e6> [full]
 
 <a id="smith-2010"></a>M. J. Smith, E. Cope. The effects of temperature variation on single-lens-reflex digital camera calibration parameters. *Int. Arch. Photogramm. Remote Sens. Spatial Inf. Sci.* XXXVIII-5, 554–559, 2010. <https://www.isprs.org/proceedings/XXXVIII/part5/papers/158.pdf> [full]
+
+<a id="smith-1991"></a>T. F. Smith, C. Beckermann, S. W. Weber. Combined Conduction, Natural Convection, and Radiation Heat Transfer in an Electronic Chassis. *J. Electronic Packaging* 113(4), 382–391, 1991. [doi:10.1115/1.2905424](https://doi.org/10.1115/1.2905424) [partial]
 
 <a id="steger-2017"></a>C. Steger. A Comprehensive and Versatile Camera Model for Cameras with Tilt Lenses. *Int. J. Computer Vision* 123(2), 121–159, 2017. [doi:10.1007/s11263-016-0964-8](https://doi.org/10.1007/s11263-016-0964-8) [partial]
 

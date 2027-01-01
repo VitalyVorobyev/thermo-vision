@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+- A device can have cavities: closed spaces such as the inside of a housing, whose walls exchange heat through the air and by radiation. A node has the new kind `cavity` with its `volume`, and a `surface` names it in `to`. The [chapter on heat](https://vitalyvorobyev.github.io/thermo-vision/heat.html#cavities) has the model and its limits. Every study of the thermal network computes them; on a mesh, such a device is refused.
+- The device manifest has version 3. Versions 1 and 2 are still read, but the new fields are refused in them.
+- New in the library: `NodeBody::Cavity`, the field `to` of `Coupling::Surface`, `cavity_emissivities`, and the problems `NotACavity`, `IsCavity`, `FewSurfaces` and `BlackWall`. A `match` on `NodeBody` or a `Coupling::Surface` that is written out needs the new names.
+- `response --times` no longer refuses a device whose heat capacities are very different, and `ResponseError::CapacitiesTooDifferent` is gone. All results of a device without a cavity stay the same up to rounding.
 - `warm-up` has `--mesh` and `--mesh-map`: how the error of a device on a mesh changes until it has settled. Example: `closed-frame-switched-on.json`. `check` with such a scenario also tells whether the mesh can follow it.
 - New in the library: `MeshedModel::full_over_time`, `WarmUp::of_course`, `Scenario::history_of`, `PredictionOverTime::new`, `FemError::NoCapacity` and `FemError::OtherStart`. `ThermalNetwork::check_times` is public.
 - New warning `heat_not_in_mesh`: a part or a lump of the description is not in the mesh, so a warm-up is too fast. `Warning::of_part` has a new argument `over_time`, with which it also checks density and specific heat.

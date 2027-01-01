@@ -33,10 +33,14 @@ export const USE: Use = {
   known: null,
 };
 
+/** The nodes where a thermometer can sit: all but the cavities. */
+export const placesOf = (device: Manifest): string[] =>
+  device.thermal.nodes.filter(({ body }) => body.kind !== "cavity").map(({ id }) => id);
+
 /** The plan that the program makes of the same numbers. */
 export function planOf(device: Manifest, use: Use): CompensationPlan {
   return {
-    candidates: device.thermal.nodes.map(({ id }) => id).filter((id) => !use.without.includes(id)),
+    candidates: placesOf(device).filter((id) => !use.without.includes(id)),
     conditions: {
       room: use.room.map((value) => value + ZERO_CELSIUS) as [number, number],
       power: use.power.map((value) => value / 100) as [number, number],

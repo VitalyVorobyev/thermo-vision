@@ -5,8 +5,8 @@
 
 use thermo_vision_device::{
     Camera, Coupling, Device, Distribution, DocumentError, Film, Frame, Joint, Layer, Link,
-    LinkBody, Manifest, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, VERSION,
-    Violation, WeightedNode, material_library,
+    LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Pose, Problem, Quantity, Shape,
+    VERSION, Violation, WeightedNode, material_library,
 };
 
 const EXAMPLE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -163,18 +163,18 @@ fn a_missing_emissivity_is_an_error() {
 #[test]
 fn other_versions_are_refused_as_such() {
     // The unknown field must not hide the real reason.
-    let newer = EXAMPLE.replacen("\"version\": 2", "\"version\": 3, \"new\": 0", 1);
+    let newer = EXAMPLE.replacen("\"version\": 2", "\"version\": 4, \"new\": 0", 1);
     let zero = EXAMPLE.replacen("\"version\": 2", "\"version\": 0", 1);
     let huge = EXAMPLE.replacen("\"version\": 2", "\"version\": 4294967297", 1);
-    for (text, found) in [(newer, 3), (zero, 0), (huge, 4_294_967_297)] {
-        let expected = DocumentError::UnsupportedVersion { found, newest: 2 };
+    for (text, found) in [(newer, 4), (zero, 0), (huge, 4_294_967_297)] {
+        let expected = DocumentError::UnsupportedVersion { found, newest: 3 };
         assert_eq!(Device::from_json(&text), Err(expected));
     }
     let mut manifest = example();
     manifest.version = 7;
     let expected = DocumentError::UnsupportedVersion {
         found: 7,
-        newest: 2,
+        newest: 3,
     };
     assert_eq!(Device::new(manifest), Err(expected));
     assert!(syntax_error("{}").1.contains("missing field `version`"));
@@ -184,7 +184,7 @@ fn other_versions_are_refused_as_such() {
 #[test]
 fn the_first_version_is_still_read() {
     let second = Device::from_json(EXAMPLE).unwrap();
-    assert_eq!(second.manifest().version, VERSION);
+    assert_eq!(second.manifest().version, 2);
     let text = EXAMPLE.replacen("\"version\": 2", "\"version\": 1", 1);
     let first = Device::from_json(&text).unwrap();
     assert!(first.to_json().contains("\"version\": 1"));
@@ -202,6 +202,265 @@ fn the_first_version_is_still_read() {
     manifest.version = 2;
     manifest.materials[0].poisson_ratio = None;
     assert_eq!(&manifest, second.manifest());
+}
+
+/// Cavities need the third version. Everything older may be in it, and keeps its number.
+#[test]
+fn cavities_need_the_third_version() {
+    assert_eq!(VERSION, 3);
+    let mut manifest = with_cavity();
+    let device = Device::new(manifest.clone()).unwrap();
+    assert_eq!(Device::from_json(&device.to_json()).unwrap(), device);
+    assert!(device.to_json().contains(r#""to": "gap""#));
+    // A surface that faces the surroundings is written as before.
+    assert_eq!(device.to_json().matches(r#""to": "#).count(), 2);
+
+    manifest.version = 2;
+    let found = violations(manifest);
+    let places: Vec<_> = found.iter().map(|found| found.path.as_str()).collect();
+    assert_eq!(
+        places,
+        [
+            "thermal.nodes[7].body.volume",
+            "thermal.couplings[14].to",
+            "thermal.couplings[15].to",
+        ]
+    );
+    for violation in &found {
+        assert_eq!(violation.problem, Problem::NeedsVersion { needed: 3 });
+    }
+}
+
+/// The example with a cavity between the back of its bar and the board.
+fn with_cavity() -> Manifest {
+    let mut manifest = example();
+    manifest.version = 3;
+    assert_eq!(
+        (
+            manifest.thermal.nodes.len(),
+            manifest.thermal.couplings.len()
+        ),
+        (7, 14)
+    );
+    manifest.thermal.nodes.push(Node {
+        id: "gap".into(),
+        body: NodeBody::Cavity { volume: 1e-4 },
+    });
+    for (id, wall) in [
+        ("gap_bar", "bar_left_back".to_owned()),
+        ("gap_board", manifest.thermal.nodes[6].id.clone()),
+    ] {
+        let mut surface = manifest.thermal.couplings[7].clone();
+        let Coupling::Surface {
+            id: name, node, to, ..
+        } = &mut surface
+        else {
+            panic!()
+        };
+        (*name, *node, *to) = (id.into(), wall, Some("gap".into()));
+        manifest.thermal.couplings.push(surface);
+    }
+    manifest
+}
+
+/// What a cavity cannot do, each broken alone.
+#[test]
+fn rules_of_cavities() {
+    #[track_caller]
+    fn check(change: impl FnOnce(&mut Manifest), expected: &[&str]) {
+        let mut manifest = with_cavity();
+        change(&mut manifest);
+        let found = violations(manifest);
+        let found: Vec<_> = found.iter().map(Violation::to_string).collect();
+        assert_eq!(found, expected);
+    }
+    fn surface(
+        manifest: &mut Manifest,
+        position: usize,
+    ) -> (&mut String, &mut Option<String>, &mut f64, &mut Quantity) {
+        let Coupling::Surface {
+            node,
+            to,
+            area,
+            emissivity,
+            ..
+        } = &mut manifest.thermal.couplings[position]
+        else {
+            panic!()
+        };
+        (node, to, area, emissivity)
+    }
+    check(
+        |m| *surface(m, 7).1 = Some("bar_left_back".into()),
+        &[
+            "thermal.couplings[7].to (`board_air`): the node `bar_left_back` is not a cavity; a surface faces the \
+             surroundings, without this field, or a cavity",
+        ],
+    );
+    check(
+        |m| *surface(m, 7).1 = Some("ambient".into()),
+        &["thermal.couplings[7].to (`board_air`): there is no node `ambient`"],
+    );
+    check(
+        |m| *surface(m, 7).0 = "gap".into(),
+        &[
+            "thermal.couplings[7].node (`board_air`): the node `gap` is a cavity; the surface is that of the wall, and \
+             the cavity belongs in `to`",
+        ],
+    );
+    let only_surfaces =
+        "the node `gap` is a cavity; heat reaches it only through surfaces that name it in `to`";
+    // Conduction, a contact and a conductance, at either end.
+    let kinds = with_cavity().thermal.couplings;
+    for wanted in ["conduction", "contact", "conductance"] {
+        let position = kinds.iter().position(|coupling| {
+            wanted
+                == match coupling {
+                    Coupling::Conduction { .. } => "conduction",
+                    Coupling::Contact { .. } => "contact",
+                    Coupling::Conductance { .. } => "conductance",
+                    Coupling::Surface { .. } => "surface",
+                }
+        });
+        let position = position.expect("the example has every kind");
+        for end in ["a", "b"] {
+            let id = kinds[position].id();
+            check(
+                |m| {
+                    let (Coupling::Conduction { a, b, .. }
+                    | Coupling::Contact { a, b, .. }
+                    | Coupling::Conductance { a, b, .. }) = &mut m.thermal.couplings[position]
+                    else {
+                        panic!()
+                    };
+                    *(if end == "a" { a } else { b }) = "gap".into();
+                },
+                &[&format!(
+                    "thermal.couplings[{position}].{end} (`{id}`): {only_surfaces}"
+                )],
+            );
+        }
+    }
+    check(
+        |m| m.thermal.sources[0].node = "gap".into(),
+        &[
+            "thermal.sources[0].node (`board`): the node `gap` is a cavity; a heat source needs a solid body",
+        ],
+    );
+    let leads = "the node `gap` is a cavity; a link, a sensor or a lens follows the temperature of solid bodies";
+    check(
+        |m| m.cameras[0].sensor.mean[0].node = "gap".into(),
+        &[&format!("cameras[0].sensor.mean[0].node (`left`): {leads}")],
+    );
+    check(
+        |m| m.cameras[0].lens.mean[0].node = "gap".into(),
+        &[&format!("cameras[0].lens.mean[0].node (`left`): {leads}")],
+    );
+    check(
+        |m| {
+            let (mean, gradient) = solid(&mut mechanics(m).links[0]);
+            mean[0].node = "gap".into();
+            gradient.high = "gap".into();
+        },
+        &[
+            &format!("mechanics.links[0].body.mean[0].node (`bar_left`): {leads}"),
+            &format!("mechanics.links[0].body.gradient.high (`bar_left`): {leads}"),
+        ],
+    );
+    for volume in [0.0, -1e-3, f64::NAN] {
+        check(
+            |m| m.thermal.nodes[7].body = NodeBody::Cavity { volume },
+            &[&format!(
+                "thermal.nodes[7].body.volume (`gap`): {volume} is not possible, it must be positive, from 1e-30 to \
+                 1e30"
+            )],
+        );
+    }
+
+    let few = "a cavity needs at least two surfaces that name it in `to`, this one has";
+    check(
+        |m| m.thermal.couplings.truncate(15),
+        &[&format!("thermal.nodes[7] (`gap`): {few} 1")],
+    );
+    check(
+        |m| m.thermal.couplings.truncate(14),
+        &[&format!("thermal.nodes[7] (`gap`): {few} 0")],
+    );
+
+    // A third wall, and the first one is as large as the others together.
+    let walls = |areas: [f64; 3], emissivity: f64| {
+        move |m: &mut Manifest| {
+            let mut third = m.thermal.couplings[15].clone();
+            let Coupling::Surface { id, .. } = &mut third else {
+                panic!()
+            };
+            *id = "gap_third".into();
+            m.thermal.couplings.push(third);
+            for (position, area) in areas.into_iter().enumerate() {
+                let wall = surface(m, 14 + position);
+                *wall.2 = area;
+                (wall.3.value, wall.3.range) = (emissivity, [emissivity; 2]);
+            }
+        }
+    };
+    check(
+        walls([0.02, 0.01, 0.01], 1.0),
+        &[
+            "thermal.couplings[14].emissivity.value (`gap_bar`): a wall that is as large as the other surfaces of its \
+             cavity together cannot have an emissivity of 1; a real surface has less",
+        ],
+    );
+    for (areas, emissivity) in [([0.019, 0.01, 0.01], 1.0), ([0.02, 0.01, 0.01], 0.99)] {
+        let mut manifest = with_cavity();
+        walls(areas, emissivity)(&mut manifest);
+        Device::new(manifest).expect("a possible cavity");
+    }
+}
+
+/// Two walls with a cavity between them, and no other way for their heat.
+#[test]
+fn a_cavity_does_not_lead_to_the_surroundings() {
+    let mut manifest = with_cavity();
+    manifest.thermal.nodes.push(Node {
+        id: "inside".into(),
+        body: NodeBody::Lump { capacity: None },
+    });
+    let mut surface = manifest.thermal.couplings[14].clone();
+    let Coupling::Surface { id, node, .. } = &mut surface else {
+        panic!()
+    };
+    (*id, *node) = ("gap_inside".into(), "inside".into());
+    // A body that only the cavity holds: its heat leaves through the walls.
+    manifest.thermal.couplings.push(surface);
+    Device::new(manifest.clone()).expect("every node has a path");
+
+    // Without the walls that lead on, body and cavity float together.
+    let mut second = manifest.thermal.couplings[16].clone();
+    let Coupling::Surface { id, .. } = &mut second else {
+        panic!()
+    };
+    *id = "gap_inside_too".into();
+    manifest.thermal.couplings.truncate(14);
+    let first = with_cavity().thermal.couplings[14].clone();
+    for (mut surface, name) in [(first, "one"), (second, "two")] {
+        let Coupling::Surface { id, node, .. } = &mut surface else {
+            panic!()
+        };
+        (*id, *node) = (name.into(), "inside".into());
+        manifest.thermal.couplings.push(surface);
+    }
+    let found = violations(manifest);
+    let found: Vec<_> = found
+        .iter()
+        .map(|found| (found.path.as_str(), &found.problem))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("thermal.nodes[7]", &Problem::FloatingNode),
+            ("thermal.nodes[8]", &Problem::FloatingNode),
+        ]
+    );
 }
 
 #[test]

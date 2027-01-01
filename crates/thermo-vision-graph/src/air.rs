@@ -1,4 +1,4 @@
-//! Heat transfer from a surface to still air and by radiation.
+//! Heat transfer from a surface to still air and by radiation, and the heat that air stores.
 
 use thermo_vision_device::Film;
 
@@ -15,7 +15,7 @@ pub(crate) const LARGEST_RAYLEIGH: f64 = 1e9;
 /// the derivatives of that flux with respect to the two temperatures.
 ///
 /// They agree only for a constant coefficient. The first describes the state, the others how the state
-/// reacts to a small change. Radiation is not included.
+/// reacts to a small change. Radiation is not included. For a surface in a cavity, `T_ambient` is the temperature of the cavity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coefficient {
     /// Describes the state.
@@ -56,7 +56,8 @@ impl Coefficient {
     }
 }
 
-/// Radiation of a grey surface to large surroundings at the ambient temperature.
+/// Radiation of a grey surface to large surroundings at the ambient temperature, or to the centre of a cavity with the emissivity that
+/// [`cavity_emissivities`](crate::cavity_emissivities) gives.
 pub(crate) fn radiation(emissivity: f64, surface: f64, ambient: f64) -> Coefficient {
     let factor = emissivity * STEFAN_BOLTZMANN;
     Coefficient {
@@ -100,6 +101,11 @@ impl Air {
             density: 101_325.0 / (Self::GAS_CONSTANT * t),
         }
     }
+}
+
+/// Heat capacity of dry air at 1 atm in J/(m³ K), at constant pressure.
+pub(crate) fn volumetric_capacity(temperature: f64) -> f64 {
+    Air::at(temperature).density * Air::SPECIFIC_HEAT
 }
 
 /// Rayleigh number of a vertical wall of the given height.
@@ -160,6 +166,16 @@ mod tests {
         ] {
             assert!((found / printed - 1.0).abs() < 3e-5, "{found} {printed}");
         }
+    }
+
+    /// Evidence A: for an ideal gas of two-atomic molecules, `ρ c` is 7/2 of the pressure over the temperature, whatever the gas.
+    #[test]
+    fn stored_heat_of_air() {
+        let found = volumetric_capacity(296.15);
+        assert!(
+            (found / (3.5 * 101_325.0 / 296.15) - 1.0).abs() < 1e-14,
+            "{found}"
+        );
     }
 
     /// Evidence A: Example 8.1 of Lienhard & Lienhard (2024), p. 421, a wall of 0.3 m at 50 °C in air at

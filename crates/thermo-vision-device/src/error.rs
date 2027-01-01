@@ -157,6 +157,34 @@ pub enum Problem {
     /// No path of heat leads from a node to the surroundings, so it has no steady temperature.
     #[error("no path of heat leads from this node to the surroundings")]
     FloatingNode,
+    /// A surface faces a node that is not a cavity.
+    #[error(
+        "the node `{node}` is not a cavity; a surface faces the surroundings, without this field, or a cavity"
+    )]
+    NotACavity {
+        /// Id of the node.
+        node: String,
+    },
+    /// A cavity stands where a solid body is needed.
+    #[error("the node `{node}` is a cavity; {rule}")]
+    IsCavity {
+        /// Id of the cavity.
+        node: String,
+        /// What is required.
+        rule: &'static str,
+    },
+    /// A cavity does not have the surfaces between which it carries heat.
+    #[error("a cavity needs at least two surfaces that name it in `to`, this one has {found}")]
+    FewSurfaces {
+        /// Number of its surfaces.
+        found: usize,
+    },
+    /// A cavity with three or more surfaces has a black one that is as large as the others together. Its radiation would force its
+    /// temperature on the cavity.
+    #[error(
+        "a wall that is as large as the other surfaces of its cavity together cannot have an emissivity of 1; a real surface has less"
+    )]
+    BlackWall,
     /// A frame is not linked to another frame of the same part. The part could then be held twice
     /// without anyone noticing.
     #[error("no link connects this frame to frame `{other}` on the same part `{part}`")]

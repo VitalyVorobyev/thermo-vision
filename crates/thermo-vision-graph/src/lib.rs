@@ -47,6 +47,8 @@
 #![warn(clippy::disallowed_methods)]
 
 mod air;
+mod cavity;
+mod factor;
 mod network;
 mod response;
 mod transient;
@@ -54,6 +56,7 @@ mod tree;
 mod warning;
 
 pub use air::Coefficient;
+pub use cavity::{CavityWall, cavity_emissivities};
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
 pub use response::{
     Influence, LinearModel, LinearisationError, Prediction, PredictionOverTime, ResponseError,

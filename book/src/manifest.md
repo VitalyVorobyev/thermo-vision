@@ -19,7 +19,8 @@ materials ◄── parts ◄──┬── thermal:   nodes, couplings, source
 
 All numbers are in SI units and temperatures in kelvin. The library refuses unknown fields: a misspelled name would otherwise be a value that silently has no effect.
 
-`version` is 2. Version 1 is still read, but it has no `poisson_ratio` in its materials.
+The newest `version` is 3, which has cavities. Version 2 is the same without them, and version 1 also has no `poisson_ratio` in its materials. Both are still read. A document may say the lowest number that has all its
+fields, so that older programs read it too.
 
 ## A value is more than a number
 
@@ -55,7 +56,7 @@ each other or with `ambient`:
 | `conduction` | $kA/L$ with the conductivity of a part | along or across a bar or plate |
 | `contact` | $h_c A$ | flat joint |
 | `conductance` | as given, in W/K | all screws of a joint together, cable, air gap |
-| `surface` | air film and radiation | every surface that faces the room |
+| `surface` | air film and radiation | every surface that faces the room, or a [cavity](#cavities) |
 
 The `length` of a region is its longest edge, not its diagonal:
 
@@ -72,6 +73,27 @@ A `surface` contains both the heat given to the air and the emissivity, and the 
 either given or computed for natural convection on a vertical wall. In the second case a factor with a range states how far the formula is trusted.
 
 A **source** releases heat in a node.
+
+### Cavities
+
+Air and walls inside of a housing are warmer than the room. A third kind of node stands for such a closed space. It has the `volume` of its air in m³, and the surfaces that face it name it in `to`. A surface without `to` faces
+the room.
+
+```json
+{ "id": "inside", "body": { "kind": "cavity", "volume": 0.0004 } }
+```
+
+```json
+{ "kind": "surface", "id": "board_inside", "node": "board", "to": "inside", "area": 0.008, "film": …, "emissivity": … }
+```
+
+- **Describe all surfaces of the cavity**: every wall and everything in it. Their areas decide [how much radiation they exchange](heat.md#cavities). A missing wall is one that takes no heat and that
+  nobody sees. A plate between two cavities has a surface for each of them.
+- A cavity needs at least two surfaces, and only surfaces reach it. Heat sources belong to a body, and a link, a sensor or a lens follows the temperature of bodies. For a
+  thermometer in the air, add a lump with a surface of its own.
+- A wall that is as large as the others together cannot have an emissivity of exactly 1, if there are three or more surfaces. Real paint has 0.9 to 0.95.
+- A narrow gap is not a cavity. Use a `conductance` for it, or a given film, as [explained here](heat.md#cavities).
+- Cavities cannot be computed [on a mesh](mesh.md#limits).
 
 ## Mechanics
 
@@ -148,7 +170,7 @@ Dimensions and poses hold in this state.
 ## Limits
 
 - Materials are isotropic. A circuit board conducts [very differently](data.md#what-the-ranges-mean) along and across, so its paths are entered as conductances.
-- There is one ambient temperature, for air and walls together.
+- There is one ambient temperature, for air and walls together. A cavity also has only one.
 - The checks find missing and impossible input, not wrong input. An area that is ten times too large passes.
 - A small part may do without a node and take the temperature of its neighbour. The library cannot tell this from a mistake, so it does not complain about a link or a conducting part
   that uses nodes of other parts.
