@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "mesh_frame": "rig",
+  "groups": {
+    "regions": [
+      {
+        "name": "box",
+        "at": [0.076, 0.05, 0.004]
+      },
+      {
+        "name": "plate",
+        "at": [0.08, 0.03, 0.02]
+      },
+      {
+        "name": "cover",
+        "at": [0.105, 0.05, 0.093]
+      },
+      {
+        "name": "housing left",
+        "at": [0.0362, 0.0372, 0.0254]
+      },
+      {
+        "name": "housing right",
+        "at": [0.0882, 0.0372, 0.0254]
+      }
+    ],
+    "surfaces": [
+      {
+        "name": "plate feet",
+        "is": {
+          "kind": "between",
+          "regions": ["box", "plate"]
+        }
+      },
+      {
+        "name": "rim",
+        "is": {
+          "kind": "between",
+          "regions": ["box", "cover"]
+        }
+      },
+      {
+        "name": "mount left",
+        "is": {
+          "kind": "between",
+          "regions": ["plate", "housing left"]
+        }
+      },
+      {
+        "name": "mount right",
+        "is": {
+          "kind": "between",
+          "regions": ["plate", "housing right"]
+        }
+      },
+      {
+        "name": "plate back",
+        "is": {
+          "kind": "nearest",
+          "region": "plate",
+          "to": {
+            "point": [0.076, 0.049, 0.0174]
+          }
+        }
+      },
+      {
+        "name": "sensor left",
+        "is": {
+          "kind": "nearest",
+          "region": "housing left",
+          "to": {
+            "frame": "sensor_left"
+          }
+        }
+      },
+      {
+        "name": "rim left",
+        "is": {
+          "kind": "nearest",
+          "region": "housing left",
+          "to": {
+            "frame": "lens_left"
+          }
+        }
+      },
+      {
+        "name": "sensor right",
+        "is": {
+          "kind": "nearest",
+          "region": "housing right",
+          "to": {
+            "frame": "sensor_right"
+          }
+        }
+      },
+      {
+        "name": "rim right",
+        "is": {
+          "kind": "nearest",
+          "region": "housing right",
+          "to": {
+            "frame": "lens_right"
+          }
+        }
+      },
+      {
+        "name": "box inside",
+        "is": {
+          "kind": "within",
+          "region": "box",
+          "low": [0.0077, 0.0077, 0.0037],
+          "high": [0.1447, 0.0939, 0.075]
+        }
+      },
+      {
+        "name": "box groove",
+        "is": {
+          "kind": "within",
+          "region": "box",
+          "low": [0.0025, 0.0025, 0.0669],
+          "high": [0.1499, 0.0991, 0.0701]
+        }
+      },
+      {
+        "name": "box air",
+        "is": {
+          "kind": "outside",
+          "region": "box",
+          "without": ["box inside", "box groove"]
+        }
+      },
+      {
+        "name": "cover inside",
+        "is": {
+          "kind": "within",
+          "region": "cover",
+          "low": [0.0088, 0.0138, 0.06],
+          "high": [0.1435, 0.0878, 0.0935]
+        }
+      },
+      {
+        "name": "cover inside along",
+        "is": {
+          "kind": "within",
+          "region": "cover",
+          "low": [0.0138, 0.0088, 0.06],
+          "high": [0.1386, 0.0928, 0.0935]
+        }
+      },
+      {
+        "name": "cover groove",
+        "is": {
+          "kind": "within",
+          "region": "cover",
+          "low": [0.0025, 0.0025, 0.0699],
+          "high": [0.1499, 0.0991, 0.0701]
+        }
+      },
+      {
+        "name": "cover air",
+        "is": {
+          "kind": "outside",
+          "region": "cover",
+          "without": ["cover inside", "cover inside along", "cover groove"]
+        }
+      }
+    ]
+  },
+  "parts": [
+    {
+      "part": "box",
+      "region": "box"
+    },
+    {
+      "part": "plate",
+      "region": "plate"
+    },
+    {
+      "part": "cover",
+      "region": "cover"
+    },
+    {
+      "part": "housing_left",
+      "region": "housing left"
+    },
+    {
+      "part": "housing_right",
+      "region": "housing right"
+    }
+  ],
+  "couplings": [
+    {
+      "coupling": "plate_feet",
+      "surface": "plate feet"
+    },
+    {
+      "coupling": "rim",
+      "surface": "rim"
+    },
+    {
+      "coupling": "mount_left",
+      "surface": "mount left"
+    },
+    {
+      "coupling": "mount_right",
+      "surface": "mount right"
+    },
+    {
+      "coupling": "box_air",
+      "surface": "box air"
+    },
+    {
+      "coupling": "cover_air",
+      "surface": "cover air"
+    }
+  ],
+  "sources": [
+    {
+      "source": "electronics",
+      "place": {
+        "kind": "surface",
+        "name": "plate back"
+      }
+    },
+    {
+      "source": "camera_left",
+      "place": {
+        "kind": "surface",
+        "name": "sensor left"
+      }
+    },
+    {
+      "source": "camera_right",
+      "place": {
+        "kind": "surface",
+        "name": "sensor right"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "node": "box",
+      "place": {
+        "kind": "region",
+        "name": "box"
+      }
+    },
+    {
+      "node": "plate",
+      "place": {
+        "kind": "region",
+        "name": "plate"
+      }
+    },
+    {
+      "node": "cover",
+      "place": {
+        "kind": "region",
+        "name": "cover"
+      }
+    },
+    {
+      "node": "housing_left",
+      "place": {
+        "kind": "region",
+        "name": "housing left"
+      }
+    },
+    {
+      "node": "housing_right",
+      "place": {
+        "kind": "region",
+        "name": "housing right"
+      }
+    }
+  ],
+  "frames": [
+    {
+      "frame": "sensor_left",
+      "surface": "sensor left"
+    },
+    {
+      "frame": "lens_left",
+      "surface": "rim left"
+    },
+    {
+      "frame": "sensor_right",
+      "surface": "sensor right"
+    },
+    {
+      "frame": "lens_right",
+      "surface": "rim right"
+    }
+  ],
+  "left_out": {
+    "frames": ["rig", "box_ledge", "box_rim", "plate_center", "seat_left", "seat_right", "cover_rim", "housing_left", "housing_right"]
+  }
+}

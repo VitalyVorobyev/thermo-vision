@@ -1,0 +1,794 @@
+{
+  "version": 2,
+  "name": "Two cameras and their electronics in an aluminium box with a window",
+  "materials": [
+    {
+      "id": "aluminium_6061_t6",
+      "density": {
+        "value": 2700.0,
+        "range": [2670.0, 2730.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "specific_heat": {
+        "value": 896.0,
+        "range": [851.0, 991.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "conductivity": {
+        "value": 167.0,
+        "range": [153.0, 181.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "expansion": {
+        "value": 2.26e-5,
+        "range": [2.14e-5, 2.41e-5],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "nist-materials, fit at 293 K"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "elastic_modulus": {
+        "value": 69000000000.0,
+        "range": [67000000000.0, 71000000000.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "assumed",
+          "reference": "usual value of aluminium alloys"
+        }
+      },
+      "poisson_ratio": {
+        "value": 0.33,
+        "range": [0.32, 0.34],
+        "distribution": "normal",
+        "source": {
+          "kind": "assumed",
+          "reference": "usual value of aluminium alloys"
+        }
+      }
+    },
+    {
+      "id": "silicon",
+      "density": {
+        "value": 2330.0,
+        "range": [2300.0, 2360.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "specific_heat": {
+        "value": 705.0,
+        "range": [669.0, 741.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "conductivity": {
+        "value": 153.0,
+        "range": [137.0, 169.0],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "lienhard-2024, Tables A.1 and A.2"
+        },
+        "valid": [273.15, 323.15]
+      },
+      "expansion": {
+        "value": 2.56e-6,
+        "range": [2.4e-6, 2.8e-6],
+        "distribution": "normal",
+        "source": {
+          "kind": "literature",
+          "reference": "swenson-1983"
+        },
+        "valid": [273.15, 323.15]
+      }
+    }
+  ],
+  "parts": [
+    {
+      "id": "box",
+      "material": "aluminium_6061_t6",
+      "shape": {
+        "kind": "irregular",
+        "volume": 0.000334182,
+        "length": 0.1524,
+        "thickness": 0.007
+      }
+    },
+    {
+      "id": "plate",
+      "material": "aluminium_6061_t6",
+      "shape": {
+        "kind": "irregular",
+        "volume": 3.74047e-5,
+        "length": 0.12,
+        "thickness": 0.005
+      }
+    },
+    {
+      "id": "cover",
+      "material": "aluminium_6061_t6",
+      "shape": {
+        "kind": "irregular",
+        "volume": 8.91519e-5,
+        "length": 0.1524,
+        "thickness": 0.005
+      }
+    },
+    {
+      "id": "housing_left",
+      "material": "aluminium_6061_t6",
+      "shape": {
+        "kind": "irregular",
+        "volume": 9.3649e-6,
+        "length": 0.024,
+        "thickness": 0.005
+      }
+    },
+    {
+      "id": "housing_right",
+      "material": "aluminium_6061_t6",
+      "shape": {
+        "kind": "irregular",
+        "volume": 9.3649e-6,
+        "length": 0.024,
+        "thickness": 0.005
+      }
+    }
+  ],
+  "thermal": {
+    "ambient": {
+      "reference_temperature": {
+        "value": 296.15,
+        "range": [295.15, 297.15],
+        "distribution": "normal",
+        "source": {
+          "kind": "assumed",
+          "reference": "air-conditioned room"
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "box",
+        "body": {
+          "kind": "part",
+          "part": "box",
+          "weight": 1.0,
+          "length": 0.1524
+        }
+      },
+      {
+        "id": "plate",
+        "body": {
+          "kind": "part",
+          "part": "plate",
+          "weight": 1.0,
+          "length": 0.12
+        }
+      },
+      {
+        "id": "cover",
+        "body": {
+          "kind": "part",
+          "part": "cover",
+          "weight": 1.0,
+          "length": 0.1524
+        }
+      },
+      {
+        "id": "housing_left",
+        "body": {
+          "kind": "part",
+          "part": "housing_left",
+          "weight": 1.0,
+          "length": 0.024
+        }
+      },
+      {
+        "id": "housing_right",
+        "body": {
+          "kind": "part",
+          "part": "housing_right",
+          "weight": 1.0,
+          "length": 0.024
+        }
+      }
+    ],
+    "couplings": [
+      {
+        "kind": "contact",
+        "id": "plate_feet",
+        "a": "box",
+        "b": "plate",
+        "coefficient": {
+          "value": 3000.0,
+          "range": [1000.0, 9000.0],
+          "distribution": "lognormal",
+          "source": {
+            "kind": "assumed",
+            "reference": "aluminium on aluminium, screwed, flatness and pressure unknown"
+          }
+        },
+        "area": 0.00124
+      },
+      {
+        "kind": "contact",
+        "id": "rim",
+        "a": "box",
+        "b": "cover",
+        "coefficient": {
+          "value": 3000.0,
+          "range": [1000.0, 9000.0],
+          "distribution": "lognormal",
+          "source": {
+            "kind": "assumed",
+            "reference": "aluminium on aluminium, screwed, flatness and pressure unknown"
+          }
+        },
+        "area": 0.004013
+      },
+      {
+        "kind": "contact",
+        "id": "mount_left",
+        "a": "plate",
+        "b": "housing_left",
+        "coefficient": {
+          "value": 3000.0,
+          "range": [1000.0, 9000.0],
+          "distribution": "lognormal",
+          "source": {
+            "kind": "assumed",
+            "reference": "aluminium on aluminium, screwed, flatness and pressure unknown"
+          }
+        },
+        "area": 0.000576
+      },
+      {
+        "kind": "contact",
+        "id": "mount_right",
+        "a": "plate",
+        "b": "housing_right",
+        "coefficient": {
+          "value": 3000.0,
+          "range": [1000.0, 9000.0],
+          "distribution": "lognormal",
+          "source": {
+            "kind": "assumed",
+            "reference": "aluminium on aluminium, screwed, flatness and pressure unknown"
+          }
+        },
+        "area": 0.000576
+      },
+      {
+        "kind": "surface",
+        "id": "box_air",
+        "node": "box",
+        "area": 0.0484,
+        "film": {
+          "kind": "natural",
+          "height": 0.07,
+          "factor": {
+            "value": 1.0,
+            "range": [0.7, 1.4],
+            "distribution": "lognormal",
+            "source": {
+              "kind": "assumed",
+              "reference": "all outer faces treated as vertical walls, none of them shielded"
+            }
+          }
+        },
+        "emissivity": {
+          "value": 0.85,
+          "range": [0.7, 0.95],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "anodised"
+          }
+        }
+      },
+      {
+        "kind": "surface",
+        "id": "cover_air",
+        "node": "cover",
+        "area": 0.0222,
+        "film": {
+          "kind": "natural",
+          "height": 0.025,
+          "factor": {
+            "value": 1.0,
+            "range": [0.7, 1.4],
+            "distribution": "lognormal",
+            "source": {
+              "kind": "assumed",
+              "reference": "all outer faces treated as vertical walls, none of them shielded"
+            }
+          }
+        },
+        "emissivity": {
+          "value": 0.85,
+          "range": [0.7, 0.95],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "anodised"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "id": "electronics",
+        "node": "plate",
+        "reference_power": {
+          "value": 2.0,
+          "range": [1.6, 2.4],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "controller without load"
+          }
+        }
+      },
+      {
+        "id": "camera_left",
+        "node": "housing_left",
+        "reference_power": {
+          "value": 1.0,
+          "range": [0.8, 1.2],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "typical of a small board camera"
+          }
+        }
+      },
+      {
+        "id": "camera_right",
+        "node": "housing_right",
+        "reference_power": {
+          "value": 1.0,
+          "range": [0.8, 1.2],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "typical of a small board camera"
+          }
+        }
+      }
+    ]
+  },
+  "mechanics": {
+    "base": "rig",
+    "frames": [
+      {
+        "id": "rig",
+        "part": "box"
+      },
+      {
+        "id": "box_ledge",
+        "part": "box"
+      },
+      {
+        "id": "box_rim",
+        "part": "box"
+      },
+      {
+        "id": "plate_center",
+        "part": "plate"
+      },
+      {
+        "id": "seat_left",
+        "part": "plate"
+      },
+      {
+        "id": "seat_right",
+        "part": "plate"
+      },
+      {
+        "id": "cover_rim",
+        "part": "cover"
+      },
+      {
+        "id": "housing_left",
+        "part": "housing_left"
+      },
+      {
+        "id": "sensor_left",
+        "part": "housing_left"
+      },
+      {
+        "id": "lens_left",
+        "part": "housing_left"
+      },
+      {
+        "id": "housing_right",
+        "part": "housing_right"
+      },
+      {
+        "id": "sensor_right",
+        "part": "housing_right"
+      },
+      {
+        "id": "lens_right",
+        "part": "housing_right"
+      }
+    ],
+    "links": [
+      {
+        "id": "box_ledge",
+        "a": "rig",
+        "b": "box_ledge",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0762, 0.0508, 0.0174]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "box",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "box_rim",
+        "a": "rig",
+        "b": "box_rim",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0762, 0.0508, 0.07]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "box",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "plate_seat_left",
+        "a": "plate_center",
+        "b": "seat_left",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [-0.04, -0.0136, 0.005]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "plate",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "plate_seat_right",
+        "a": "plate_center",
+        "b": "seat_right",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.012, -0.0136, 0.005]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "plate",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "sensor_left",
+        "a": "housing_left",
+        "b": "sensor_left",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0, 0.0, 0.006]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "housing_left",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "lens_left",
+        "a": "housing_left",
+        "b": "lens_left",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0, 0.0, 0.01876]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "housing_left",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "sensor_right",
+        "a": "housing_right",
+        "b": "sensor_right",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0, 0.0, 0.006]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "housing_right",
+              "weight": 1.0
+            }
+          ]
+        }
+      },
+      {
+        "id": "lens_right",
+        "a": "housing_right",
+        "b": "lens_right",
+        "a_se3_b": {
+          "rotation": [0.0, 0.0, 0.0, 1.0],
+          "translation": [0.0, 0.0, 0.01876]
+        },
+        "body": {
+          "kind": "solid",
+          "mean": [
+            {
+              "node": "housing_right",
+              "weight": 1.0
+            }
+          ]
+        }
+      }
+    ],
+    "joints": [
+      {
+        "id": "plate_feet",
+        "a": "box_ledge",
+        "b": "plate_center",
+        "released": false
+      },
+      {
+        "id": "rim",
+        "a": "box_rim",
+        "b": "cover_rim",
+        "released": false
+      },
+      {
+        "id": "mount_left",
+        "a": "seat_left",
+        "b": "housing_left",
+        "released": false
+      },
+      {
+        "id": "mount_right",
+        "a": "seat_right",
+        "b": "housing_right",
+        "released": false
+      }
+    ]
+  },
+  "cameras": [
+    {
+      "id": "left",
+      "sensor": {
+        "frame": "sensor_left",
+        "mean": [
+          {
+            "node": "housing_left",
+            "weight": 1.0
+          }
+        ],
+        "material": "silicon",
+        "pixel_pitch": 3.45e-6,
+        "image_size": [2448, 2048],
+        "principal_point": [1223.5, 1023.5]
+      },
+      "lens": {
+        "frame": "lens_left",
+        "mean": [
+          {
+            "node": "housing_left",
+            "weight": 1.0
+          }
+        ],
+        "focal_length": {
+          "value": 0.0125,
+          "range": [0.0121, 0.0129],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "nominal, tolerance unknown"
+          }
+        },
+        "f_number": 4.0,
+        "focus_distance": {
+          "value": 0.6,
+          "range": [0.5, 0.7],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "set by eye"
+          }
+        },
+        "pupil_magnification": {
+          "value": 2.7,
+          "range": [2.4, 3.0],
+          "distribution": "normal",
+          "source": {
+            "kind": "literature",
+            "reference": "steger-2017, a lens of 12.5 mm"
+          }
+        },
+        "entrance_pupil": {
+          "value": 0.008,
+          "range": [-0.002, 0.018],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "principal planes less than 10 mm apart"
+          }
+        },
+        "focal_length_slope": {
+          "value": 5e-6,
+          "range": [-1e-5, 2e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "short glass lens of unknown design"
+          }
+        },
+        "principal_point_slope": {
+          "value": 0.0,
+          "range": [-1e-5, 1e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "short glass lens of unknown design"
+          }
+        },
+        "pupil_magnification_slope": {
+          "value": 0.0,
+          "range": [-1e-5, 1e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "as large as that of the focal length"
+          }
+        }
+      }
+    },
+    {
+      "id": "right",
+      "sensor": {
+        "frame": "sensor_right",
+        "mean": [
+          {
+            "node": "housing_right",
+            "weight": 1.0
+          }
+        ],
+        "material": "silicon",
+        "pixel_pitch": 3.45e-6,
+        "image_size": [2448, 2048],
+        "principal_point": [1223.5, 1023.5]
+      },
+      "lens": {
+        "frame": "lens_right",
+        "mean": [
+          {
+            "node": "housing_right",
+            "weight": 1.0
+          }
+        ],
+        "focal_length": {
+          "value": 0.0125,
+          "range": [0.0121, 0.0129],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "nominal, tolerance unknown"
+          }
+        },
+        "f_number": 4.0,
+        "focus_distance": {
+          "value": 0.6,
+          "range": [0.5, 0.7],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "set by eye"
+          }
+        },
+        "pupil_magnification": {
+          "value": 2.7,
+          "range": [2.4, 3.0],
+          "distribution": "normal",
+          "source": {
+            "kind": "literature",
+            "reference": "steger-2017, a lens of 12.5 mm"
+          }
+        },
+        "entrance_pupil": {
+          "value": 0.008,
+          "range": [-0.002, 0.018],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "principal planes less than 10 mm apart"
+          }
+        },
+        "focal_length_slope": {
+          "value": 5e-6,
+          "range": [-1e-5, 2e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "short glass lens of unknown design"
+          }
+        },
+        "principal_point_slope": {
+          "value": 0.0,
+          "range": [-1e-5, 1e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "short glass lens of unknown design"
+          }
+        },
+        "pupil_magnification_slope": {
+          "value": 0.0,
+          "range": [-1e-5, 1e-5],
+          "distribution": "normal",
+          "source": {
+            "kind": "assumed",
+            "reference": "as large as that of the focal length"
+          }
+        }
+      }
+    }
+  ]
+}

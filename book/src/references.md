@@ -13,6 +13,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="arun-1987"></a>K. S. Arun, T. S. Huang, S. D. Blostein. Least-Squares Fitting of Two 3-D Point Sets. *IEEE Trans. Pattern Analysis and Machine Intelligence* 9(5), 698–700, 1987. [doi:10.1109/TPAMI.1987.4767965](https://doi.org/10.1109/TPAMI.1987.4767965) [secondary]
 
+<a id="bernstein-2019"></a>W. Z. Bernstein. *Reference Knowledge Graphs of STEP and QIF Data for a Three-Part Box Assembly*. National Institute of Standards and Technology, 2019. [doi:10.18434/M32146](https://doi.org/10.18434/M32146) [full]
+
 <a id="beyer-1992"></a>H. A. Beyer. Advances in Characterisation and Calibration of Digital Imaging Systems. *Int. Arch. Photogramm. Remote Sens.* XXIX, Part B5, 545 ff., 1992. <https://www.isprs.org/proceedings/XXIX/congress/part5/545_XXIX-part5.pdf> [partial]
 
 <a id="bonaventura-2018"></a>L. Bonaventura, F. Casella, L. Delpopolo, A. Ranade. A self adjusting multirate algorithm based on the TR-BDF2 method. arXiv:1801.09118, 2018. <https://arxiv.org/abs/1801.09118> [partial]

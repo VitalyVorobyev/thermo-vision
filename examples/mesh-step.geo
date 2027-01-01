@@ -5,6 +5,7 @@
 SetFactory("OpenCASCADE");
 DefineConstant[ step = {"device.step", Name "step"} ];
 DefineConstant[ size = {0.01, Name "size"} ]; // largest element in metres
+DefineConstant[ curved = {1, Name "curved"} ]; // 0: straight edges. Small fillets can fold curved elements.
 Geometry.OCCTargetUnit = "M";
 v() = ShapeFromFile(step);
 BooleanFragments{ Volume{:}; Delete; }{}
@@ -20,4 +21,5 @@ EndFor
 
 Mesh.MeshSizeMax = size;
 Mesh.ElementOrder = 2;
+Mesh.SecondOrderLinear = 1 - curved;
 Mesh.MshFileVersion = 4.1;

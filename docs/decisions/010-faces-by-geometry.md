@@ -1,6 +1,6 @@
 # D-010: The mesh map finds regions and faces by geometry
 
-**Decision.** The mesh map has rules (`groups`) that give names to places: the region around a point, the faces between two regions, the outer faces of a region, the face of a region whose centre
+**Decision.** The mesh map has rules (`groups`) that give names to places: the region around a point, the faces between two regions, the outer faces of a region, those of them in a box, the face of a region whose centre
 is nearest to a point or to a frame. One fixed Gmsh script (`examples/mesh-step.geo`) meshes any STEP file, with each solid and each face as a group of its own. All that belongs to one device is in our documents.
 
 **Why.** A trial with Gmsh 5 on a STEP assembly: lengths become metres by an option, product names arrive as names of the solids in Gmsh but not in the `.msh` file, names of faces do not arrive at all, and `BooleanFragments` gives new numbers
