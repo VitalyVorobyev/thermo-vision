@@ -1,9 +1,10 @@
 //! Cavities: closed forms (evidence A), and the response against the full model.
 
+use nalgebra::{DMatrix, DVector};
 use thermo_vision_device::{AMBIENT as ROOM, Coupling, Device, Film};
 use thermo_vision_graph::{
     CavityWall, LinearModel, LoadPoint, Loads, SteadyState, ThermalNetwork, Warning,
-    cavity_emissivities,
+    cavity_resistances,
 };
 
 mod common;
@@ -13,19 +14,6 @@ const SIGMA: f64 = 5.670_374_419e-8;
 
 /// The smallest film coefficient that a manifest accepts.
 const NO_FILM: f64 = 1e-30;
-
-/// The `x` between the limits where the rising `f` is zero.
-fn zero_of(f: impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 {
-    for _ in 0..200 {
-        let middle = 0.5 * (low + high);
-        if f(middle) < 0.0 {
-            low = middle;
-        } else {
-            high = middle;
-        }
-    }
-    0.5 * (low + high)
-}
 
 /// A warm and a cold body with a cavity between them. All heat of the warm one crosses it to the cold one, and then 0.5 W/K to
 /// the room.
@@ -61,94 +49,70 @@ fn parallel_plates_radiate() {
     }
 }
 
-/// Evidence A: films alone are two conductances in a row. With radiation, the balance of each plate is solved by hand, one after the
-/// other: the heat is known, so the cold plate gives the temperature of the cavity and this one that of the warm plate.
-#[test]
-fn parallel_plates_with_air() {
-    let (area, power, film) = (0.02, 3.0, 4.0);
-    let plates = |emissivity: f64| {
-        pair(
-            power,
-            (area, given(film), emissivity),
-            (area, given(film), emissivity),
-        )
-    };
-    let state = solve(&plates(0.0));
-    let [warm, cold, gap] = state.temperatures[..] else {
-        panic!()
-    };
-    assert_close(warm - cold, 2.0 * power / (film * area), 1e-12);
-    assert_close(gap - cold, power / (film * area), 1e-12);
-
-    let emissivity = 0.9;
-    let state = solve(&plates(emissivity));
-    // Half of the resistance 2/ε − 1 on each side of the middle.
-    let flux = |t: f64, below: f64| {
-        film * (t - below) + SIGMA * (t.powi(4) - below.powi(4)) / (1.0 / emissivity - 0.5)
-    };
-    let cold = AMBIENT + power / 0.5;
-    let gap = zero_of(|t| flux(t, cold) - power / area, cold, 1000.0);
-    let warm = zero_of(|t| flux(t, gap) - power / area, gap, 1000.0);
-    for (found, expected) in state.temperatures.iter().zip([warm, cold, gap]) {
-        assert!((found - expected).abs() < 1e-9, "{found} {expected}");
-    }
-    // Air and radiation side by side, as if each had its own way: that one temperature stands for both costs the curvature of T⁴, the square
-    // of the relative difference of the temperatures, here (22 K / 313 K)² = 0.005, in a part of the heat.
-    let beside = 0.5 * film * (warm - cold)
-        + SIGMA * (warm.powi(4) - cold.powi(4)) / (2.0 / emissivity - 1.0);
-    assert_close(beside, power / area, 1e-3);
-}
-
-/// Evidence A: for two walls with equal films, air and radiation have ways of their own, whatever the areas and finishes: `h / (1/A₁ + 1/A₂)`
-/// beside the two-surface enclosure.
-#[test]
-fn air_and_radiation_between_two_walls() {
-    let film = 4.0;
-    for (warm, cold) in [
-        ((0.02, 0.9), (0.1, 0.1)),
-        ((0.02, 0.9), (0.02, 0.05)),
-        ((0.02, 0.1), (0.1, 0.9)),
-    ] {
-        let state = solve(&pair(
-            1.0,
-            (warm.0, given(film), warm.1),
-            (cold.0, given(film), cold.1),
-        ));
-        // The curvature of T⁴, the square of a relative difference of 0.05 at most, in a part of the heat.
-        assert_close(
-            apart(
-                film,
-                warm,
-                cold,
-                [state.temperatures[0], state.temperatures[1]],
-            ),
-            1.0,
-            1e-3,
-        );
-    }
-}
-
-/// Heat between two walls of an area and an emissivity each, if it crosses the air and the radiation separately.
-fn apart(film: f64, warm: (f64, f64), cold: (f64, f64), [hot, cool]: [f64; 2]) -> f64 {
+/// Heat between two walls of an area and an emissivity each: the two films in a row, and beside them the radiation of the two-surface
+/// enclosure.
+fn between(film: f64, warm: (f64, f64), cold: (f64, f64), [hot, cool]: [f64; 2]) -> f64 {
     let surface = |(area, emissivity): (f64, f64)| (1.0 / emissivity - 1.0) / area;
     let resistance = surface(warm) + 1.0 / f64::min(warm.0, cold.0) + surface(cold);
     film / (1.0 / warm.0 + 1.0 / cold.0) * (hot - cool)
         + SIGMA * (hot.powi(4) - cool.powi(4)) / resistance
 }
 
-/// What one temperature for air and radiation costs with three walls, as printed in the book's chapter on heat transfer: a board in a box,
-/// where the board or the box consists of two equal halves. Both halves have the same temperature, so the heat can be compared with that
-/// between two walls.
+/// Evidence A: two walls of any areas and finishes, and the air between them has the mean of their temperatures, weighted with the areas.
 #[test]
-fn air_takes_part_of_the_radiation_between_three_walls() {
-    let film = 4.0;
-    let board = 0.02;
-    for (halves_of_box, of_box, own, finish, printed) in [
-        (true, 0.1, 0.9, 0.9, 1.00),
-        (true, 0.1, 0.1, 0.9, 1.09),
-        (true, 0.1, 0.9, 0.1, 1.30),
-        (false, 0.1, 0.9, 0.9, 1.05),
-        (false, 0.02, 0.9, 0.9, 1.17),
+fn air_and_radiation_between_two_walls() {
+    let (power, film) = (3.0, 4.0);
+    for (warm, cold) in [
+        ((0.02, 0.9), (0.02, 0.9)),
+        ((0.02, 0.9), (0.1, 0.1)),
+        ((0.02, 0.9), (0.02, 0.05)),
+        ((0.1, 0.1), (0.02, 0.9)),
+        ((0.02, 1.0), (0.1, 1.0)),
+    ] {
+        let state = solve(&pair(
+            power,
+            (warm.0, given(film), warm.1),
+            (cold.0, given(film), cold.1),
+        ));
+        let [hot, cool, air] = state.temperatures[..] else {
+            panic!()
+        };
+        assert_close(between(film, warm, cold, [hot, cool]), power, 1e-12);
+        let mean = (warm.0 * hot + cold.0 * cool) / (warm.0 + cold.0);
+        assert!((air - mean).abs() < 1e-11, "{air} {mean}");
+    }
+    // Without radiation, the two films alone.
+    let mirror = (0.02, given(film), 0.0);
+    let state = solve(&pair(power, mirror.clone(), mirror));
+    let difference = state.temperatures[0] - state.temperatures[1];
+    assert_close(difference, 2.0 * power / (film * 0.02), 1e-12);
+}
+
+/// The smallest change of an area across the other one does not change the result by more than itself.
+#[test]
+fn nothing_jumps_at_equal_areas() {
+    let rise = |area: f64| {
+        let plates = pair(3.0, (0.02, given(4.0), 0.9), (area, given(4.0), 0.3));
+        solve(&plates).temperatures[0] - AMBIENT
+    };
+    for change in [1.0 - 1e-9, 1.0 + 1e-9] {
+        assert_close(rise(0.02 * change), rise(0.02), 2e-9);
+    }
+}
+
+/// Evidence A: a board in a box, where the board or the box consists of two equal halves. Halves of the same temperature are one wall, so
+/// the heat is that between two walls. Painted parts in a box of bare metal are among them.
+#[test]
+fn halves_of_a_wall_are_one_wall() {
+    let (power, film, board) = (1.0, 4.0, 0.02);
+    for (halves_of_box, of_box, own, finish) in [
+        (true, 0.1, 0.9, 0.9),
+        (true, 0.1, 0.1, 0.9),
+        (true, 0.1, 0.9, 0.1),
+        (true, 0.021, 0.9, 0.1),
+        (false, 0.1, 0.9, 0.9),
+        (false, 0.02, 0.9, 0.9),
+        (false, 0.02, 0.9, 1.0),
     ] {
         let (boards, walls) = if halves_of_box { (1, 2) } else { (2, 1) };
         let mut couplings = Vec::new();
@@ -163,19 +127,24 @@ fn air_takes_part_of_the_radiation_between_three_walls() {
                 couplings.push(inner(&name, "box", area, given(film), emissivity));
                 if kind == "wall" {
                     couplings.push(conductance(&name, "ambient", 0.5));
-                } else if i > 0 {
-                    // Halves that share the heat of the source.
-                    couplings.push(conductance("board0", &name, 1e3));
                 }
                 names.push(name);
             }
         }
         let nodes = names.iter().map(|name| lump(name));
         let nodes = nodes.chain([cavity("box", 1e-3)]).collect();
-        let state = solve(&device(nodes, couplings, 1.0, None));
+        let mut manifest = device(nodes, couplings, power / f64::from(boards), None)
+            .manifest()
+            .clone();
+        if boards == 2 {
+            let mut other = manifest.thermal.sources[0].clone();
+            (other.id, other.node) = ("other".into(), "board1".into());
+            manifest.thermal.sources.push(other);
+        }
+        let state = solve(&valid(manifest));
         let ends = [state.temperatures[0], state.temperatures[boards as usize]];
-        let ratio = 1.0 / apart(film, (board, own), (of_box, finish), ends);
-        assert!((ratio - printed).abs() < 0.005, "{ratio} {printed}");
+        let found = between(film, (board, own), (of_box, finish), ends);
+        assert_close(found, power, 1e-11);
     }
 }
 
@@ -202,13 +171,12 @@ fn a_small_body_in_a_box() {
             1e-9,
         );
     }
-    // Two bodies that see only the box: with a black one, each radiates as if it were alone. Less than black, as that of a device must be,
-    // the box reflects a little to both.
-    let (body, of_box) = (0.002, 0.999);
+    // Two bodies that see only the black box around them: each radiates as if it were alone.
+    let body = 0.002;
     let couplings = vec![
         inner("warm", "box", body, given(NO_FILM), 0.3),
         inner("other", "box", body, given(NO_FILM), 0.5),
-        inner("wall", "box", 0.1, given(NO_FILM), of_box),
+        inner("wall", "box", 0.1, given(NO_FILM), 1.0),
         conductance("wall", "ambient", 0.5),
     ];
     let nodes = ["warm", "other", "wall"].map(lump);
@@ -218,11 +186,9 @@ fn a_small_body_in_a_box() {
         panic!()
     };
     let expected = 0.4 / (SIGMA * 0.3 * body);
-    // The box adds (1/0.999 − 1) / 0.1 to 1 / (0.3 × 0.002), 6e-6 of it.
-    assert_close(warm.powi(4) - wall.powi(4), expected, 2e-5);
-    // The other one has no source and takes the temperature of the centre, which differs from that of the wall by the same small part.
-    let (warm, other, wall) = (warm.powi(4), other.powi(4), wall.powi(4));
-    assert!((other - wall) / (warm - wall) < 1e-5);
+    assert_close(warm.powi(4) - wall.powi(4), expected, 1e-11);
+    // The other one has no source and only the box to follow.
+    assert!((other - wall).abs() < 1e-9, "{other} {wall}");
 }
 
 /// Evidence A: by symmetry, if each of the six equal walls sees the others alike, the radiosities can be eliminated by hand. Wall `i` loses
@@ -251,43 +217,158 @@ fn six_walls_of_a_cube() {
     assert!(state.heat_flows[0] > 1.0, "the case is too easy");
 }
 
-/// Evidence A: the radiosity of a cube, whose view factors are known in closed form, against the star. The star is
-/// exact for walls that all see each other alike, and the opposite walls of a cube nearly do: 0.199825 instead of the mean 0.2.
+/// View factor between two equal parallel rectangles `x` by `y` at distance 1, in closed form.
+fn opposite(x: f64, y: f64) -> f64 {
+    let (u, v) = ((1.0 + x * x).sqrt(), (1.0 + y * y).sqrt());
+    let sum = (u * v / (1.0 + x * x + y * y).sqrt()).ln() + x * v * (x / v).atan() - x * x.atan()
+        + y * u * (y / u).atan()
+        - y * y.atan();
+    2.0 / (std::f64::consts::PI * x * y) * sum
+}
+
+/// Areas and view factors of the walls of a box. Walls 0 and 1, 2 and 3, 4 and 5 are opposite. What a wall does not send to the opposite one
+/// goes to its neighbours, and with `A_i F_ij = A_j F_ji` the symmetry leaves one solution.
+fn box_of(size: [f64; 3]) -> (Vec<f64>, DMatrix<f64>) {
+    let others = |axis: usize| (size[(axis + 1) % 3], size[(axis + 2) % 3]);
+    let area = |axis: usize| others(axis).0 * others(axis).1;
+    let facing = |axis: usize| {
+        let (x, y) = others(axis);
+        opposite(x / size[axis], y / size[axis])
+    };
+    let aside = [0, 1, 2].map(|axis| area(axis) * (1.0 - facing(axis)) / 2.0);
+    let views = DMatrix::from_fn(6, 6, |i, j| match (i == j, i / 2, j / 2) {
+        (true, ..) => 0.0,
+        (_, a, b) if a == b => facing(a),
+        (_, a, b) => (aside[a] + aside[b] - aside[3 - a - b]) / 2.0 / area(a),
+    });
+    ((0..6).map(|wall| area(wall / 2)).collect(), views)
+}
+
+/// Net radiation of each wall in W per `σ T⁴` of each wall, by the radiosity method.
+fn radiosity(areas: &[f64], views: &DMatrix<f64>, emissivities: &[f64]) -> DMatrix<f64> {
+    let count = areas.len();
+    let one = DMatrix::identity(count, count);
+    let reflect =
+        DMatrix::from_diagonal(&DVector::from_fn(count, |i, _| 1.0 - emissivities[i])) * views;
+    let emit = DMatrix::from_diagonal(&DVector::from_column_slice(emissivities));
+    let leaving = (&one - reflect).lu().solve(&emit).expect("walls absorb");
+    DMatrix::from_diagonal(&DVector::from_column_slice(areas)) * (one - views) * leaving
+}
+
 #[test]
-fn a_cube_against_its_radiosity() {
-    // The view factor of two opposite unit squares at distance 1. Numerical integration gives the same four digits.
-    let root = 2.0_f64.sqrt();
-    let opposite = 2.0 / std::f64::consts::PI
-        * ((4.0_f64 / 3.0).sqrt().ln() + 2.0 * root * (1.0 / root).atan() - 2.0 * 1.0_f64.atan());
-    assert!((opposite - 0.199_825).abs() < 1e-6, "{opposite}");
-    let beside = (1.0 - opposite) / 4.0;
-    let (emissivity, power) = (0.85, [1.0, 0.1, 0.5, 0.9, 0.3, 0.0]);
-    // Walls 0 and 1, 2 and 3, 4 and 5 are opposite. The radiosities by iteration, which shrinks the error by 0.15 each time.
-    let view = |i: usize, j: usize| match (i == j, i / 2 == j / 2) {
-        (true, _) => 0.0,
-        (_, true) => opposite,
-        _ => beside,
-    };
-    let mut radiosity = power;
-    let arriving =
-        |radiosity: &[f64; 6], i: usize| (0..6).map(|j| view(i, j) * radiosity[j]).sum::<f64>();
-    for _ in 0..30 {
-        radiosity = std::array::from_fn(|i| {
-            emissivity * power[i] + (1.0 - emissivity) * arriving(&radiosity, i)
-        });
-    }
-    let wall = CavityWall {
-        area: 1.0,
-        emissivity,
-    };
-    let star = cavity_emissivities(&[wall; 6]);
-    let weight: f64 = star.iter().sum();
-    let centre = star.iter().zip(power).map(|(e, p)| e * p).sum::<f64>() / weight;
+fn the_view_factors_of_a_box() {
+    // A cube: numerical integration gives the same four digits.
+    assert!((opposite(1.0, 1.0) - 0.199_825).abs() < 1e-6);
+    let (areas, views) = box_of([3.0, 2.0, 1.0]);
     for i in 0..6 {
-        let exact = radiosity[i] - arriving(&radiosity, i);
-        let found = star[i] * (power[i] - centre);
-        // The two view factors differ by 0.0002 from each other.
-        assert!((found - exact).abs() < 3e-4, "{found} {exact}");
+        assert!((views.row(i).sum() - 1.0).abs() < 1e-14);
+        for j in 0..6 {
+            assert!((areas[i] * views[(i, j)] - areas[j] * views[(j, i)]).abs() < 1e-14);
+        }
+    }
+}
+
+/// The network against a reference of its own: the exact radiosity of a box with six walls, and the air apart from it. Each wall has a film,
+/// a way to the room and its own power. The air is exact, so the error is that of the view factors, which the network takes from the areas.
+/// Returns the largest error of a temperature over the largest rise, and the error of the radiation, as root mean square over the walls.
+fn against_radiosity(size: [f64; 3], emissivities: [f64; 6], powers: [f64; 6]) -> [f64; 2] {
+    let (film, out) = (4.0, 2.0);
+    let size = size.map(|edge| 0.1 * edge);
+    let (areas, views) = box_of(size);
+    let names = ["a", "b", "c", "d", "e", "f"];
+    let couplings = (0..6).flat_map(|i| {
+        [
+            inner(names[i], "box", areas[i], given(film), emissivities[i]),
+            conductance(names[i], "ambient", out * areas[i]),
+        ]
+    });
+    let nodes = names.map(lump).into_iter().chain([cavity("box", 1e-3)]);
+    let mut manifest = device(nodes.collect(), couplings.collect(), powers[0], None)
+        .manifest()
+        .clone();
+    for i in 1..6 {
+        let mut source = manifest.thermal.sources[0].clone();
+        (source.id, source.node) = (format!("heat{i}"), names[i].into());
+        source.reference_power = exact(powers[i]);
+        manifest.thermal.sources.push(source);
+    }
+    let state = solve(&valid(manifest));
+
+    let exchange = SIGMA * radiosity(&areas, &views, &emissivities);
+    let total: f64 = areas.iter().sum();
+    let mut walls = DVector::from_element(6, AMBIENT);
+    let radiation = |walls: &DVector<f64>| &exchange * walls.map(|t| t.powi(4));
+    for _ in 0..30 {
+        let air = (0..6).map(|i| areas[i] * walls[i]).sum::<f64>() / total;
+        let radiation = radiation(&walls);
+        let residual = DVector::from_fn(6, |i, _| {
+            powers[i]
+                - radiation[i]
+                - areas[i] * (film * (walls[i] - air) + out * (walls[i] - AMBIENT))
+        });
+        let slope = DMatrix::from_fn(6, 6, |i, j| {
+            let own = if i == j { areas[i] * (film + out) } else { 0.0 };
+            own - film * areas[i] * areas[j] / total + exchange[(i, j)] * 4.0 * walls[j].powi(3)
+        });
+        walls += slope.lu().solve(&residual).expect("there is a way out");
+    }
+    let found = DVector::from_column_slice(&state.temperatures[..6]);
+    let rise = walls.add_scalar(-AMBIENT).amax();
+    // The radiation at the temperatures of the network.
+    let air = state.temperatures[6];
+    let exact = radiation(&found);
+    let ours = DVector::from_fn(6, |i, _| {
+        state.heat_flows[2 * i] - film * areas[i] * (found[i] - air)
+    });
+    [
+        (&found - walls).amax() / rise,
+        (ours - &exact).norm() / exact.norm(),
+    ]
+}
+
+/// The limits are printed in the book's chapter on heat transfer. They are those of Carroll's factors, which know only the areas of the walls:
+/// nearly zero for a cube, where the walls see each other nearly alike, and a few percent of the radiation for a flat box. An independent
+/// program with random temperatures and an emissivity of 0.85 found at most 4.1 % and 7.3 % for the last two boxes.
+#[test]
+fn a_box_against_its_radiosity() {
+    // A painted board at one wall of a box of bare metal, apart from the others.
+    let bare = [0.1, 0.1, 0.1, 0.1, 0.9, 0.1];
+    let finishes = [
+        [0.85; 6],
+        [0.9, 0.9, 0.9, 0.9, 0.1, 0.9],
+        [0.9, 0.1, 0.5, 0.9, 0.9, 0.1],
+    ];
+    // Errors of the temperatures and of the radiation. The view factors of a cube differ by 2e-4 from each other.
+    for (size, limits, limits_bare) in [
+        ([1.0, 1.0, 1.0], [1e-4, 2e-4], [1e-4, 2e-4]),
+        ([2.0, 1.5, 1.0], [0.005, 0.03], [0.001, 0.01]),
+        ([6.0, 4.0, 1.0], [0.01, 0.06], [0.001, 0.01]),
+    ] {
+        let cases = finishes.map(|finish| (finish, limits));
+        for (finish, limits) in cases.into_iter().chain([(bare, limits_bare)]) {
+            for hot in 0..6 {
+                // One hot wall and a warm one beside it.
+                let mut powers = [0.0; 6];
+                (powers[hot], powers[(hot + 2) % 6]) = (3.0, 1.0);
+                let found = against_radiosity(size, finish, powers);
+                assert!(
+                    found[0] < limits[0] && found[1] < limits[1],
+                    "{size:?} {finish:?} {hot}: {found:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The resistances of the public function give the heat of a cube: by symmetry, `1 / F` is 5/6.
+#[test]
+fn the_resistances_of_a_cube() {
+    let wall = CavityWall {
+        area: 0.3,
+        emissivity: 0.8,
+    };
+    for resistance in cavity_resistances(&[wall; 6]) {
+        assert_close(resistance, 0.25 + 5.0 / 6.0, 1e-14);
     }
 }
 
@@ -545,8 +626,8 @@ fn warnings_use_the_temperature_of_the_cavity() {
     assert_close(found[1].1, 0.5 * (cold + gap), 1e-14);
 }
 
-/// A bar in a tube: the check of its thickness uses the heat that a warmer place loses, with the emissivity of the bar and not with the larger
-/// number of the way to the centre.
+/// A bar in a tube: the check of its thickness uses the heat that a warmer place loses, with the emissivity of the bar and not with
+/// the resistance of the way to the other walls.
 #[test]
 fn the_checks_of_a_wall_in_a_cavity() {
     let (emissivity, film, thickness) = (0.95, 5.0, 0.02);

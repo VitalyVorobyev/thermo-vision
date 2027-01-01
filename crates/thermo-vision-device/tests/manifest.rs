@@ -386,35 +386,42 @@ fn rules_of_cavities() {
         |m| m.thermal.couplings.truncate(14),
         &[&format!("thermal.nodes[7] (`gap`): {few} 0")],
     );
+}
 
-    // A third wall, and the first one is as large as the others together.
-    let walls = |areas: [f64; 3], emissivity: f64| {
-        move |m: &mut Manifest| {
-            let mut third = m.thermal.couplings[15].clone();
-            let Coupling::Surface { id, .. } = &mut third else {
-                panic!()
-            };
-            *id = "gap_third".into();
-            m.thermal.couplings.push(third);
-            for (position, area) in areas.into_iter().enumerate() {
-                let wall = surface(m, 14 + position);
-                *wall.2 = area;
-                (wall.3.value, wall.3.range) = (emissivity, [emissivity; 2]);
-            }
-        }
+/// The documents shown in the book's chapter on the manifest fit into a device.
+#[test]
+fn the_cavity_of_the_book() {
+    let chapter = include_str!("../../../book/src/manifest.md");
+    let (_, section) = chapter
+        .split_once("\n### Cavities\n")
+        .expect("the chapter has it");
+    let section = section.split("\n#").next().unwrap();
+    let shown: Vec<&str> = section
+        .split("```json\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    let [node, surface] = shown[..] else {
+        panic!("{shown:?}")
     };
-    check(
-        walls([0.02, 0.01, 0.01], 1.0),
-        &[
-            "thermal.couplings[14].emissivity.value (`gap_bar`): a wall that is as large as the other surfaces of its \
-             cavity together cannot have an emissivity of 1; a real surface has less",
-        ],
-    );
-    for (areas, emissivity) in [([0.019, 0.01, 0.01], 1.0), ([0.02, 0.01, 0.01], 0.99)] {
-        let mut manifest = with_cavity();
-        walls(areas, emissivity)(&mut manifest);
-        Device::new(manifest).expect("a possible cavity");
-    }
+    let mut manifest = example();
+    manifest.version = 3;
+    manifest
+        .thermal
+        .nodes
+        .push(serde_json::from_str(node).unwrap());
+    manifest
+        .thermal
+        .couplings
+        .push(serde_json::from_str(surface).unwrap());
+    // Alone, it has no other wall.
+    let found = violations(manifest.clone());
+    assert_eq!(found[0].problem, Problem::FewSurfaces { found: 1 });
+    let Coupling::Surface { to, .. } = &mut manifest.thermal.couplings[8] else {
+        panic!()
+    };
+    *to = Some("inside".into());
+    Device::new(manifest).expect("the book shows a valid cavity");
 }
 
 /// Two walls with a cavity between them, and no other way for their heat.

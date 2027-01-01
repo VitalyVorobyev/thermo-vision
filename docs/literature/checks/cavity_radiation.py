@@ -1,4 +1,4 @@
-"""Radiation in a closed box: one mean radiant temperature against the exact radiosity of its walls."""
+"""Radiation in a closed box: one mean radiant temperature against the exact radiosity of its walls, and the error if the air shares it."""
 import math, random
 def gaps(a):
     """1/F_i of Carroll's star network, exact solution"""
@@ -59,3 +59,44 @@ for dims in ((1,1,1),(2,1.5,1),(6,4,1),(10,1,1)):
             w.append(math.sqrt(sum((x-y)**2 for x,y in zip(q,s))/sum(x*x for x in q)))
         w.sort();out.append('%.2f: median %.1f %% max %.1f %%'%(eps,100*w[150],100*w[-1]))
     print(dims,out)
+def compare(A,V,finish,n=300):   # rms error of the heat of the walls, random T^4; finish() gives the emissivities
+    g=gaps(A);w=[]
+    for _ in range(n):
+        e=finish();E=[r.uniform(0,1) for _ in A];q=exact(A,V,e,E);s=star(A,e,E,g)
+        w.append(math.sqrt(sum((x-y)**2 for x,y in zip(q,s))/sum(x*x for x in q)))
+    w.sort();return 'median %.1f %% max %.1f %%'%(100*w[n//2],100*w[-1])
+print('each wall painted (0.9) or bare (0.1) at random')
+for dims in ((1,1,1),(2,1.5,1),(6,4,1),(10,1,1)): print(dims,compare(*box(dims),lambda:[r.choice((.1,.9)) for _ in range(6)]))
+# a thin board in the middle of a long box, per length: view factors by rays, points evenly and sin(angle) evenly
+def hanging(W,H,w,n=300):
+    ends=[((-W/2,-H/2),(1,0),(0,1),W),((-W/2,H/2),(1,0),(0,-1),W),((-W/2,-H/2),(0,1),(1,0),H),((W/2,-H/2),(0,1),(-1,0),H),((-w/2,0),(1,0),(0,1),w),((-w/2,0),(1,0),(0,-1),w)]
+    V=[[0]*5 for _ in range(5)]
+    for i,(o,t,m,L) in enumerate(ends):
+        for a in range(n):
+            s0=(a+.5)/n*L;x,y=o[0]+s0*t[0],o[1]+s0*t[1]
+            for b in range(n):
+                sn=2*(b+.5)/n-1;c=math.sqrt(1-sn*sn);dx,dy=c*m[0]+sn*t[0],c*m[1]+sn*t[1]
+                hits=[((-H/2-y)/dy,0) if dy<0 else (9e9,0),((H/2-y)/dy,1) if dy>0 else (9e9,1),((-W/2-x)/dx,2) if dx<0 else (9e9,2),((W/2-x)/dx,3) if dx>0 else (9e9,3)]
+                d,j=min(hits)
+                if i<4 and y*dy<0 and -y/dy<d and abs(x-y/dy*dx)<w/2: j=4
+                V[min(i,4)][j]+=1/n/n*(.5 if i>3 else 1)
+    A=[W,W,H,H,2*w]
+    X=[[(A[i]*V[i][j]+A[j]*V[j][i])/2 for j in range(5)] for i in range(5)]
+    print('  reciprocity %.1e'%max(abs(A[i]*V[i][j]-A[j]*V[j][i]) for i in range(5) for j in range(5)),'sum %.1e'%max(abs(sum(X[i])/A[i]-1) for i in range(5)))
+    return A,[[X[i][j]/A[i] for j in range(5)] for i in range(5)]
+for dims in ((2,1,1.5),(4,1,3)):
+    A,V=hanging(*dims)
+    W,H,w=dims;strings=(math.hypot(H/2,(w+W)/2)-math.hypot(H/2,(W-w)/2))/w
+    print('board in a long box',dims,'to top and bottom %.4f, by crossed strings %.4f'%(V[4][0]+V[4][1],strings))
+    print('  random: painted in bare',compare(A,V,lambda:[.1]*4+[.9]),'| all painted',compare(A,V,lambda:[.9]*5))
+    for name,e in (('painted in bare',[.1]*4+[.9]),('all painted',[.9]*5)):   # board at 1, walls within 0 to 0.2
+        w=[]
+        for _ in range(300):
+            E=[r.uniform(0,.2) for _ in range(4)]+[1];w.append(abs(star(A,e,E,gaps(A))[4]/exact(A,V,e,E)[4]-1))
+        print('  hot board, similar walls,',name+': heat of the board off by at most %.1f %%'%(100*max(w)))
+# rejected: one node for air and radiation. Board 0.02 m2, box 0.1 m2 in two halves, film 4, all near 300 K
+k=4*5.670374419e-8*300**3
+for own,finish in ((.9,.9),(.1,.9),(.9,.1)):
+    A=[.02,.05,.05];e=[own,finish,finish];g=[k*a/((1-y)/y+z) for a,y,z in zip(A,e,gaps(A))];f=[4*a for a in A]
+    row=lambda c:1/(1/c[0]+1/(c[1]+c[2]))
+    print('shared node, board %.1f box %.1f: %+.0f %% heat'%(own,finish,100*(row([x+y for x,y in zip(g,f)])/(row(g)+row(f))-1)))

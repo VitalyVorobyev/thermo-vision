@@ -735,38 +735,19 @@ impl Checker {
         (a != b).then_some((part(first?), part(second?)))
     }
 
-    /// A cavity connects its surfaces, so it needs two, and none of them may force its temperature on it.
+    /// A cavity connects its surfaces, so it needs two.
     fn cavities(&mut self, thermal: &Thermal) {
         for (i, node) in thermal.nodes.iter().enumerate() {
             if !matches!(node.body, NodeBody::Cavity { .. }) {
                 continue;
             }
-            let mut walls = Vec::new();
-            for (position, coupling) in thermal.couplings.iter().enumerate() {
-                if let Coupling::Surface {
-                    to: Some(to),
-                    area,
-                    emissivity,
-                    ..
-                } = coupling
-                    && *to == node.id
-                {
-                    walls.push((position, coupling.id(), *area, emissivity.value));
-                }
-            }
-            if walls.len() < 2 {
+            let walls = thermal.couplings.iter();
+            let found = walls
+                .filter(|coupling| matches!(coupling, Coupling::Surface { to: Some(to), .. } if *to == node.id))
+                .count();
+            if found < 2 {
                 let path = format!("thermal.nodes[{i}]");
-                let found = walls.len();
                 self.report(path, Some(&node.id), Problem::FewSurfaces { found });
-                continue;
-            }
-            for (position, id, area, emissivity) in &walls {
-                let others = walls.iter().filter(|(other, ..)| other != position);
-                let others: f64 = others.map(|(_, _, area, _)| area).sum();
-                if walls.len() > 2 && *emissivity == 1.0 && *area >= others {
-                    let path = format!("thermal.couplings[{position}].emissivity.value");
-                    self.report(path, Some(id), Problem::BlackWall);
-                }
             }
         }
     }

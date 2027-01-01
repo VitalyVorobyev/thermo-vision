@@ -196,7 +196,7 @@ pub enum NodeBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         capacity: Option<Quantity>,
     },
-    /// A closed space inside the device. One temperature stands for its air and for the radiation between its walls. Only
+    /// A closed space inside the device. The node is its air, and its walls also exchange radiation with each other. Only
     /// surfaces that name it in `to` exchange heat with it, at least two. Together they should be all of its walls and everything
     /// inside, because their areas decide how much radiation they exchange.
     Cavity {

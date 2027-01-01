@@ -33,8 +33,8 @@ const MOST_STATES_TO_FIT: u32 = 10_000;
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CompensationPlan {
-    /// Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: its temperature is a mean of air and
-    /// walls, which no thermometer shows.
+    /// Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: a thermometer in its air also feels the
+    /// radiation of the walls, so it is a lump with a surface of its own.
     pub candidates: Vec<String>,
     /// The most thermometers to use. It can be zero if there are known loads.
     pub most: usize,

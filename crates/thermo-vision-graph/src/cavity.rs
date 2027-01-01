@@ -1,4 +1,4 @@
-//! Radiation between the walls of a cavity, through one temperature that all of them see.
+//! Radiation between the walls of a cavity.
 
 /// A wall of a cavity, or a body inside of it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -9,64 +9,74 @@ pub struct CavityWall {
     pub emissivity: f64,
 }
 
-/// The emissivity with which each wall of a cavity radiates towards the common temperature `T_c` of the cavity: its net heat is
-/// `area × emissivity × σ (T⁴ − T_c⁴)`. It can exceed 1, because `T_c` is not that of another surface.
+/// The resistance of each wall of a cavity to radiation, without unit: with the value `r`, a wall gives `σ (T⁴ − T_r⁴) / r` per area.
 ///
-/// **Two walls** exchange `σ (T₁⁴ − T₂⁴) / R` with `R = (1 − ε₁) / (ε₁ A₁) + 1 / A + (1 − ε₂) / (ε₂ A₂)`, where `A` is the smaller area. Any
-/// division of `R` at the centre gives this heat. Here both walls get the same emissivity, `(1 / A₁ + 1 / A₂) / R`. Then the radiation goes
-/// from wall to wall without a change of the temperature that equal films give to the air.
+/// All walls share the radiant temperature `T_r`. What one wall gives, the others take, so `T_r⁴` is the mean of all `T⁴` with the weights
+/// `area / r`. This is not the temperature of the air, which lets radiation pass.
 ///
-/// **Three or more walls** have `1 / ((1 − ε) / ε + 1 / F)`. The first term is the resistance of the grey surface, and `1 / F` the way from
-/// there to the centre, for which only the areas are needed:
+/// `r` is `(1 − ε) / ε + 1 / F`. The first term belongs to the grey surface, and `1 / F` to the way from there to the others, for which only
+/// the areas are needed:
 ///
 /// | Areas | `1 / F` |
 /// |---|---|
 /// | no wall as large as the others together | Carroll's mean radiant temperature, `F = 1 / (1 − A F / Σ A F)` |
 /// | one wall as large as the others together, or larger | 0 for this wall, 1 for the others: they see nothing else |
 ///
-/// Two walls with one temperature each, and bodies in a cavity that see only its wall, get exactly the heat of the radiosity method. For the
-/// six walls of a box it differs by a few percent, at most by a tenth for an emissivity of 0.85 and edges up to 10 : 1 : 1.
-/// All walls are grey and diffuse, and what lies between them does not absorb. If the air shares `T_c`, it takes part of the
-/// radiation between three or more walls, and too much heat flows: 30 % for a painted board in a box of bare metal, 0 to 17 % between
-/// painted walls.
+/// It is infinite for `ε = 0`, as such a wall takes no part. It is zero for a black wall in the last row, and then `T_r` is the temperature of this
+/// wall.
 ///
-/// The result is infinite for a black wall in the last row. A valid [`Device`](thermo_vision_device::Device) has none.
+/// All walls are grey and diffuse, each with one temperature. Two walls, and bodies that see only the wall around them, get exactly the heat of
+/// the radiosity method. For the six walls of a box up to 10 : 1 : 1 the heat differs by a few percent, and by a tenth in the worst case. What hides
+/// walls from each other is not known here: with a wide board in the box, radiation between painted walls is off by up to 40 %, while that of a hot
+/// board itself is right within a few percent.
 ///
 /// ```
-/// use thermo_vision_graph::{CavityWall, cavity_emissivities};
+/// use thermo_vision_graph::{CavityWall, cavity_resistances};
 ///
-/// // Two parallel plates: both resistances in a row give 1 / (1/ε₁ + 1/ε₂ − 1).
+/// // Two parallel plates: both resistances in a row are 1/ε₁ + 1/ε₂ − 1.
 /// let plates = [0.9, 0.1].map(|emissivity| CavityWall { area: 0.01, emissivity });
-/// let found = cavity_emissivities(&plates);
-/// let both = 1.0 / (1.0 / found[0] + 1.0 / found[1]);
-/// assert!((both - 1.0 / (1.0 / 0.9 + 1.0 / 0.1 - 1.0)).abs() < 1e-15);
+/// let found = cavity_resistances(&plates);
+/// assert!((found[0] + found[1] - (1.0 / 0.9 + 1.0 / 0.1 - 1.0)).abs() < 1e-14);
 /// ```
 #[must_use]
-pub fn cavity_emissivities(walls: &[CavityWall]) -> Vec<f64> {
-    if let [one, other] = walls {
-        // Both divided by 1 / A of the smaller wall.
-        let smaller = one.area.min(other.area);
-        let surface =
-            |wall: &CavityWall| smaller / wall.area * (1.0 - wall.emissivity) / wall.emissivity;
-        let both = smaller / one.area + smaller / other.area;
-        return vec![both / (surface(one) + 1.0 + surface(other)); 2];
-    }
+pub fn cavity_resistances(walls: &[CavityWall]) -> Vec<f64> {
     walls
         .iter()
-        .zip(ways_to_the_centre(walls))
-        // Without a division by ε, which may be zero.
-        .map(|(wall, way)| match wall.emissivity {
-            0.0 => 0.0,
-            emissivity => emissivity / ((1.0 - emissivity) + emissivity * way),
-        })
+        .zip(ways_to_the_others(walls))
+        .map(|(wall, way)| (1.0 - wall.emissivity) / wall.emissivity + way)
         .collect()
 }
 
-/// `1 / F` of every wall, if there are three or more.
+/// The pairs of walls that exchange heat by radiation, each with the area `G` in m² for which the heat is `σ G (T_i⁴ − T_j⁴)`.
+///
+/// The radiant temperature is eliminated. With `g = area / r` this leaves `G = g_i g_j / Σ g`. Written with the resistances `R = 1 / g`, it is
+/// `1 / G = R_i + R_j + R_i R_j Σ 1 / R_k` over the other walls `k`, which also holds if one of them is zero.
+pub(crate) fn exchange(walls: &[CavityWall]) -> Vec<([usize; 2], f64)> {
+    let resistances: Vec<(usize, f64)> = walls
+        .iter()
+        .zip(cavity_resistances(walls))
+        .map(|(wall, resistance)| resistance / wall.area)
+        .enumerate()
+        .filter(|(_, resistance)| resistance.is_finite())
+        .collect();
+    let mut pairs = Vec::new();
+    for (position, &(i, of_i)) in resistances.iter().enumerate() {
+        for &(j, of_j) in &resistances[position + 1..] {
+            let others = resistances.iter().filter(|(k, _)| *k != i && *k != j);
+            let others: f64 = others.map(|(_, resistance)| 1.0 / resistance).sum();
+            // In this order, because the product of two very large resistances has no number.
+            let resistance = of_i + of_j + of_i * (of_j * others);
+            pairs.push(([i, j], 1.0 / resistance));
+        }
+    }
+    pairs
+}
+
+/// `1 / F` of every wall.
 ///
 /// With `p = A F / S` and `S = Σ A F`, Carroll's equation is `p (1 − p) = A / S`, and `1 / F = 1 − p`. So `p` is one of the two roots
 /// `(1 ∓ √(1 − 4 A / S)) / 2`, and `Σ p = 1` is one equation for `1 / S`. Only the largest wall can have the larger root.
-fn ways_to_the_centre(walls: &[CavityWall]) -> Vec<f64> {
+fn ways_to_the_others(walls: &[CavityWall]) -> Vec<f64> {
     let areas = || walls.iter().map(|wall| wall.area);
     let largest = areas().fold(0.0, f64::max);
     let Some(big) = areas().position(|area| area == largest) else {
@@ -128,7 +138,7 @@ mod tests {
             area,
             emissivity: 1.0,
         };
-        ways_to_the_centre(&areas.iter().map(wall).collect::<Vec<_>>())
+        ways_to_the_others(&areas.iter().map(wall).collect::<Vec<_>>())
     }
 
     /// The definition, `F = 1 / (1 − A F / Σ A F)`, for walls of any order and size.
@@ -178,38 +188,86 @@ mod tests {
         assert!(near[0] < 1e-5 && near[1] > 1.0 - 1e-5, "{near:?}");
     }
 
-    /// Evidence A: the two-surface enclosure. A rounding error in the areas does not matter.
+    fn wall(area: f64, emissivity: f64) -> CavityWall {
+        CavityWall { area, emissivity }
+    }
+
+    /// Evidence A: two walls exchange `σ (T₁⁴ − T₂⁴) / ((1 − ε₁) / (ε₁ A₁) + 1 / A + (1 − ε₂) / (ε₂ A₂))`, where `A` is the smaller area.
     #[test]
     fn two_walls() {
-        let wall = |area, emissivity| CavityWall { area, emissivity };
         for [one, other] in [
             [wall(1.0, 0.9), wall(1.0, 0.1)],
             [wall(0.01, 0.9), wall(0.1 * 0.1, 0.9)],
             [wall(3.0, 1.0), wall(0.2, 1.0)],
             [wall(1e-4, 0.3), wall(7.0, 0.8)],
         ] {
-            let found = cavity_emissivities(&[one, other]);
-            assert_eq!(found[0], found[1]);
-            let resistance = 1.0 / (found[0] * one.area) + 1.0 / (found[1] * other.area);
             let surface = |wall: CavityWall| (1.0 / wall.emissivity - 1.0) / wall.area;
             let expected = surface(one) + 1.0 / one.area.min(other.area) + surface(other);
-            assert!((resistance / expected - 1.0).abs() < 1e-14);
+            let found = exchange(&[one, other]);
+            assert_eq!((found.len(), found[0].0), (1, [0, 1]));
+            assert!((found[0].1 * expected - 1.0).abs() < 1e-14);
         }
-        // What a mirror gets, it sends back.
-        let mirror = [wall(1.0, 0.0), wall(2.0, 0.9)];
-        assert_eq!(cavity_emissivities(&mirror), [0.0, 0.0]);
-        assert_eq!(cavity_emissivities(&[wall(1.0, 0.0); 2]), [0.0, 0.0]);
+        // Nothing jumps where the other wall becomes the larger one.
+        let at = |ratio: f64| exchange(&[wall(1.0, 0.9), wall(ratio, 0.3)])[0].1;
+        for near in [1.0 - 1e-9, 1.0 + 1e-9] {
+            assert!((at(near) / at(1.0) - 1.0).abs() < 2e-9);
+        }
+    }
+
+    /// Evidence A: the star of the resistances, solved for its centre by hand, gives the same heat.
+    #[test]
+    fn pairs_replace_the_star() {
+        let walls = [
+            wall(3.0, 0.9),
+            wall(1.0, 0.05),
+            wall(2.5, 0.4),
+            wall(2.0, 1.0),
+        ];
+        let powers = [4.0, 1.0, 2.0, 7.0];
+        let weights: Vec<f64> = walls
+            .iter()
+            .zip(cavity_resistances(&walls))
+            .map(|(wall, resistance)| wall.area / resistance)
+            .collect();
+        let centre = weights.iter().zip(powers).map(|(g, p)| g * p).sum::<f64>()
+            / weights.iter().sum::<f64>();
+        let mut heat = [0.0; 4];
+        for ([i, j], area) in exchange(&walls) {
+            heat[i] += area * (powers[i] - powers[j]);
+            heat[j] -= area * (powers[i] - powers[j]);
+        }
+        for i in 0..4 {
+            let expected = weights[i] * (powers[i] - centre);
+            assert!((heat[i] - expected).abs() < 1e-14, "{} {expected}", heat[i]);
+        }
     }
 
     #[test]
     fn finishes_at_their_limits() {
-        let wall = |area, emissivity| CavityWall { area, emissivity };
-        assert_eq!(
-            cavity_emissivities(&[wall(5.0, 0.0), wall(1.0, 1.0), wall(1.0, 0.5)]),
-            [0.0, 1.0, 0.5]
-        );
-        let all = cavity_emissivities(&[wall(1.0, 1.0); 2]);
-        assert_eq!(all, [2.0, 2.0]);
-        assert!(cavity_emissivities(&[]).is_empty());
+        // A black wall around others: each of them sees only this wall, with its own emissivity.
+        let black = [wall(5.0, 1.0), wall(1.0, 0.3), wall(2.0, 0.5)];
+        assert_eq!(cavity_resistances(&black)[0], 0.0);
+        let found = exchange(&black);
+        for (pair, expected) in [([0, 1], 0.3), ([0, 2], 1.0), ([1, 2], 0.0)] {
+            let area = found.iter().find(|(walls, _)| *walls == pair).unwrap().1;
+            assert!((area - expected).abs() < 1e-15, "{pair:?} {area}");
+        }
+        // The limit of nearly black ones.
+        let nearly = exchange(&[wall(5.0, 1.0 - 1e-9), black[1], black[2]]);
+        for (near, limit) in nearly.iter().zip(&found) {
+            assert!((near.1 - limit.1).abs() < 1e-9);
+        }
+
+        // A mirror takes no part, the others still exchange heat.
+        let mirror = [wall(5.0, 0.0), wall(1.0, 1.0), wall(1.0, 0.5)];
+        assert_eq!(exchange(&mirror), [([1, 2], 1.0 / 3.0)]);
+        assert!(exchange(&[wall(1.0, 0.0); 3]).is_empty());
+        // Nor does one whose resistance is beyond all numbers, and none of these is NaN.
+        for emissivity in [1e-320, 1e-300, 1e-160] {
+            for (_, area) in exchange(&[wall(1.0, emissivity); 3]) {
+                assert!((0.0..1e-100).contains(&area), "{area}");
+            }
+        }
+        assert!(exchange(&[]).is_empty() && exchange(&black[..1]).is_empty());
     }
 }

@@ -15,7 +15,7 @@ pub(crate) const LARGEST_RAYLEIGH: f64 = 1e9;
 /// the derivatives of that flux with respect to the two temperatures.
 ///
 /// They agree only for a constant coefficient. The first describes the state, the others how the state
-/// reacts to a small change. Radiation is not included. For a surface in a cavity, `T_ambient` is the temperature of the cavity.
+/// reacts to a small change. Radiation is not included. For a surface in a cavity, `T_ambient` is the temperature of its air.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coefficient {
     /// Describes the state.
@@ -56,8 +56,8 @@ impl Coefficient {
     }
 }
 
-/// Radiation of a grey surface to large surroundings at the ambient temperature, or to the centre of a cavity with the emissivity that
-/// [`cavity_emissivities`](crate::cavity_emissivities) gives.
+/// Radiation of a grey surface to large surroundings at the ambient temperature. With an area in m² in place of the emissivity, the
+/// conductance in W/K between two walls that exchange `σ area (T_i⁴ − T_j⁴)`.
 pub(crate) fn radiation(emissivity: f64, surface: f64, ambient: f64) -> Coefficient {
     let factor = emissivity * STEFAN_BOLTZMANN;
     Coefficient {

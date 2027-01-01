@@ -64,58 +64,53 @@ A board on spacers in a closed housing gives its heat to the air and the walls i
 | Approach | For | Against |
 |---|---|---|
 | Inner surfaces face the room | no further node | the board is cooled by air that it never meets |
-| One node for the air, view factors between all pairs of walls | exact for the radiation | needs the geometry of the cavity, for a few percent |
-| **One node for air and radiation** | needs only areas, emissivities and the volume | one temperature for two things |
-| Two nodes, one for the air and one for the radiation | right also for walls of different finish, see the limits below | a second temperature that no thermometer shows |
+| One node for air and radiation | simple | radiation warms the air, which in reality lets it pass: 30 % too much heat for a painted board in a box of bare metal (*computed here*) |
+| **A node for the air, radiation between the walls from their areas** | needs only areas, emissivities and the volume | does not know which walls see each other |
+| The same with view factors | exact for the radiation | needs the geometry of the cavity |
 | Simulated flow | the film comes out | a model of its own for each device |
 
-**Our choice** is one node with the temperature $T_c$. Wall $i$ gives the heat
+**The air** has the temperature $T_c$ and takes $A_i\,h_i\,(T_i - T_c)$ from wall $i$. The film $h_i$ is the same as towards the room, with $T_c$ in place of $T_\infty$.
 
-$$A_i\,h_i\,(T_i - T_c) + \frac{A_i}{(1-\varepsilon_i)/\varepsilon_i + 1/F_i}\;\sigma\,(T_i^4 - T_c^4)$$
+**Radiation** goes from wall to wall. Each wall has the resistance
 
-to it. The film $h_i$ is the same as towards the room, with $T_c$ in place of $T_\infty$. The second term is the radiation: $(1-\varepsilon_i)/\varepsilon_i$ is the resistance of a grey surface, and $1/F_i$ that of the
-way to the centre of the cavity. For $F_i$ we use the mean radiant temperature of Carroll, as in the building simulation [EnergyPlus](references.md#energyplus-mrt). It follows from the areas of all surfaces:
+$$R_i = \frac{1}{A_i}\left(\frac{1-\varepsilon_i}{\varepsilon_i} + \frac{1}{F_i}\right)$$
+
+towards a radiant temperature that all walls share. The first term belongs to the grey surface, the second to the way to the others. What one wall gives, the others take, so this temperature follows from the walls and can be eliminated:
+
+$$q_{ij} = \frac{\sigma\,(T_i^4 - T_j^4)}{R_i + R_j + R_i R_j \sum_{k \ne i,j} 1/R_k} .$$
+
+For $F_i$ we use the mean radiant temperature of Carroll, as in the building simulation [EnergyPlus](references.md#energyplus-mrt). It needs the areas only:
 
 $$F_i = \frac{1}{1 - A_i F_i / \sum_j A_j F_j} .$$
 
-With $S = \sum_j A_j F_j$, each $1/F_i$ is $(1 \pm \sqrt{1 - 4A_i/S})/2$, where only the largest wall can have the minus sign. This leaves one equation for $S$, which the library solves by bisection (*derived here*). The usual
-iteration for the $F_i$ need not converge if the areas are very different. Two cases have no such solution:
+With $S = \sum_j A_j F_j$, each $1/F_i$ is $(1 \pm \sqrt{1 - 4A_i/S})/2$, where only the largest wall can have the minus sign. This leaves one equation for $S$, which the library solves by bisection (*derived here*), because the usual iteration for the
+$F_i$ need not converge. If one wall is as large as the others together, or larger, like a box around small bodies, $1/F$ is 0 for this wall and 1 for the others: they see nothing else.
 
-- **One wall is as large as the others together, or larger**, like a box around small bodies. Then $1/F$ is 0 for this wall and 1 for the others: they see nothing else.
-- **Two surfaces** exchange $\sigma\,(T_1^4 - T_2^4)/R$ with $R = \frac{1-\varepsilon_1}{\varepsilon_1 A_1} + \frac{1}{A} + \frac{1-\varepsilon_2}{\varepsilon_2 A_2}$, where $A$ is the smaller area. We divide $R$ at the centre in such a way that radiation
-  alone and equal films alone give the same $T_c$. Then air and radiation do not disturb each other.
+**How good is that?** Two walls, and bodies that see only a box of one temperature, are exact. Otherwise we compared the radiation of the walls with the exact radiosity from view factors, for random temperatures of all walls (*computed here*, root mean
+square over the walls, 300 cases each):
 
-**How good is that?** Two parallel plates, $1/(1/\varepsilon_1 + 1/\varepsilon_2 - 1)$, and a body in a box of one temperature are exact. For boxes with six walls at random temperatures we compared the heat of the walls with the
-exact radiosity from view factors (*computed here*, root mean square over the walls, 300 cases each):
+| Cavity | Emissivity | Median | Worst case |
+|---|---|---|---|
+| box 1 : 1 : 1 | any | 0.0 % | 0.0 % |
+| box 2 : 1.5 : 1 | 0.85 | 2.5 % | 4.1 % |
+| box 6 : 4 : 1 | 0.85 | 2.4 % | 7.3 % |
+| box 10 : 1 : 1 | 0.85 | 5.6 % | 9.6 % |
+| box 10 : 1 : 1 | each wall 0.1 or 0.9 | 3.0 % | 9.5 % |
+| wide board in the middle of a long box | board 0.9, box 0.1 | 1.4 % | 6.5 % |
+| the same | all 0.9 | 15 % | 38 % |
 
-| Edges of the box | Emissivity 0.05, median | 0.5 | 0.85 | 0.85, worst case |
-|---|---|---|---|---|
-| 1 : 1 : 1 | 0.0 % | 0.0 % | 0.0 % | 0.0 % |
-| 2 : 1.5 : 1 | 0.1 % | 1.4 % | 2.5 % | 4.1 % |
-| 6 : 4 : 1 | 0.1 % | 1.3 % | 2.4 % | 7.3 % |
-| 10 : 1 : 1 | 0.3 % | 3.1 % | 5.6 % | 9.6 % |
-
-The film in a closed box is not known that well.
+The last row is the weak point. The board hides the lower wall from the upper one, and the model lets them radiate to each other. The heat of the board itself is much better: if it is the hot part and the temperatures of the walls differ by up to a fifth of its
+distance from them, it is off by about 3 % at most. In the first three boxes, with a film and a way to the room, the temperatures of the walls were off by less than 1 % of the largest rise. The film in a closed box is not known that well.
 
 **Does it matter?** Less if the parts conduct well to the walls. In a computed chassis with boards in card guides, the boards were 63.1 K warmer than outside with all modes, and 66.2 K without air and radiation inside. With guides that do not
 conduct, it was 100.1 K, and 142.5 K without the radiation ([Smith et al., 1991](references.md#smith-1991)).
 
 **Limits of a cavity:**
 
-- **Narrow gaps conduct.** The films of the two walls in a row give $h/2$, and still air in a gap of width $s$ gives $k_\text{air}/s$. Below $s = 2k_\text{air}/h$ conduction wins. That is about 10 mm for 5 W/(m²K). Use a `conductance`
-  between the two walls there, or a given film. The library does not know the width and does not warn.
+- **Narrow gaps conduct.** The films of the two walls in a row give $h/2$, and still air in a gap of width $s$ gives $k_\text{air}/s$, with $k_\text{air}$ = 0.026 W/(m K). Below $s = 2k_\text{air}/h$, about 10 mm for 5 W/(m²K), conduction wins. Then give both walls of
+  the gap a `given` film of $2k_\text{air}/s$, which makes $k_\text{air}/s$ in a row: 17 W/(m²K) for 3 mm. The radiation stays as it is. The library does not know the width and does not warn.
 - **Horizontal layers and large boxes.** The correlation is that of a vertical wall in the open. Air over a warm floor circulates more, and air under a warm lid not at all. The range of the `factor` has to cover this, or the film is given.
-- **Too much heat with three or more surfaces.** In the centre, heat can change from the radiation to the air. In reality it cannot, because air is transparent. For a board in a box with a film of 4 W/(m²K) everywhere (*computed here*):
-
-  | Board and its emissivity | Box and its emissivity | Area of the box over that of the board | Too much heat |
-  |---|---|---|---|
-  | one, 0.9 | two halves, 0.9 | 5 | 0 % |
-  | one, 0.1 | two halves, 0.9 | 5 | 9 % |
-  | one, 0.9 | two halves, 0.1 | 5 | 30 % |
-  | two halves, 0.9 | one, 0.9 | 5 | 5 % |
-  | two halves, 0.9 | one, 0.9 | 1 | 17 % |
-
-  Painted parts in a box of bare metal are the worst of these cases. The range of a film covers such an error, but it always has the same sign: the parts inside come out too cold.
+- **A plate that divides a box** makes two cavities, one for each of its sides, if hardly any air passes.
 - **The air stores little.** Its heat capacity, with the density at the ambient temperature of the calibration and at constant pressure, is 1.2 J/K per litre.
 
 ## Solving the network
@@ -124,7 +119,7 @@ The steady state is found with Newton's method: the network is linearised at the
 kelvin, or by less than a millionth if rounding prevents a better balance. The linearisation uses the exact derivatives of convection and radiation. A step that makes the heat balance worse is shortened. Constant conductances need one step. A node that is connected to a neighbour ten million times better than to the
 surroundings is refused, because rounding would decide its temperature. Such nodes are one body and should be merged.
 
-The matrix of the derivatives is not symmetric if there is a cavity: the heat of a wall changes in one way with the temperature of the wall, and in another way with that of the cavity. In each column the diagonal still outweighs the rest, because what
+The matrix of the derivatives is not symmetric if there is a cavity: radiation and natural convection change in one way with the temperature of the warmer end, and in another way with that of the colder one. In each column the diagonal still outweighs the rest, because what
 leaves a node arrives in another one or in the room. So its factors $LU$ are stable without exchanging rows.
 
 **Natural convection** is the correlation of Churchill and Chu for laminar flow along a vertical wall, with the properties of dry air at 1 atm and the mean of wall and air temperature. Viscosity

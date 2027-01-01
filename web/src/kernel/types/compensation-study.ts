@@ -354,8 +354,8 @@ reference: string
  */
 export interface CompensationPlan {
 /**
- * Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: its temperature is a mean of air and
- * walls, which no thermometer shows.
+ * Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: a thermometer in its air also feels the
+ * radiation of the walls, so it is a lump with a surface of its own.
  */
 candidates: string[]
 conditions: Conditions
