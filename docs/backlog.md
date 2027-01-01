@@ -6,10 +6,9 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 5: browser studio
 
-### TV-027 The mean square of an error without its points
+### TV-027 Release 0.2.0
 
-`CompensationStudy` takes 10 s and more, since it evaluates 125 points for every state, estimator and device. The linear error is linear in the drift, so its mean square over the points is a quadratic form, which
-needs to be made once per device. Measure first where the time goes. Done when: the same numbers as today within the accuracy of the linearisation, in a fraction of the time, and release 0.2.0 is published, since the README describes `compensate` and 0.1.0 does not have it.
+The README describes `compensate`, and 0.1.0 does not have it.
 
 ### TV-028 The library in the browser
 

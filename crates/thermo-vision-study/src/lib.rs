@@ -18,6 +18,7 @@
 mod budget;
 mod compensation;
 mod known_loads;
+mod mean_square;
 mod placement;
 mod propagation;
 mod prospect;

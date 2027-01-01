@@ -115,7 +115,7 @@ The second question is how many thermometers it takes. Here the fit has six diff
 
 | Thermometers | Same runs as in the fit | New warm-up | New: left camera on or off | New: right camera on or off |
 |---|---|---|---|---|
-| left camera | 37.1 (52.0) | 25.6 (66.5) | 71.4 (114.9) | 37.2 (63.8) |
+| left camera | 37.1 (52.0) | 25.6 (66.4) | 71.4 (114.9) | 37.2 (63.8) |
 | both cameras | 12.3 (20.4) | 17.1 (26.9) | 20.7 (42.6) | 10.2 (20.7) |
 | both cameras, front of the bar on both sides | 2.1 (2.7) | 3.4 (4.9) | 1.6 (2.2) | 1.5 (2.3) |
 
@@ -207,6 +207,8 @@ A second table follows, for a correction from the nominal model alone. Read four
 
 What the scenario does not list stays as in the reference state of each drawn device. The runs are the same for all devices. The errors here are over all 125 points of the volume and one new run of each kind, for other random devices than in the tables above. So the numbers differ a little from those.
 
+The error without a correction is computed in full, the error with one to first order in the drift. That is good while heat turns the cameras by much less than the angle between their rays to a point. In the example, it changes the numbers by about 0.1 % at most. For a point hundreds of metres away with a baseline of 0.24 m, it is a few per cent, and for kilometres it is no longer usable.
+
 ## When does a memory pay?
 
 A thermometer and a deformation do not follow the same clock. In a steady state, one number may describe the device. During warm-up, the same reading occurs in a different state. The polynomial of [Adamczyk & Nimura (2024)](references.md#adamczyk-2024) is valid only in thermal equilibrium, as the authors state.
@@ -232,7 +234,7 @@ runs of all kinds have the [wider ranges from above](#how-good-is-it-under-new-c
 | warm-ups, nearly always the same | such warm-ups | left camera | 20.5 (35.0) | 12.1 (21.6) | **3.9 (4.2)** |
 | warm-ups, nearly always the same | such warm-ups | both cameras | 11.9 (20.4) | 4.8 (8.0) | **3.6 (4.1)** |
 | warm-ups, nearly always the same | such warm-ups | both cameras, right of the bar, board | 2.5 (2.9) | **1.5 (2.1)** | **1.6 (1.9)** |
-| warm-ups, nearly always the same | runs of all kinds | left camera | 37.8 (64.7) | 33.8 (61.6) | **10.9 (15.5)** |
+| warm-ups, nearly always the same | runs of all kinds | left camera | 37.8 (64.6) | 33.8 (61.6) | **10.9 (15.5)** |
 | warm-ups, nearly always the same | runs of all kinds | both cameras | 18.6 (43.0) | 28.3 (44.2) | **9.5 (14.1)** |
 | warm-ups, nearly always the same | runs of all kinds | both cameras, right of the bar, board | 5.6 (11.2) | 6.6 (10.8) | **2.5 (3.7)** |
 

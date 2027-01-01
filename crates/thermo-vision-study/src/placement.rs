@@ -1,6 +1,7 @@
 use nalgebra::Point3;
 use serde::Serialize;
 
+use crate::mean_square::MeanSquare;
 use crate::{CompensationError, DriftEstimator, Judgement, ObservedState, StereoPair};
 
 /// Which thermometers are worth having: a list in the order of their use.
@@ -65,7 +66,8 @@ impl Placement {
         }
         // All thermometers together, so that every reading of every state is checked: a set would hide the others.
         let all = DriftEstimator::fit(fit, noise)?;
-        Judgement::new(pair, &all, judge, points, noise)?;
+        let Judgement { before, .. } = Judgement::new(pair, &all, judge, points, noise)?;
+        let mean_square = MeanSquare::new(pair, points)?;
         let mut left: Vec<usize> = (given..all.per_kelvin().len()).collect();
         let mut chosen: Vec<usize> = (0..given).collect();
         let mut steps = Vec::new();
@@ -77,7 +79,8 @@ impl Placement {
                     states.iter().map(|state| state.only(&chosen)).collect()
                 };
                 let estimator = DriftEstimator::fit(&only(fit)?, noise)?;
-                let judgement = Judgement::new(pair, &estimator, &only(judge)?, points, noise)?;
+                let judgement =
+                    Judgement::after(before, &mean_square, &estimator, &only(judge)?, noise)?;
                 chosen.pop();
                 let error = |judgement: &Judgement| judgement.remaining().norm();
                 if best.is_none_or(|(_, step)| error(&judgement) < error(&step.judgement)) {
