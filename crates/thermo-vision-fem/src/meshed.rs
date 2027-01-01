@@ -1,0 +1,665 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use thermo_fem::element::quadrature::TET_14;
+use thermo_fem::element::{ReferenceElement, TET4_FACES, Tet10, map_volume};
+use thermo_fem::material::{Conductivity, Elasticity, Expansion, MaterialError};
+use thermo_fem::mesh::{Elements, Mesh, MeshData, Region, Surface, Triangles};
+use thermo_fem::surface::SurfaceView;
+use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Material, NodeBody, Quantity};
+
+use crate::map::material_of;
+use crate::{FemError, MeshMap, Place};
+
+/// Names of the three nodes that hold the mesh. No mesh file gives such names by accident.
+pub(crate) const HOLDS: [&str; 3] = [
+    "thermo-vision: held fixed",
+    "thermo-vision: held across the first edge",
+    "thermo-vision: held out of the plane",
+];
+
+/// A device in its mesh: every element of the description has found its place.
+#[derive(Debug, Clone)]
+pub struct MeshedDevice<'d> {
+    pub(crate) device: &'d Device,
+    pub(crate) mesh_frame: String,
+    /// Separated at the joints, and with the nodes that hold it.
+    pub(crate) mesh: Mesh,
+    pub(crate) solids: BTreeMap<String, Solid>,
+    pub(crate) films: Vec<FilmPlace<'d>>,
+    pub(crate) joints: Vec<JointPlace<'d>>,
+    /// In the order of the heat sources of the device.
+    pub(crate) sources: Vec<SourceOn>,
+    /// Ids of the nodes that have a place, in the order of the device, each with the weights of a mean value.
+    pub(crate) nodes: Vec<(String, Mean)>,
+    /// Ids and surfaces of the frames that have a place, in the order of the device.
+    pub(crate) frames: Vec<(String, String)>,
+    sizes: Vec<SizeCheck>,
+    seamless: Vec<[String; 2]>,
+}
+
+/// Material of a region.
+#[derive(Debug, Clone)]
+pub(crate) struct Solid {
+    pub(crate) conductivity: Conductivity,
+    pub(crate) elasticity: Elasticity,
+    pub(crate) expansion: Expansion,
+}
+
+/// A surface between two parts at which the temperature jumps.
+#[derive(Debug, Clone)]
+pub(crate) struct JointPlace<'d> {
+    pub(crate) coupling: &'d Coupling,
+    pub(crate) surface: String,
+    /// Conductance per area in W/(m² K).
+    pub(crate) conductance: f64,
+    pub(crate) sides: [Mean; 2],
+}
+
+/// A surface that gives heat to the surroundings.
+#[derive(Debug, Clone)]
+pub(crate) struct FilmPlace<'d> {
+    pub(crate) coupling: &'d Coupling,
+    pub(crate) surface: String,
+    pub(crate) law: Law<'d>,
+    /// Zero if it does not radiate.
+    pub(crate) emissivity: f64,
+    pub(crate) mean: Mean,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Law<'d> {
+    /// A coefficient in W/(m² K).
+    Constant(f64),
+    Film(&'d Film),
+}
+
+/// Where a heat source is, and its volume in m³ or area in m².
+#[derive(Debug, Clone)]
+pub(crate) struct SourceOn {
+    pub(crate) place: Place,
+    pub(crate) size: f64,
+}
+
+/// Nodes of the mesh with weights that add up to one.
+#[derive(Debug, Clone)]
+pub(crate) struct Mean(Vec<(usize, f64)>);
+
+impl Mean {
+    fn new(mut weights: Vec<(usize, f64)>, size: f64) -> Self {
+        weights.iter_mut().for_each(|(_, weight)| *weight /= size);
+        Self(weights)
+    }
+
+    fn over(view: &SurfaceView<'_>) -> Self {
+        let weights = view.nodal_weights();
+        let area = weights.iter().map(|(_, weight)| weight).sum();
+        Self::new(weights, area)
+    }
+
+    pub(crate) fn of(&self, field: &[f64]) -> f64 {
+        self.0
+            .iter()
+            .map(|&(node, weight)| weight * field[node])
+            .sum()
+    }
+}
+
+/// A size that both the description of the device and the mesh have.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct SizeCheck {
+    /// `part` for a volume in m³, `coupling` for an area in m².
+    pub element: &'static str,
+    /// Id of the element.
+    pub id: String,
+    /// The size in the description.
+    pub described: f64,
+    /// The size in the mesh, which the results use.
+    pub meshed: f64,
+}
+
+impl<'d> MeshedDevice<'d> {
+    /// Finds the place of every element of a device in a mesh.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`MeshMap::check`], and every variant of [`FemError`] that names an element or the mesh.
+    pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
+        map.check(device)?;
+        let manifest = device.manifest();
+        let (couplings, joints): (Vec<_>, Vec<_>) = map
+            .couplings
+            .iter()
+            .filter_map(|entry| {
+                let mut all = manifest.thermal.couplings.iter();
+                let coupling = all.find(|coupling| coupling.id() == entry.coupling)?;
+                Some((coupling, entry.surface.as_str()))
+            })
+            .partition(|(coupling, _)| [coupling.ends().0, coupling.ends().1].contains(&AMBIENT));
+        for (coupling, name) in couplings.iter().chain(&joints) {
+            let surface = find_surface(mesh, "coupling", coupling.id(), name)?;
+            let outside = surface
+                .facets()
+                .iter()
+                .all(|facet| facet.opposite.is_none());
+            let inside = surface.facets().iter().all(|facet| {
+                let regions = mesh.element_regions();
+                let region = |face: thermo_fem::mesh::Face| regions[face.element];
+                let other = facet.opposite.map(region);
+                other.is_some_and(|other| other != region(facet.face))
+            });
+            let with_ambient = [coupling.ends().0, coupling.ends().1].contains(&AMBIENT);
+            if (with_ambient && !outside) || (!with_ambient && !inside) {
+                return Err(FemError::WrongSide {
+                    coupling: coupling.id().to_owned(),
+                    surface: (*name).to_owned(),
+                    place: if with_ambient {
+                        "on the outside"
+                    } else {
+                        "between two parts"
+                    },
+                });
+            }
+        }
+
+        check_parts(device, map, mesh)?;
+        no_common_faces(mesh, couplings.iter().chain(&joints))?;
+
+        let names: Vec<&str> = joints.iter().map(|(_, surface)| *surface).collect();
+        let mesh = held(mesh)?;
+        let mesh = if names.is_empty() {
+            mesh
+        } else {
+            mesh.split(&names)?
+        };
+        let mut meshed = Self {
+            device,
+            mesh_frame: map.mesh_frame.clone(),
+            solids: BTreeMap::new(),
+            films: Vec::new(),
+            joints: Vec::new(),
+            sources: Vec::new(),
+            nodes: Vec::new(),
+            frames: Vec::new(),
+            sizes: Vec::new(),
+            seamless: Vec::new(),
+            mesh,
+        };
+        meshed.parts(map)?;
+        for (coupling, surface) in couplings {
+            let area = meshed.area(coupling, surface)?;
+            let (law, emissivity) = match coupling {
+                Coupling::Surface {
+                    film, emissivity, ..
+                } => (Law::Film(film), emissivity.value),
+                other => (Law::Constant(per_area(other, area)), 0.0),
+            };
+            meshed.films.push(FilmPlace {
+                coupling,
+                surface: surface.to_owned(),
+                law,
+                emissivity,
+                mean: surface_mean(&meshed.mesh, "coupling", coupling.id(), surface)?,
+            });
+        }
+        for (coupling, surface) in joints {
+            let area = meshed.area(coupling, surface)?;
+            let view = view(&meshed.mesh, "coupling", coupling.id(), surface)?;
+            let other = view.opposite();
+            let other = other.expect("a surface between two parts has two sides");
+            meshed.joints.push(JointPlace {
+                coupling,
+                surface: surface.to_owned(),
+                conductance: per_area(coupling, area),
+                sides: [Mean::over(&view), Mean::over(&other)],
+            });
+        }
+        meshed.places(map)?;
+        meshed.seamless = seamless(&meshed.mesh, map);
+        Ok(meshed)
+    }
+
+    /// The volumes of parts and the areas of couplings, as described and in the mesh. The results use those of the mesh.
+    /// A large difference means that the map or one of the two is wrong, for example in its units.
+    #[must_use]
+    pub fn sizes(&self) -> &[SizeCheck] {
+        &self.sizes
+    }
+
+    /// Pairs of parts that share faces without a coupling there. Heat crosses these faces without any resistance.
+    #[must_use]
+    pub fn seamless(&self) -> &[[String; 2]] {
+        &self.seamless
+    }
+
+    fn parts(&mut self, map: &MeshMap) -> Result<(), FemError> {
+        for entry in &map.parts {
+            let region = find_region(&self.mesh, "part", &entry.part, &entry.region)?;
+            let meshed = self.mesh.volume(region);
+            let material = material_of(self.device, &entry.part);
+            let material = material.expect("the map was checked, so the part has a material");
+            let solid = solid(material).map_err(|error| FemError::Material {
+                region: entry.region.clone(),
+                error,
+            })?;
+            self.solids.insert(entry.region.clone(), solid);
+            let mut parts = self.device.manifest().parts.iter();
+            let part = parts.find(|part| part.id == entry.part);
+            self.sizes.extend(part.map(|part| SizeCheck {
+                element: "part",
+                id: part.id.clone(),
+                described: part.shape.volume(),
+                meshed,
+            }));
+        }
+        let mut regions = self.mesh.regions().iter().map(Region::name);
+        match regions.find(|region| !self.solids.contains_key(*region)) {
+            Some(region) => Err(FemError::RegionWithoutPart {
+                region: region.to_owned(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// The area of a coupling in the mesh, noted beside the described one.
+    fn area(&mut self, coupling: &Coupling, surface: &str) -> Result<f64, FemError> {
+        let meshed = self.mesh.area(find_surface(
+            &self.mesh,
+            "coupling",
+            coupling.id(),
+            surface,
+        )?);
+        if let Coupling::Surface { area, .. } | Coupling::Contact { area, .. } = coupling {
+            self.sizes.push(SizeCheck {
+                element: "coupling",
+                id: coupling.id().to_owned(),
+                described: *area,
+                meshed,
+            });
+        }
+        Ok(meshed)
+    }
+
+    fn places(&mut self, map: &MeshMap) -> Result<(), FemError> {
+        let thermal = &self.device.manifest().thermal;
+        for source in &thermal.sources {
+            let entry = map.sources.iter().find(|entry| entry.source == source.id);
+            let place = &entry
+                .expect("the map was checked, so each source has a place")
+                .place;
+            let size = match place {
+                Place::Region { name } => {
+                    let region = find_region(&self.mesh, "heat source", &source.id, name)?;
+                    self.mesh.volume(region)
+                }
+                Place::Surface { name } => {
+                    self.mesh
+                        .area(self.one_sided("heat source", &source.id, name)?)
+                }
+            };
+            let place = place.clone();
+            self.sources.push(SourceOn { place, size });
+        }
+        for node in &thermal.nodes {
+            let Some(entry) = map.nodes.iter().find(|entry| entry.node == node.id) else {
+                continue;
+            };
+            let mean = match &entry.place {
+                Place::Region { name } => {
+                    region_mean(&self.mesh, find_region(&self.mesh, "node", &node.id, name)?)
+                }
+                Place::Surface { name } => {
+                    self.one_sided("node", &node.id, name)?;
+                    surface_mean(&self.mesh, "node", &node.id, name)?
+                }
+            };
+            self.nodes.push((node.id.clone(), mean));
+        }
+        let mechanics = self.device.manifest().mechanics.iter();
+        for frame in mechanics.flat_map(|mechanics| &mechanics.frames) {
+            if let Some(entry) = map.frames.iter().find(|entry| entry.frame == frame.id) {
+                find_surface(&self.mesh, "frame", &frame.id, &entry.surface)?;
+                view(&self.mesh, "frame", &frame.id, &entry.surface)?;
+                self.frames.push((frame.id.clone(), entry.surface.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// A surface that has one temperature at each of its points.
+    fn one_sided(&self, element: &'static str, id: &str, name: &str) -> Result<&Surface, FemError> {
+        let surface = find_surface(&self.mesh, element, id, name)?;
+        // A surface may overlap with a joint of another name.
+        let mut joints = self
+            .mesh
+            .surfaces()
+            .iter()
+            .filter(|s| self.mesh.is_split(s));
+        let faces: BTreeSet<_> = surface.facets().iter().map(key).collect();
+        if joints.any(|joint| {
+            joint
+                .facets()
+                .iter()
+                .any(|facet| faces.contains(&key(facet)))
+        }) {
+            return Err(FemError::TwoSides {
+                element,
+                id: id.to_owned(),
+                surface: name.to_owned(),
+            });
+        }
+        Ok(surface)
+    }
+}
+
+/// A face belongs to one coupling at most, whatever the names of its surfaces.
+fn no_common_faces<'a>(
+    mesh: &Mesh,
+    couplings: impl Iterator<Item = &'a (&'a Coupling, &'a str)>,
+) -> Result<(), FemError> {
+    let mut owners = BTreeMap::new();
+    for (coupling, name) in couplings {
+        for facet in find_surface(mesh, "coupling", coupling.id(), name)?.facets() {
+            if let Some(first) = owners.insert(key(facet), coupling.id())
+                && first != coupling.id()
+            {
+                return Err(FemError::CommonFaces {
+                    first: first.to_owned(),
+                    second: coupling.id().to_owned(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Each place has to lie on the parts that the element belongs to. Otherwise two swapped names would give a wrong result without a
+/// word.
+fn check_parts(device: &Device, map: &MeshMap, mesh: &Mesh) -> Result<(), FemError> {
+    for entry in &map.parts {
+        find_region(mesh, "part", &entry.part, &entry.region)?;
+    }
+    let manifest = device.manifest();
+    let thermal = &manifest.thermal;
+    // A lump, such as a circuit board, belongs to no part.
+    let part_of = |node: &str| {
+        let node = thermal.nodes.iter().find(|known| known.id == node)?;
+        match &node.body {
+            NodeBody::Part { part, .. } => Some(part.as_str()),
+            NodeBody::Lump { .. } => None,
+        }
+    };
+    let check = |element: &'static str, id: &str, parts: &[Option<&str>], place: &Place| {
+        let touched: Vec<Vec<usize>> = match place {
+            Place::Region { name } => {
+                find_region(mesh, element, id, name)?;
+                let position = mesh
+                    .regions()
+                    .iter()
+                    .position(|region| region.name() == name);
+                vec![position.into_iter().collect()]
+            }
+            Place::Surface { name } => {
+                let region = |face: thermo_fem::mesh::Face| mesh.element_regions()[face.element];
+                let facets = find_surface(mesh, element, id, name)?.facets().iter();
+                let sides = |facet: &thermo_fem::mesh::Facet| {
+                    [Some(facet.face), facet.opposite]
+                        .into_iter()
+                        .flatten()
+                        .map(region)
+                        .collect()
+                };
+                facets.map(sides).collect()
+            }
+        };
+        for part in parts.iter().flatten() {
+            let entry = map.parts.iter().find(|entry| entry.part == *part);
+            let in_mesh =
+                |region: &Region| entry.is_some_and(|entry| entry.region == region.name());
+            let region = mesh.regions().iter().position(in_mesh);
+            let everywhere = |region| touched.iter().all(|sides| sides.contains(&region));
+            if !region.is_some_and(everywhere) {
+                let (Place::Region { name } | Place::Surface { name }) = place;
+                return Err(FemError::OtherPart {
+                    element,
+                    id: id.to_owned(),
+                    part: (*part).to_owned(),
+                    name: name.clone(),
+                });
+            }
+        }
+        Ok(())
+    };
+    let surface = |name: &str| Place::Surface {
+        name: name.to_owned(),
+    };
+    for entry in &map.couplings {
+        let mut all = thermal.couplings.iter();
+        if let Some(coupling) = all.find(|coupling| coupling.id() == entry.coupling) {
+            let (a, b) = coupling.ends();
+            let different = part_of(a).is_some_and(|a| part_of(b).is_some_and(|b| a != b));
+            if a != AMBIENT && b != AMBIENT && !different {
+                return Err(FemError::NotBetweenParts {
+                    coupling: entry.coupling.clone(),
+                });
+            }
+            check(
+                "coupling",
+                &entry.coupling,
+                &[part_of(a), part_of(b)],
+                &surface(&entry.surface),
+            )?;
+        }
+    }
+    for entry in &map.sources {
+        let source = thermal
+            .sources
+            .iter()
+            .find(|source| source.id == entry.source);
+        let part = source.and_then(|source| part_of(&source.node));
+        check("heat source", &entry.source, &[part], &entry.place)?;
+    }
+    for entry in &map.nodes {
+        check("node", &entry.node, &[part_of(&entry.node)], &entry.place)?;
+    }
+    for entry in &map.frames {
+        let mut frames = manifest
+            .mechanics
+            .iter()
+            .flat_map(|mechanics| &mechanics.frames);
+        let part = frames
+            .find(|frame| frame.id == entry.frame)
+            .map(|frame| frame.part.as_str());
+        check("frame", &entry.frame, &[part], &surface(&entry.surface))?;
+    }
+    Ok(())
+}
+
+/// A facet, whichever of its sides comes first.
+fn key(facet: &thermo_fem::mesh::Facet) -> [Option<(usize, usize)>; 2] {
+    let face = |face: thermo_fem::mesh::Face| (face.element, face.local);
+    let mut sides = [Some(face(facet.face)), facet.opposite.map(face)];
+    sides.sort_unstable();
+    sides
+}
+
+/// Conductance per area in W/(m² K) of a coupling that has no film.
+fn per_area(coupling: &Coupling, area: f64) -> f64 {
+    match coupling {
+        Coupling::Contact { coefficient, .. } => coefficient.value,
+        Coupling::Conductance { conductance, .. } => conductance.value / area,
+        Coupling::Conduction { .. } | Coupling::Surface { .. } => {
+            unreachable!("conduction has no surface, and a film is not a constant")
+        }
+    }
+}
+
+fn solid(material: &Material) -> Result<Solid, MaterialError> {
+    let value = |quantity: &Option<Quantity>| {
+        let quantity = quantity.as_ref();
+        quantity
+            .expect("the map was checked, so the material is complete")
+            .value
+    };
+    Ok(Solid {
+        conductivity: Conductivity::isotropic(value(&material.conductivity))?,
+        elasticity: Elasticity::isotropic(
+            value(&material.elastic_modulus),
+            value(&material.poisson_ratio),
+        )?,
+        expansion: Expansion::isotropic(value(&material.expansion))?,
+    })
+}
+
+fn find_region<'m>(
+    mesh: &'m Mesh,
+    element: &'static str,
+    id: &str,
+    name: &str,
+) -> Result<&'m Region, FemError> {
+    mesh.region(name).ok_or_else(|| FemError::NotInMesh {
+        element,
+        id: id.to_owned(),
+        kind: "region",
+        name: name.to_owned(),
+    })
+}
+
+fn find_surface<'m>(
+    mesh: &'m Mesh,
+    element: &'static str,
+    id: &str,
+    name: &str,
+) -> Result<&'m Surface, FemError> {
+    mesh.surface(name).ok_or_else(|| FemError::NotInMesh {
+        element,
+        id: id.to_owned(),
+        kind: "surface",
+        name: name.to_owned(),
+    })
+}
+
+/// A surface of which fields can be evaluated.
+pub(crate) fn view<'m>(
+    mesh: &'m Mesh,
+    element: &'static str,
+    id: &str,
+    name: &str,
+) -> Result<SurfaceView<'m>, FemError> {
+    SurfaceView::new(mesh, name).map_err(|error| FemError::Surface {
+        element,
+        id: id.to_owned(),
+        error,
+    })
+}
+
+fn surface_mean(
+    mesh: &Mesh,
+    element: &'static str,
+    id: &str,
+    name: &str,
+) -> Result<Mean, FemError> {
+    Ok(Mean::over(&view(mesh, element, id, name)?))
+}
+
+/// Integrates the shape functions over the region.
+fn region_mean(mesh: &Mesh, region: &Region) -> Mean {
+    let mut weights: BTreeMap<usize, f64> = BTreeMap::new();
+    let mut volume = 0.0;
+    if let Elements::Tet10(all) = mesh.elements() {
+        for &element in region.elements() {
+            let nodes = all[element];
+            let corners = nodes.map(|node| mesh.nodes()[node]);
+            for point in TET_14.points {
+                let map = map_volume::<Tet10, 10>(&corners, point.xi);
+                let measure = map.expect("a mesh has no folded element").determinant * point.weight;
+                volume += measure;
+                for (node, shape) in nodes.into_iter().zip(Tet10::values(point.xi)) {
+                    *weights.entry(node).or_default() += measure * shape;
+                }
+            }
+        }
+    }
+    Mean::new(weights.into_iter().collect(), volume)
+}
+
+/// The mesh with three named nodes, far apart, that can hold it without a force.
+fn held(mesh: &Mesh) -> Result<Mesh, FemError> {
+    let Elements::Tet10(elements) = mesh.elements() else {
+        return Err(FemError::LinearElements);
+    };
+    let surfaces = mesh.surfaces().iter().map(|surface| {
+        let triangle = |facet: &thermo_fem::mesh::Facet| {
+            let mut nodes = [0; 6];
+            let mut of_face = mesh.face_nodes(facet.face);
+            nodes.fill_with(|| of_face.next().expect("a quadratic face has six nodes"));
+            nodes
+        };
+        let triangles = surface.facets().iter().map(triangle).collect();
+        (surface.name().to_owned(), Triangles::Tri6(triangles))
+    });
+    let sets = mesh.node_sets().iter();
+    let holds = HOLDS.into_iter().zip(three_nodes(mesh.nodes()));
+    Ok(Mesh::new(MeshData {
+        nodes: mesh.nodes().to_vec(),
+        node_tags: mesh.node_tags().to_vec(),
+        elements: Elements::Tet10(elements.clone()),
+        element_tags: mesh.element_tags().to_vec(),
+        regions: mesh
+            .regions()
+            .iter()
+            .map(|region| (region.name().to_owned(), region.elements().to_vec()))
+            .collect(),
+        surfaces: surfaces.collect(),
+        node_sets: sets
+            .map(|set| (set.name().to_owned(), set.nodes().to_vec()))
+            .chain(holds.map(|(name, node)| (name.to_owned(), vec![node])))
+            .collect(),
+    })?)
+}
+
+/// Three nodes that span a large triangle.
+fn three_nodes(nodes: &[[f64; 3]]) -> [usize; 3] {
+    let farthest = |distance: &dyn Fn(nalgebra::Vector3<f64>) -> f64| {
+        let mut best = (0, f64::NEG_INFINITY);
+        for (i, &node) in nodes.iter().enumerate() {
+            let distance = distance(node.into());
+            if distance > best.1 {
+                best = (i, distance);
+            }
+        }
+        best.0
+    };
+    let at = |node: usize| nalgebra::Vector3::from(nodes[node]);
+    let origin = at(0);
+    let first = farthest(&|x| (x - origin).norm_squared());
+    let second = farthest(&|x| (x - at(first)).norm_squared());
+    let edge = at(second) - at(first);
+    let third = farthest(&|x| edge.cross(&(x - at(first))).norm_squared());
+    [first, second, third]
+}
+
+/// Pairs of parts with common faces after the mesh has been separated.
+fn seamless(mesh: &Mesh, map: &MeshMap) -> Vec<[String; 2]> {
+    let mut owners: BTreeMap<[usize; 3], usize> = BTreeMap::new();
+    let mut pairs = BTreeSet::new();
+    for element in 0..mesh.elements().len() {
+        let nodes = mesh.elements().nodes(element);
+        let region = mesh.element_regions()[element];
+        for face in TET4_FACES {
+            let mut corners = face.map(|corner| nodes[corner]);
+            corners.sort_unstable();
+            if let Some(other) = owners.insert(corners, region)
+                && other != region
+            {
+                pairs.insert([region.min(other), region.max(other)]);
+            }
+        }
+    }
+    let part = |region: usize| {
+        let name = mesh.regions()[region].name();
+        let entry = map.parts.iter().find(|entry| entry.region == name);
+        entry.map_or_else(|| name.to_owned(), |entry| entry.part.clone())
+    };
+    pairs.into_iter().map(|pair| pair.map(part)).collect()
+}

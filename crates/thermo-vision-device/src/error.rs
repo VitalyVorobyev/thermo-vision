@@ -172,6 +172,22 @@ pub enum Problem {
         /// Id of the base frame.
         base: String,
     },
+    /// An element of the device is neither in the mesh nor left out on purpose.
+    #[error("the {kind} `{id}` has no place, and is not in `left_out` either")]
+    NoPlace {
+        /// What it is, for example `part` or `heat source`.
+        kind: &'static str,
+        /// Its id.
+        id: String,
+    },
+    /// Two elements have the same region or surface of the mesh.
+    #[error("another element has the {kind} `{name}` already")]
+    PlaceTaken {
+        /// `region` or `surface`.
+        kind: &'static str,
+        /// Its name in the mesh.
+        name: String,
+    },
     /// Links and closed joints form a ring, so the shape depends on forces.
     #[error("{}", closed_loop(.parts, .links, .joints))]
     ClosedLoop {

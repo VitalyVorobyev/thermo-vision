@@ -90,7 +90,7 @@ nodes, the direction from one to the other, and the height of the bond as `inter
 runs along it. For a plate, enter $E/(1-\nu)$; the way may then have any direction. Both frames must lie in the layers. The heat capacity still follows from the one material of the part.
 
 Links and joints must form a tree, for the [reasons given earlier](deformation.md#approaches). A part that is held twice closes a loop, and the library names its parts and joints and stops.
-There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs a finite element model. All frames of one part must be
+There are two ways out. A joint that carries no load, such as a slot, can be marked as `released`. Its frames must still coincide in the reference state, to 10 µm and 10 µrad. If all joints do carry load, the device needs [finite elements](mesh.md). All frames of one part must be
 linked with each other, because otherwise a plate on two posts would look like the ends of two separate branches.
 
 ## Cameras

@@ -1,0 +1,252 @@
+{
+  "$defs": {
+    "CouplingPlace": {
+      "additionalProperties": false,
+      "description": "The surface of a coupling.",
+      "properties": {
+        "coupling": {
+          "description": "Id of the coupling.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Name of the surface.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "coupling",
+        "surface"
+      ],
+      "type": "object"
+    },
+    "FramePlace": {
+      "additionalProperties": false,
+      "description": "The face with which a frame moves.",
+      "properties": {
+        "frame": {
+          "description": "Id of the frame.",
+          "type": "string"
+        },
+        "surface": {
+          "description": "Name of the surface. The frame follows the rigid motion that fits best to this surface. It need not lie in it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "frame",
+        "surface"
+      ],
+      "type": "object"
+    },
+    "LeftOut": {
+      "additionalProperties": false,
+      "description": "Elements of a device that are not in the mesh. They have no effect, and results do not contain them.",
+      "properties": {
+        "couplings": {
+          "default": [],
+          "description": "Ids of couplings.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "frames": {
+          "default": [],
+          "description": "Ids of frames.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "default": [],
+          "description": "Ids of nodes.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parts": {
+          "default": [],
+          "description": "Ids of parts.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "NodePlace": {
+      "additionalProperties": false,
+      "description": "The region or surface whose mean temperature a node stands for.",
+      "properties": {
+        "node": {
+          "description": "Id of the node.",
+          "type": "string"
+        },
+        "place": {
+          "$ref": "#/$defs/Place",
+          "description": "The region or surface."
+        }
+      },
+      "required": [
+        "node",
+        "place"
+      ],
+      "type": "object"
+    },
+    "PartPlace": {
+      "additionalProperties": false,
+      "description": "The region of a part.",
+      "properties": {
+        "part": {
+          "description": "Id of the part.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Name of the region.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part",
+        "region"
+      ],
+      "type": "object"
+    },
+    "Place": {
+      "description": "A group of the mesh.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A volume.",
+          "properties": {
+            "kind": {
+              "const": "region",
+              "type": "string"
+            },
+            "name": {
+              "description": "Name of the region.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A surface.",
+          "properties": {
+            "kind": {
+              "const": "surface",
+              "type": "string"
+            },
+            "name": {
+              "description": "Name of the surface.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SourcePlace": {
+      "additionalProperties": false,
+      "description": "Where a heat source releases its power, evenly over the volume or the area.",
+      "properties": {
+        "place": {
+          "$ref": "#/$defs/Place",
+          "description": "The region or surface."
+        },
+        "source": {
+          "description": "Id of the heat source.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "place"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Where the elements of a device are in a mesh.\n\nThe map contains no physical value: these are all in the description of the device. Regions and surfaces are\ngiven by their names in the mesh. What has no place must be listed in `left_out`.",
+  "properties": {
+    "couplings": {
+      "description": "The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the\nsurroundings needs a surface on the outside, one between two nodes a surface between two regions.",
+      "items": {
+        "$ref": "#/$defs/CouplingPlace"
+      },
+      "type": "array"
+    },
+    "frames": {
+      "description": "The faces with which the frames move.",
+      "items": {
+        "$ref": "#/$defs/FramePlace"
+      },
+      "type": "array"
+    },
+    "left_out": {
+      "$ref": "#/$defs/LeftOut",
+      "default": {
+        "couplings": [],
+        "frames": [],
+        "nodes": [],
+        "parts": []
+      },
+      "description": "Elements of the device that are not in the mesh."
+    },
+    "mesh_frame": {
+      "description": "Id of the frame whose axes are those of the mesh, and whose origin is the origin of the mesh.",
+      "type": "string"
+    },
+    "nodes": {
+      "description": "The places whose mean temperatures the nodes stand for.",
+      "items": {
+        "$ref": "#/$defs/NodePlace"
+      },
+      "type": "array"
+    },
+    "parts": {
+      "description": "The region of each part.",
+      "items": {
+        "$ref": "#/$defs/PartPlace"
+      },
+      "type": "array"
+    },
+    "sources": {
+      "description": "Where each heat source releases its power.",
+      "items": {
+        "$ref": "#/$defs/SourcePlace"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "Version of the document format.",
+      "maximum": 1,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "mesh_frame",
+    "parts",
+    "couplings",
+    "sources",
+    "nodes",
+    "frames"
+  ],
+  "title": "MeshMap",
+  "type": "object"
+}

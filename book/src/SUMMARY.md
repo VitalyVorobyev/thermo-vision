@@ -12,6 +12,7 @@
 - [Deformation](deformation.md)
 - [The pose of a mounting face](mount-pose.md)
 - [The linear thermal response](response.md)
+- [Finite elements for a closed frame](mesh.md)
 
 # From motion to measurement
 
