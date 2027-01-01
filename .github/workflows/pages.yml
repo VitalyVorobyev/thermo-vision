@@ -1,9 +1,9 @@
-name: Book (GitHub Pages)
+name: Site (GitHub Pages)
 
 on:
   push:
     branches: [main]
-    paths: ["book/**", ".github/workflows/pages.yml", ".github/actions/**"]
+    paths: ["book/**", "web/**", "crates/**", "examples/**", "schemas/**", "Cargo.lock", "scripts/**", ".github/workflows/pages.yml", ".github/actions/**"]
   workflow_dispatch:
 
 permissions: {}
@@ -15,18 +15,31 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       pages: read
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/book-tools
-      - run: mdbook build book
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: web/package.json
+      - run: bun install --frozen-lockfile && bunx playwright install --with-deps chromium
+        working-directory: web
+      - run: scripts/gates.sh web book
+      - run: scripts/site.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: book/book
+          path: target/site/thermo-vision
 
   deploy:
     needs: build

@@ -7,6 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import type { BudgetReport } from "../src/kernel/types/budget-report";
+import type { CompensationStudy } from "../src/kernel/types/compensation-study";
 import type { Manifest } from "../src/kernel/types/device-manifest";
 import type { Scenario } from "../src/kernel/types/scenario";
 import type { WarmUp } from "../src/kernel/types/warm-up";
@@ -90,7 +91,7 @@ async function compare(page: Page) {
 }
 
 test("the page shows the numbers of the program, and follows a change without a button", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await compare(page);
   const first = await page.getByTestId("error").textContent();
   await field(page, "Room").fill("27.5");
@@ -101,7 +102,7 @@ test("the page shows the numbers of the program, and follows a change without a 
 });
 
 test("the error over time is that of the program", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await field(page, "Room").fill("29");
   await page.getByRole("combobox", { name: "Before that, the device" }).click();
   await page.getByRole("option", { name: "Was switched off" }).click();
@@ -130,7 +131,7 @@ test("the error over time is that of the program", async ({ page }) => {
 });
 
 test("a contradiction stands at its field, and the old result is dimmed", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   await page.getByRole("button", { name: /aluminium_6061_t6: expansion/ }).click();
   const value = page.locator('[data-field="expansion"]').getByLabel("value");
@@ -145,7 +146,7 @@ test("a contradiction stands at its field, and the old result is dimmed", async 
 });
 
 test("files", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   const error = await page.getByTestId("error").textContent();
 
@@ -169,11 +170,11 @@ test("files", async ({ page }) => {
   await compare(page);
 });
 
-test("nothing leaves the page, and it is accessible in both themes", async ({ page }) => {
+test("nothing leaves the page, and it is accessible in both themes", async ({ page, baseURL }) => {
   const others: string[] = [];
   const faults: string[] = [];
   page.on("request", (request) => {
-    if (!/^(http:\/\/localhost:5181\/|blob:|data:)/.test(request.url())) others.push(request.url());
+    if (![baseURL!, "blob:", "data:"].some((start) => request.url().startsWith(start))) others.push(request.url());
   });
   page.on("pageerror", (error) => faults.push(error.message));
   page.on("console", (message) => {
@@ -181,7 +182,7 @@ test("nothing leaves the page, and it is accessible in both themes", async ({ pa
   });
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.goto("/");
+    await page.goto("./");
     await settled(page);
     await page.getByRole("button", { name: /left, lens: focal length slope/ }).click();
     // The dividers between the panels have no content that a landmark should hold.
@@ -192,7 +193,7 @@ test("nothing leaves the page, and it is accessible in both themes", async ({ pa
 });
 
 test("the bars can be seen", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   const chart = page.getByRole("table", { name: "Error by cause" }).locator("xpath=..");
   const widths = await chart.locator("[data-segment] > div").evaluateAll((bars) =>
@@ -205,7 +206,7 @@ test("the bars can be seen", async ({ page }) => {
 });
 
 test("a scenario that was never checked does not get onto the page", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const device = manifest();
   device.materials![0]!.expansion!.value = 1;
   await open(page, "bad.json", device);
@@ -223,7 +224,7 @@ test("a scenario that was never checked does not get onto the page", async ({ pa
 });
 
 test("another kind of a coupling keeps its name, and an optional value can be removed", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   const element = async (group: string, name: string) => {
     const row = page.getByRole("treeitem", { name, exact: true });
@@ -265,7 +266,7 @@ test("another kind of a coupling keeps its name, and an optional value can be re
 });
 
 test("a fault in a list is said at the list, and a click leads to it", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const device = manifest();
   const at = device.mechanics!.links.findIndex(({ body }) => body.kind === "solid" && body.mean.length > 1);
   const { body } = device.mechanics!.links[at]!;
@@ -281,7 +282,7 @@ test("a fault in a list is said at the list, and a click leads to it", async ({ 
 });
 
 test("time counts from the change, and the warnings on the way are said", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const scenario = JSON.parse(readFileSync(example("stereo-rig-switched-on.json"), "utf8")) as Scenario;
   const loads = { ...scenario.history!.before[0]!.loads, ambient_temperature: 360 };
   scenario.history = { before: [0, 1800].map((time) => ({ time, loads })), times: [600, 1800, 3600, 9000] };
@@ -304,7 +305,7 @@ test("time counts from the change, and the warnings on the way are said", async 
 });
 
 test("refused typing is said, with the value that the result has", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   await field(page, "Room").fill("2000");
   const room = page.getByRole("group", { name: "Room", exact: true });
@@ -316,7 +317,7 @@ test("refused typing is said, with the value that the result has", async ({ page
 });
 
 test("a refused time is forgotten with its field", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const before = async (name: string) => {
     await page.getByRole("combobox", { name: "Before that, the device" }).click();
     await page.getByRole("option", { name }).click();
@@ -340,7 +341,7 @@ test("a refused time is forgotten with its field", async ({ page }) => {
 
 test("the result comes first in a narrow window", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   await expect(page.getByTestId("error")).toBeInViewport();
   const { scroll, width } = await page.evaluate(() => ({
@@ -355,7 +356,7 @@ test("the result comes first in a narrow window", async ({ page }) => {
 });
 
 test("the device in space has the movements and temperatures of the program", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await field(page, "board").fill("7.3");
   await settled(page);
   await page.getByRole("tab", { name: "In space" }).click();
@@ -404,7 +405,7 @@ test("the device in space has the movements and temperatures of the program", as
 });
 
 test("the points in space have the colours of the legend", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   await page.getByRole("tab", { name: "In space" }).click();
   const scene = page.locator("canvas").first();
@@ -434,10 +435,90 @@ test("without 3D in the browser, the numbers stay", async ({ page }) => {
       return String(options[0]).startsWith("webgl") ? null : Reflect.apply(ask, this, options);
     });
   });
-  await page.goto("/");
+  await page.goto("./");
   await settled(page);
   await page.getByRole("tab", { name: "In space" }).click();
   await expect(page.getByRole("table", { name: "How the frames have moved" })).toBeVisible();
   await expect(page.getByText("This part of the page cannot be drawn")).toBeVisible();
   await expect(page.getByTestId("error")).toBeVisible();
+});
+
+const calculate = (page: Page) => page.getByRole("button", { name: "Calculate the correction" });
+
+/** The two tables of a study, for the axis z. */
+async function compareStudy(page: Page, study: CompensationStudy) {
+  const first = study.plan.known_loads ? 0 : 1;
+  const errors = [study.scenario, ...study.events.map(({ error }) => error), study.all_events];
+  for (const [label, fit] of [
+    ["With a correction fitted to runs of the device itself", "own_runs"],
+    ["With a correction from the description", "nominal_model"],
+  ] as const) {
+    const rows = page.getByRole("table", { name: label }).getByRole("row");
+    await expect(rows).toHaveCount(errors.length + 1);
+    for (const [index, error] of errors.entries()) {
+      const spreads = [error.before, ...error[fit].slice(first)];
+      expect(
+        await rows
+          .nth(index + 1)
+          .getByRole("cell")
+          .allTextContents(),
+      ).toEqual(
+        spreads.map(
+          ({ median, one_in_ten }) => `${(median[2] * 1e6).toFixed(1)} (${(one_in_ten[2] * 1e6).toFixed(1)})`,
+        ),
+      );
+    }
+  }
+  const order = page.getByRole("list", { name: "Thermometers, the most useful first" }).getByRole("listitem");
+  await expect(order).toHaveText(study.thermometers);
+}
+
+test("the study of corrections is that of the program", async ({ page }) => {
+  await page.goto("./");
+  await field(page, "board").fill("7.3");
+  await page.getByRole("tab", { name: "Correction" }).click();
+  await page.getByLabel("Random devices", { exact: true }).fill("12");
+  await page.getByLabel("Room in use, to").fill("30");
+  await calculate(page).click();
+  const found = page.getByTestId("study");
+  await expect(found).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  const use = ["--power-percent", "50,120", "--hours", "4", "--noise-kelvin", "0.1", "--devices", "12"];
+  await compareStudy(page, await program(page, "compensate", "--room-celsius", "15,30", ...use));
+  // The example has 33 °C in the room.
+  await expect(found).toContainText("The room has 33 °C in this scenario, but from");
+  const { violations } = await new AxeBuilder({ page }).exclude("[role=separator]").analyze();
+  expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([]);
+
+  // Other inputs: the old result says so, until it is calculated again.
+  await page.getByText(/^Thermometers can sit at/).click();
+  await page.getByRole("checkbox", { name: "bar_right_front" }).click();
+  await page.getByRole("switch", { name: /^The device knows/ }).click();
+  await expect(found).toContainText("These numbers belong to earlier inputs");
+  await expect(found).toHaveAttribute("aria-busy", "true");
+  await calculate(page).click();
+  await expect(found).toHaveAttribute("aria-busy", "false", { timeout: 30_000 });
+  const nodes = manifest().thermal.nodes.map(({ id }) => id);
+  const places = ["--nodes", nodes.filter((id) => id !== "bar_right_front").join(",")];
+  const known = ["--room-noise-kelvin", "0.3", "--power-noise-watts", "0.1"];
+  await compareStudy(page, await program(page, "compensate", "--room-celsius", "15,30", ...use, ...places, ...known));
+});
+
+test("a study can be stopped, and says what is wrong with its inputs", async ({ page }) => {
+  await page.goto("./");
+  await settled(page);
+  await page.getByRole("tab", { name: "Correction" }).click();
+  await page.getByLabel("Random devices", { exact: true }).fill("10000");
+  await calculate(page).click();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(calculate(page)).toBeVisible();
+  await expect(page.getByTestId("study")).toHaveCount(0);
+  await page.getByLabel("Random devices", { exact: true }).fill("2");
+  await calculate(page).click();
+  const message = page.getByText(/^devices: /);
+  await expect(message).toBeVisible();
+  // The stopped study is not in the way of the next one.
+  await page.getByLabel("Random devices", { exact: true }).fill("10");
+  await expect(message).toHaveCount(0);
+  await calculate(page).click();
+  await expect(page.getByTestId("study")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
 });

@@ -21,6 +21,8 @@ analysis. Most published work on it is about telescopes; thermo-vision is about 
 
 ## Quick start
 
+[**Try it in the browser**](https://vitalyvorobyev.github.io/thermo-vision/studio/): change a load or a value of the example, or open your own description, and see at once how large the error becomes and what causes it. The calculation runs on your computer, and no file leaves it. The page shows the numbers of the program below.
+
 Download the program for Linux, Windows or macOS from the [latest release](https://github.com/VitalyVorobyev/thermo-vision/releases/latest). The archive has the examples. Or build it with [Rust](https://rustup.rs) 1.93 or newer, in a copy of this repository:
 
 ```sh

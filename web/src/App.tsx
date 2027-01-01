@@ -11,11 +11,14 @@ import type { Manifest } from "./kernel/types/device-manifest";
 import type { Scenario } from "./kernel/types/scenario";
 import type { WarmUp } from "./kernel/types/warm-up";
 import { useLibrary } from "./kernel/useLibrary";
+import { useStudy } from "./kernel/useStudy";
 import type { Axis } from "./model/answer";
 import { read, save } from "./model/files";
+import { USE, planOf } from "./model/correction";
 import { elementOf, faultsByElement, placeOfFault, placeOfInput } from "./model/places";
 import { calibrationScenario } from "./model/scenario";
 import { Boundary } from "./views/Boundary";
+import { Correction } from "./views/Correction";
 import { Device } from "./views/Device";
 import { Loads } from "./views/Loads";
 import { Result } from "./views/Result";
@@ -40,6 +43,9 @@ export function App() {
   const [axis, setAxis] = useState<Axis>("z");
   const [selected, setSelected] = useState<{ element: string; place: string | null } | null>(null);
   const wide = useWide();
+  const [use, setUse] = useState(USE);
+  const plan = useMemo(() => planOf(device, use), [device, use]);
+  const study = useStudy(device, scenario, plan);
 
   const [texts, sampled, overTime] = useMemo(() => {
     const documents = { device: JSON.stringify(device), scenario: JSON.stringify(scenario) };
@@ -182,6 +188,7 @@ export function App() {
           </div>
         )}
         <Result
+          correction={<Correction device={device} use={use} onUse={setUse} study={study} axis={axis} />}
           budget={budget}
           uncertainty={uncertainty}
           warmUp={overTime ? warmUp : null}

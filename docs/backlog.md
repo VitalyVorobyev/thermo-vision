@@ -6,6 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 5: browser studio
 
-### TV-031 Compensation on the page, publication, gate
+### TV-031 The gate of the phase
 
-The study in a worker with a button to stop it; its tables with medians and one in ten; the order of the thermometers in the 3D view. The page on the book's site (`pages.yml`), linked from the book and the README. Then the gate of the phase, as a test in a browser.
+The public page against the program: `PAGE=https://vitalyvorobyev.github.io/thermo-vision/studio/ bun run test:browser` in `web/`, after the first deployment. Then the roadmap: phase 5 ends, the next phase gets its tasks.

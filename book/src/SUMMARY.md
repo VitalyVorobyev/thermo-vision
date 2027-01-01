@@ -21,6 +21,7 @@
 # Using the result
 
 - [Asking a question](scenario.md)
+- [The page in the browser](studio.md)
 - [The program](program.md)
 - [Uncertainty and error budget](uncertainty.md)
 - [Compensation](compensation.md)

@@ -14,7 +14,10 @@ export interface Shown<T> {
   problem: Exclude<Answer, { kind: "result" }> | null;
 }
 
-/** The answer of the library to a question, calculated in a worker. Keep the object of a question as long as it does not change. */
+/**
+ * The answer of the library to a question, calculated in a worker. Keep the object of a question as long as it does not change. Without a question,
+ * what is being calculated is given up.
+ */
 export function useLibrary<T>(question: Question | null): Shown<T> {
   const [result, setResult] = useState<{ question: Question; value: T } | null>(null);
   const [last, setLast] = useState<{ question: Question; answer: Answer } | null>(null);
@@ -31,6 +34,7 @@ export function useLibrary<T>(question: Question | null): Shown<T> {
 
   useEffect(() => {
     if (question) channel.current?.ask(question);
+    else channel.current?.stop();
   }, [question]);
 
   const answer = question && last?.question === question ? last.answer : null;

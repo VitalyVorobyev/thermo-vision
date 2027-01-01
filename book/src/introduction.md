@@ -20,6 +20,8 @@ Each chapter takes one step. It states the question, compares the approaches fou
 and why, and names the limits. Worked numbers show what matters in a real device. If you want to know quickly what heat
 does to a stereo camera, read [What heat does to a camera](mechanisms.md) and [Measurement error](measurement.md).
 
+To try it, open [the page in the browser](https://vitalyvorobyev.github.io/thermo-vision/studio/). It starts with an example, and [its chapter](studio.md) says how to read it.
+
 ## State of the project
 
 The library is at an early stage. It computes the temperatures of a device, the motions of its cameras, the drift of each

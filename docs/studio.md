@@ -18,7 +18,7 @@ long does one have to wait. It runs the library itself (`thermo-vision-wasm`) an
 ## Decisions
 
 - **The page calculates nothing.** It picks numbers out of the JSON of the library and changes the unit. A test compares the picked numbers with the program.
-- **No button.** Each change of a load or of the device starts the calculation. One worker per kind of result (budget, uncertainty, warm-up), so the
+- **No button**, except for a correction: it takes seconds, so it is started and can be stopped. Any other change of a load or of the device starts the calculation. One worker per kind of result (budget, uncertainty, warm-up), so the
   fast one does not wait for the slow one. A worker has one request at a time and keeps only the newest of those that wait.
 - **An interval never stands beside a budget of other inputs.** Every result carries the documents from which it was made. While a new one is on its way, the
   old one stays, dimmed; the interval disappears.
@@ -39,3 +39,10 @@ long does one have to wait. It runs the library itself (`thermo-vision-wasm`) an
 
 `@vitavision/workbench` (frame, tree, file drop), `forms` (form of an element), `charts` (signed bars, lines, colour scale), `three-react` (scene, frusta, points), `ui`. Arrays of objects are a JSON box in
 `forms`; the tree chooses the element, so each form has one object.
+
+Nodes have no place in the description, only a part. So the thermometers are a list in order, not marks in the 3D view: a place there would be invented.
+
+## Publication
+
+`pages.yml` builds book and page, tests the page in the folder in which it is published (`scripts/site.sh`), and deploys both: the page is `studio/` on the site of the book. `PAGE=<url> bun run test:browser` runs the same
+tests against any served page, also the public one.

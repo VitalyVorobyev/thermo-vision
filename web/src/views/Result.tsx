@@ -1,6 +1,6 @@
 import { Callout, SegmentedControl, Skeleton, Tabs, cn } from "@vitavision/ui";
 import { LineChart, SignedBars } from "@vitavision/charts";
-import { Suspense, lazy, useMemo, useState } from "react";
+import { type ReactNode, Suspense, lazy, useMemo, useState } from "react";
 
 import type { BudgetReport } from "../kernel/types/budget-report";
 import type { Manifest } from "../kernel/types/device-manifest";
@@ -19,6 +19,7 @@ const Space = lazy(() => import("./Space"));
 const TABS = [
   { id: "causes", label: "Causes" },
   { id: "space", label: "In space" },
+  { id: "correction", label: "Correction" },
 ];
 
 const place = (point: readonly number[]) => `(${point.map((value) => value.toFixed(3)).join(", ")}) m`;
@@ -30,6 +31,7 @@ const scenarioOf = (question: Question | null) =>
 const old = (current: boolean) => cn("transition-opacity", !current && "opacity-50");
 
 export function Result({
+  correction,
   budget,
   uncertainty,
   warmUp,
@@ -37,6 +39,8 @@ export function Result({
   onAxis,
   onInput,
 }: {
+  /** The content of its tab. */
+  correction: ReactNode;
   budget: Shown<BudgetReport>;
   uncertainty: Shown<BudgetReport>;
   warmUp: Shown<WarmUp> | null;
@@ -125,6 +129,8 @@ export function Result({
           <Suspense fallback={<Skeleton className="h-96" />}>
             <Space budget={budget.value.budget} device={device} axis={axis} current={budget.current} />
           </Suspense>
+        ) : tab === "correction" ? (
+          correction
         ) : (
           <>
             <section

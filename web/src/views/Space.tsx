@@ -10,6 +10,7 @@ import type { Manifest } from "../kernel/types/device-manifest";
 import { type Axis, AXES } from "../model/answer";
 import { signed } from "../model/format";
 import { Boundary } from "./Boundary";
+import { Table } from "./Table";
 import { useWide } from "./useWide";
 import { distance, exaggeration, extent, moved, placed, turned } from "../model/space";
 
@@ -155,41 +156,6 @@ function Segment({ from, to, now }: { from: number[]; to: number[]; now: boolean
     return new Line(geometry, new LineBasicMaterial({ color }));
   }, [from, to, color]);
   return <primitive object={line} />;
-}
-
-const HEAD = "px-2 py-1 text-right font-normal text-fg-muted first:pl-0 first:text-left";
-const CELL = "px-2 py-1 text-right font-mono tabular-nums first:pl-0 first:text-left";
-
-function Table({ label, head, rows }: { label: string; head: string[]; rows: string[][] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table aria-label={label} className="text-sm">
-        <thead>
-          <tr>
-            {head.map((name) => (
-              <th key={name} scope="col" className={HEAD}>
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([name, ...cells]) => (
-            <tr key={name} className="border-t border-line">
-              <th scope="row" className={cn(CELL, "font-normal")}>
-                {name}
-              </th>
-              {cells.map((cell, index) => (
-                <td key={head[index + 1]} className={CELL}>
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function Numbers({ budget: { state } }: { budget: Budget }) {
