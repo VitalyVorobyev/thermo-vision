@@ -82,6 +82,8 @@ export interface Moment {
   interval: [number, number] | null;
   /** The input with the largest share of the variance, if the interval has a width. */
   cause: { place: string; share: number } | null;
+  /** The shares are only a guide, because the error is not linear within the ranges. */
+  isGuide: boolean;
 }
 
 export interface OverTime {
@@ -102,6 +104,7 @@ export function overTime({ warm_up: warmUp, uncertainty }: WarmUpReport, axis: A
       toCome,
       interval: number?.interval ?? null,
       cause: first && first.share > 0 ? { place: first.place, share: first.share } : null,
+      isGuide: number?.methods_differ ?? false,
     };
   };
   const largest = uncertainty?.largest.position[index(axis)];

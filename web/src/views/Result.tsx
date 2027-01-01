@@ -272,13 +272,13 @@ function Causes({
 const size = (metres: number) => (metres * 1e6).toFixed(1);
 const between = ([low, high]: [number, number]) => `${micrometres(low)} to ${micrometres(high)}`;
 
-const cells = ({ error, toCome, interval, cause }: Moment) => [
+const cells = ({ error, toCome, interval, cause, isGuide }: Moment) => [
   micrometres(error),
   interval ? between(interval) : "",
   micrometres(toCome),
   // Where the interval is printed without a width, its cause does not matter.
   cause && interval && micrometres(interval[0]) !== micrometres(interval[1])
-    ? `${inputName(cause.place)}, ${(cause.share * 100).toFixed(0)} %`
+    ? `${inputName(cause.place)}, ${isGuide ? "roughly " : ""}${(cause.share * 100).toFixed(0)} %`
     : "",
 ];
 
@@ -353,6 +353,12 @@ function Time({
             ? `No band: ${band.problem.kind === "refused" ? band.problem.refusal.message : band.problem.reason}`
             : "A band for 95 % of the devices that fit this description follows. This takes some seconds …"}
       </p>
+      {uncertainty && uncertainty.failed > 0 && (
+        <p className="max-w-[75ch] text-sm text-fg-muted">
+          {uncertainty.failed} of {uncertainty.sampling.samples} random devices have no error over time. The first
+          reason: {uncertainty.first_failure}
+        </p>
+      )}
       <div className="text-sm">
         <Disclosure summary="Some of these times as numbers">
           <div className="mt-1.5">

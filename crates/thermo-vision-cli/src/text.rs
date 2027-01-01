@@ -519,7 +519,7 @@ fn causes_over_time(
         .chain(last.into_iter().filter(|(_, number)| has_width(number)))
         .collect();
     let left_out = steps.len().saturating_sub(MOST_COLUMNS);
-    let mut columns = all;
+    let mut columns = all.clone();
     if left_out > 0 {
         let chosen = (0..MOST_COLUMNS).map(|i| i * (steps.len() - 1) / (MOST_COLUMNS - 1));
         let chosen: Vec<_> = chosen.map(|index| columns[index].clone()).collect();
@@ -534,7 +534,8 @@ fn causes_over_time(
     let percent = |share: f64| format!("{:.0} %", share * 100.0);
     let mut inputs: Vec<(&str, f64)> = Vec::new();
     for place in largest.inputs.iter().map(|input| input.place.as_str()) {
-        let shares = columns.iter().map(|(_, number)| share(number, place));
+        // Also the times that have no column.
+        let shares = all.iter().map(|(_, number)| share(number, place));
         let most = shares.fold(0.0, f64::max);
         if most >= SMALLEST_SHARE_OVER_TIME {
             inputs.push((place, most));

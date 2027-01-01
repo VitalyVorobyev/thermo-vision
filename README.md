@@ -83,7 +83,7 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 ...
 ```
 
-After half an hour, the nominal error is below 0.1 mm, but a device whose unknown values are unfavourable still has 0.12 mm. The report also says which inputs cause the intervals at which time. At the beginning, it is the lens, and after an hour the heat capacity of the aluminium. [More](https://vitalyvorobyev.github.io/thermo-vision/uncertainty.html#over-time)
+After half an hour, the nominal error is below 0.1 mm, but a device whose unknown values are unfavourable still has 0.12 mm. The report also says which inputs cause the intervals at which time. At the beginning, it is mostly the lens, and after an hour rather the heat capacity of the aluminium. [More](https://vitalyvorobyev.github.io/thermo-vision/uncertainty.html#over-time)
 
 `thermo-vision compensate` tells how much of the error a correction from a few thermometers could remove, and where they should sit ([example](https://vitalyvorobyev.github.io/thermo-vision/compensation.html#try-it-on-your-device)). `thermo-vision response` prints what each load does to each camera, and `thermo-vision check` whether a file is valid. All commands but `check` print JSON with `--json`.
 To describe your own device, start from [the example](examples/stereo-rig.json) and [this chapter](https://vitalyvorobyev.github.io/thermo-vision/manifest.html). If you have a STEP file, [this one](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#names-from-a-cad-file) shows the way to a mesh.

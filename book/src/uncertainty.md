@@ -164,12 +164,12 @@ Inputs whose ranges cause the intervals, by their share of the variance. Only th
 ```
 
 **Each interval is about one time.** The errors of one device at two times have the same causes: a device that is above the nominal curve after a minute is nearly always above it after five. So the intervals are not independent, and a curve that jumps between their ends belongs to no device. Each interval has 95 % of the devices, but not
-always the same ones. In the example, about 87 % of 1000 random devices stay inside of all intervals of the first two hours (*computed here*).
+always the same ones. In the example, about 88 % of the random devices stay inside of all intervals of the first two hours (*computed here*).
 
 **The largest error on the way** has its own interval, because each device has it at its own time. For each random device, the largest magnitude among the times of the history and the settled state is taken. It has no sign: if some devices are worst at the beginning with +200 µm and others at the end with −200 µm, an interval from −200 to +200 µm would suggest that a small error
 is possible. The rows of the table have the sign. Here nearly every device is worst in the first moments, in the cold, so the interval is nearly that of the first row.
 
-**What matters changes on the way.** At the beginning, nothing has moved yet: the device is settled and cold, and heat capacities have no share. After an hour, the error left depends on how fast the device warms up, so the specific heat of the aluminium comes first and the lens second. Once the device has settled, nothing is left here to be uncertain about.
+**What matters changes on the way.** At the beginning, nothing has moved yet: the device is settled and cold, and heat capacities have no share. After an hour, the error left depends on how fast the device warms up, so the specific heat of the aluminium comes first and the lens second. The program marks the shares at these late times as a guide only, because the error is not linear in the heat capacities and conductances. Once the device has settled, nothing is left here to be uncertain about.
 
 In a room that is 10 K warmer all the time, the error goes through zero and grows again (*computed here*):
 
@@ -193,7 +193,7 @@ value that contributes much but is well known needs no measurement, and an unkno
 
 ## Assumed values
 
-A value with the source `assumed` has a range like any other, but the range is a guess too. So each result lists **all** assumed values that can change it, also the small ones and those without a range. The program and the page also say what part of the variance they cause. In the example, 33 assumed values can change the budget. In the warm room, they cause 96 % of the variance of the depth error. Its interval is as good as these guesses, not better.
+A value with the source `assumed` has a range like any other, but the range is a guess too. So each result lists **all** assumed values that can change it, also the small ones and those without a range. The program also says what part of the variance they cause, and the page does so for a budget. In the example, 33 assumed values can change the budget. In the warm room, they cause 96 % of the variance of the depth error. Its interval is as good as these guesses, not better.
 
 The list follows from what the library computes with. A material that nothing is made of is not in it, and heat capacities are in it only if the result depends on time. Some listed values have no effect on a result: those of a camera that the scenario does not use, or an elastic modulus that only matters on a mesh. None is missing.
 

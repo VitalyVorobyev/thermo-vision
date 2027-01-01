@@ -237,6 +237,58 @@ fn one_body_with_an_uncertain_conductance() {
     assert!(relative(settled) > 0.6);
 }
 
+/// The start belongs to each device too. Before time 0, the body has settled under a power `P₀`, so `T = (P + (P₀ − P) exp(−G t / C)) / G`, which falls
+/// with G if `P₀ > P`. At the start, the interval is as wide as it gets.
+#[test]
+fn each_device_starts_from_its_own_state() {
+    let reach = 0.3 * CONDUCTANCE;
+    let device = one_body(known(CAPACITY), normal(CONDUCTANCE, reach), known(0.0));
+    let (before, after) = (POWER, 0.4 * POWER);
+    let mut scenario = heated(after, &[0.0, 400.0, 1600.0]);
+    let history = scenario.history.as_mut().expect("it has one");
+    history.before[0].loads.sources[0].power = before;
+    let found = uncertainty(&device, &scenario, MANY, 4);
+    for step in &found.steps {
+        let ends = [-reach, reach].map(|more| {
+            let conductance = CONDUCTANCE + more;
+            let left = (-conductance * step.time / CAPACITY).exp();
+            (after + (before - after) * left) / conductance
+        });
+        check_ends(depth(&step.bias), ends.map(depth_error));
+    }
+}
+
+/// A source that the scenario does not list before time 0 has the power of the calibration, which differs from device to device. So no device has an
+/// error at the start, and after it `T` changes by `(P − P₀) / G (1 − exp(−G t / C))`.
+#[test]
+fn each_device_starts_from_its_own_calibration() {
+    let reach = 0.2 * POWER;
+    let reference = 0.4 * POWER;
+    let device = one_body(
+        known(CAPACITY),
+        known(CONDUCTANCE),
+        normal(reference, reach),
+    );
+    let mut scenario = heated(POWER, &[0.0, 400.0, 1600.0]);
+    let history = scenario.history.as_mut().expect("it has one");
+    history.before[0].loads.sources.clear();
+    let found = uncertainty(&device, &scenario, MANY, 4);
+    let [start, later @ ..] = &found.steps[..] else {
+        panic!("it has three times");
+    };
+    assert!(
+        depth(&start.bias)
+            .interval
+            .iter()
+            .all(|end| end.abs() < 1e-12)
+    );
+    for step in later {
+        let part = rise(CAPACITY, CONDUCTANCE, step.time) / POWER;
+        let ends = [-reach, reach].map(|more| (POWER - reference - more) * part);
+        check_ends(depth(&step.bias), ends.map(depth_error));
+    }
+}
+
 /// Calibrated with about half of the power, the body is too cold at first and too warm in the end. The two errors are P₀ / G and (P − P₀) / G. With
 /// P₀ = P / 2 + δ, the larger one is (P / 2 + |δ|) / G, and the quantiles of |δ| are those of half a normal distribution.
 #[test]
@@ -440,8 +492,8 @@ fn the_part_that_stays_inside_all_the_time() {
     });
     println!("same side {same_side}, worst early {worst_early}");
     assert!(same_side > 0.9 && worst_early > 0.95);
-    // 87 % of 1000 devices. Here, 1.9 % is the standard error.
-    assert!((all - 0.87).abs() < 3.0 * 0.019, "{all}");
+    // 88 % of 6000 devices. Here, 1.9 % is the standard error.
+    assert!((all - 0.88).abs() < 3.0 * 0.019, "{all}");
 }
 
 /// The depth errors of random devices at the times of the history.
