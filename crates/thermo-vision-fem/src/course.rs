@@ -26,6 +26,8 @@ const ROUGH: f64 = 0.1;
 const FINE: f64 = 0.01;
 /// Length in seconds of the first piece after a change of the loads, if coefficients vary.
 const FIRST_PIECE: f64 = 1.0;
+/// A piece that must be shorter than this part of the first one tried at the same time will never be good enough.
+const SHORTEST: f64 = 1e-9;
 /// Largest difference in kelvin between the temperatures that the solver was given and those it starts from.
 const SAME: f64 = 1e-9;
 
@@ -41,13 +43,14 @@ impl MeshedModel<'_> {
     /// slowly. This is no bound. After a long time, the result is that of [`Self::full`].
     ///
     /// In a cavity, the temperature of the air and the radiation that arrives at each wall are parabolas in time within a piece and within each of its
-    /// halves. In the middle and at the end they agree with the temperatures of the walls. The air stores heat, and follows the walls with a delay. The
-    /// control of the length of the pieces sees the error of the parabolas. With cavities, a warm-up takes two to three times as long as without.
+    /// halves. In the middle and at the end they agree with the temperatures of the walls: the radiation follows them at once, and the air by the balance
+    /// of its heat, which is solved with its own short steps. The control of the length of the pieces sees the error of the parabolas. With cavities, a
+    /// warm-up takes two to three times as long as without.
     ///
     /// # Errors
     ///
-    /// Those of [`Self::full`] for the first loads, [`FemError::NoCapacity`], a history or times that are not possible, and whatever prevents the
-    /// solution.
+    /// Those of [`Self::full`] for the first loads, [`FemError::NoCapacity`], [`FemError::CourseStops`], a history or times that are not possible,
+    /// and whatever prevents the solution.
     pub fn full_over_time(
         &self,
         history: &[LoadPoint],
@@ -108,6 +111,7 @@ impl MeshedModel<'_> {
             };
             // What the walls of cavities face does not jump, because walls and air store heat. But its rate does.
             let mut trend = Trend::none(state.faced.len());
+            let mut first_tried = None;
             while now < to.time {
                 let Some(output) = next_output else {
                     break;
@@ -121,6 +125,7 @@ impl MeshedModel<'_> {
                     (proposal.min(0.5 * gap), false)
                 };
                 let then = if arrives { target } else { now + length };
+                let first_length = first_tried.get_or_insert(length);
                 let loads = [
                     between(from, to, now),
                     between(from, to, now + 0.25 * length),
@@ -134,6 +139,7 @@ impl MeshedModel<'_> {
                 let growth = (0.9 * (piece_error / error).sqrt()).clamp(0.2, 5.0);
                 if let Some((next, _)) = found.filter(|_| error <= piece_error) {
                     (state, now) = (next, then);
+                    first_tried = None;
                     let facing = meshed.facing_of(&state.faced, loads[4].ambient_temperature);
                     warnings.extend(meshed.warnings(&state.field, &facing, true));
                     next_output = record(&state, now)?;
@@ -146,8 +152,8 @@ impl MeshedModel<'_> {
                 } else {
                     proposal = growth * length;
                     trend.gain = Gain::none(state.faced.len());
-                    if now + proposal <= now {
-                        return Err(FemError::FilmsDoNotSettle { change: error });
+                    if proposal < SHORTEST * *first_length || now + proposal <= now {
+                        return Err(FemError::CourseStops { time: now, length });
                     }
                 }
             }
@@ -209,7 +215,7 @@ struct Run<'r> {
     loads: [&'r Loads; 2],
     length: f64,
     start: &'r State,
-    /// Times of the temperatures that are needed. The last one is the end. Cavities need the middle too.
+    /// Times of the temperatures that are needed. The last one is the end. With cavities, they divide the time into an even number of equal parts.
     ends: &'r [f64],
 }
 
@@ -224,7 +230,7 @@ impl Follower<'_> {
         trend: &mut Trend,
     ) -> Result<Option<(State, f64)>, FemError> {
         let [begin, quarter, middle, three_quarters, end] = loads;
-        let of_start = self.coefficients(&start.field, &start.faced, begin);
+        let of_start = self.coefficients(&start.field, self.meshed.airs_of(&start.faced), begin);
         let half = 0.5 * length;
         let whole = Run {
             coefficients: &of_start,
@@ -247,6 +253,9 @@ impl Follower<'_> {
 
         let curve = rough.path.curve(&start.faced);
         let [early, rough_middle, late, rough_end] = [0, 1, 2, 3].map(|end| &rough.fields[end][..]);
+        let Some(airs) = self.meshed.airs_at(start, &rough.fields, length) else {
+            return Ok(None);
+        };
         // Without a cavity, only the end is needed.
         let ends = [0.5 * half, half];
         let ends = if self.meshed.has_cavities() {
@@ -255,7 +264,7 @@ impl Follower<'_> {
             &ends[1..]
         };
         let first = Run {
-            coefficients: &self.coefficients(early, &curve.at(0.25), quarter),
+            coefficients: &self.coefficients(early, &airs[0], quarter),
             loads: [begin, middle],
             length: half,
             start,
@@ -270,7 +279,7 @@ impl Follower<'_> {
         };
         let halfway = first.into_state();
         let second = Run {
-            coefficients: &self.coefficients(late, &curve.at(0.75), three_quarters),
+            coefficients: &self.coefficients(late, &airs[2], three_quarters),
             loads: [middle, end],
             length: half,
             start: &halfway,
@@ -292,12 +301,15 @@ impl Follower<'_> {
     }
 
     /// Coefficient of each film for these temperatures.
-    fn coefficients(&self, field: &[f64], faced: &Faced, loads: &Loads) -> Vec<f64> {
+    fn coefficients(&self, field: &[f64], airs: &[f64], loads: &Loads) -> Vec<f64> {
         let means = self.meshed.film_means(field);
-        let facing = self.meshed.facing_of(faced, loads.ambient_temperature);
+        let room = loads.ambient_temperature;
         let films = self.meshed.films.iter().zip(&means);
         films
-            .map(|(film, &mean)| film.state(mean, facing.air(film)).coefficient)
+            .map(|(film, &mean)| {
+                let air = film.cavity.map_or(room, |cavity| airs[cavity]);
+                film.state(mean, air).coefficient
+            })
             .collect()
     }
 
@@ -321,27 +333,20 @@ impl Follower<'_> {
                 path: guess,
             }));
         }
-        let half = 0.5 * run.length;
-        let middle = run.ends.iter().position(|&end| end == half);
-        let middle = middle.expect("the middle is one of the ends if there are cavities");
         agree(guess, gain, accuracy * self.piece_error, |path| {
             if !meshed.possible(&run.start.faced, path) {
                 return Ok(None);
             }
             let fields = self.run(run, &conduction, path)?;
-            let halfway = State {
-                faced: meshed.faced_after(run.start, &fields[middle], half)?,
-                field: fields[middle].clone(),
+            let Some(airs) = meshed.airs_at(run.start, &fields, run.length) else {
+                return Ok(None);
             };
-            let end = meshed.faced_after(&halfway, &fields[run.ends.len() - 1], half)?;
-            let follows = Path {
-                middle: halfway.faced,
-                end,
+            let [middle, end] = [fields.len() / 2 - 1, fields.len() - 1];
+            let path = Path {
+                middle: meshed.faced_with(&airs[middle], &fields[middle])?,
+                end: meshed.faced_with(&airs[end], &fields[end])?,
             };
-            Ok(Some(Found {
-                fields,
-                path: follows,
-            }))
+            Ok(Some(Found { fields, path }))
         })
     }
 

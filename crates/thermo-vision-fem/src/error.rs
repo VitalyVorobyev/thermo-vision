@@ -165,13 +165,23 @@ pub enum FemError {
         /// Id of the frame.
         datum: String,
     },
-    /// The coefficient of natural convection and the temperature of its surface do not settle.
+    /// Films, air and radiation follow from temperatures, which follow from them. The library found none that agree.
     #[error(
-        "the temperatures of the surfaces with natural convection do not settle; they still change by {change} K"
+        "no temperatures were found that agree with the films, the air and the radiation that follow from them; the best are off by {change} K"
     )]
-    FilmsDoNotSettle {
-        /// The last change in kelvin.
+    DoesNotSettle {
+        /// Largest difference between a temperature and the one that follows from it, in kelvin.
         change: f64,
+    },
+    /// The temperatures over time cannot be followed, not even for a very short time.
+    #[error(
+        "no way was found to follow the temperatures from the time {time} s on, not even for {length} s"
+    )]
+    CourseStops {
+        /// The last time with known temperatures, in seconds.
+        time: f64,
+        /// The shortest length that was tried, in seconds.
+        length: f64,
     },
     /// The loads do not fit the device or are not possible.
     #[error(transparent)]

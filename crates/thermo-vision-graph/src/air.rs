@@ -34,10 +34,19 @@ impl Coefficient {
     /// the value is not reliable, which is not reported here; [`ThermalNetwork`](crate::ThermalNetwork) warns.
     #[must_use]
     pub fn of_film(film: &Film, surface: f64, ambient: f64) -> Self {
+        Self::of_difference(film, surface - ambient, 0.5 * (surface + ambient))
+    }
+
+    /// The same for the difference `surface − ambient` and the mean of both temperatures.
+    ///
+    /// Near zero, the coefficient grows with the fourth root of the difference. So a difference of two temperatures near 300 K, which has an
+    /// error of 1e-13 K, gives a coefficient with a relative error of up to a thousandth. Whoever knows the difference itself avoids it.
+    #[must_use]
+    pub fn of_difference(film: &Film, difference: f64, mean: f64) -> Self {
         match film {
             Film::Given { coefficient } => Self::constant(coefficient.value),
             Film::Natural { height, factor } => {
-                let wall = natural_convection(*height, surface, ambient);
+                let wall = natural_convection_at(*height, difference, mean);
                 Self {
                     secant: factor.value * wall.secant,
                     tangent: factor.value * wall.tangent,
@@ -111,10 +120,13 @@ pub fn air_capacity(temperature: f64) -> f64 {
 
 /// Rayleigh number of a vertical wall of the given height.
 pub(crate) fn rayleigh(height: f64, surface: f64, ambient: f64) -> f64 {
-    let film = 0.5 * (surface + ambient);
+    rayleigh_at(height, surface - ambient, 0.5 * (surface + ambient))
+}
+
+fn rayleigh_at(height: f64, difference: f64, film: f64) -> f64 {
     let air = Air::at(film);
     GRAVITY / film
-        * (surface - ambient).abs()
+        * difference.abs()
         * height.powi(3)
         * air.density
         * air.density
@@ -122,16 +134,20 @@ pub(crate) fn rayleigh(height: f64, surface: f64, ambient: f64) -> f64 {
         / (air.viscosity * air.conductivity)
 }
 
-/// Natural convection on a vertical wall in air at 1 atm: the laminar correlation of Churchill and Chu,
-/// with properties at the mean of the two temperatures. Holds for a warmer and for a colder wall.
+#[cfg(test)]
 pub(crate) fn natural_convection(height: f64, surface: f64, ambient: f64) -> Coefficient {
-    let film = 0.5 * (surface + ambient);
+    natural_convection_at(height, surface - ambient, 0.5 * (surface + ambient))
+}
+
+/// Natural convection on a vertical wall in air at 1 atm: the laminar correlation of Churchill and Chu,
+/// with properties at the mean `film` of the two temperatures. Holds for a warmer and for a colder wall.
+fn natural_convection_at(height: f64, difference: f64, film: f64) -> Coefficient {
     let air = Air::at(film);
     let prandtl = air.viscosity * Air::SPECIFIC_HEAT / air.conductivity;
     let s = libm::pow(0.492 / prandtl, 9.0 / 16.0);
     let shape = libm::pow(1.0 + s, -4.0 / 9.0);
     // The fourth root through square roots, which are exact to rounding everywhere.
-    let root = rayleigh(height, surface, ambient).sqrt().sqrt();
+    let root = rayleigh_at(height, difference, film).sqrt().sqrt();
     let flow = 0.670 * shape * root;
     let scale = air.conductivity / height;
     let secant = scale * (0.68 + flow);
@@ -143,7 +159,7 @@ pub(crate) fn natural_convection(height: f64, surface: f64, ambient: f64) -> Coe
     // `flow` grows with the fourth root of the difference. The film warms by half of the change of the
     // surface or of the surroundings.
     let difference_slope = secant + 0.25 * scale * flow;
-    let film_part = 0.5 * (surface - ambient) * film_slope;
+    let film_part = 0.5 * difference * film_slope;
     Coefficient {
         secant,
         tangent: difference_slope + film_part,

@@ -2,7 +2,7 @@
 //!
 //! The solver takes the temperature of the air in a cavity and the radiation that arrives at its walls as given, but both follow from the
 //! temperatures of the walls at the same time. Here they are parabolas over a short time. Their values in the middle and at the end must agree with
-//! the walls at these times. To find them, the solver runs several times.
+//! the walls at these times. To find them, the solver runs several times. The module [`crate::air`] has the way from the walls to the air.
 
 use nalgebra::{DMatrix, DVector};
 
@@ -162,32 +162,42 @@ impl MeshedDevice<'_> {
             })
     }
 
-    /// What the walls face when the field has become `field`, `length` seconds after `start`.
+    /// The temperatures of the air of each cavity at some times after `start`, which divide `length` into an even number of equal parts.
     ///
-    /// Radiation follows the walls at once. The air does so after the time `τ = C / G`, where `G` in W/K is how much less heat it takes per
-    /// kelvin that it is warmer. Between the two times, the temperature `b` that balances its heat changes steadily at the rate `s`. So the
-    /// temperature of the air is `b − τ s + D exp(−t / τ)`, with `D` such that it begins where it is.
-    pub(crate) fn faced_after(
+    /// `fields` are the temperatures at these times. The means of the films are parabolas in time through each two parts. `None` if the time
+    /// is too long to find the air.
+    pub(crate) fn airs_at(
         &self,
         start: &State,
-        field: &[f64],
+        fields: &[Vec<f64>],
         length: f64,
-    ) -> Result<Faced, FemError> {
+    ) -> Option<Vec<Vec<f64>>> {
+        let (pairs, _) = fields.as_chunks::<2>();
+        let length = length / pairs.len() as f64;
+        let mut before = self.film_means(&start.field);
+        let mut airs = vec![self.airs_of(&start.faced).to_vec()];
+        for pair in pairs {
+            let [middle, end] = [0, 1].map(|at| self.film_means(&pair[at]));
+            let means = Curve {
+                start: &before,
+                middle: &middle,
+                end: &end,
+            };
+            let found = self.airs_after(airs.last()?, &means, length)?;
+            airs.extend(found);
+            before = end;
+        }
+        airs.remove(0);
+        Some(airs)
+    }
+
+    /// What the walls face with this air and these temperatures. Radiation follows the walls at once.
+    pub(crate) fn faced_with(&self, airs: &[f64], field: &[f64]) -> Result<Faced, FemError> {
         let (emitted, _) = self.emitted(field, &[])?;
-        let [before, after] =
-            [&start.field[..], field].map(|field| self.balanced_airs(&self.film_means(field)));
-        let airs = (0..self.enclosures.len()).map(|cavity| {
-            let ([before, one], [after, other]) = (before[cavity], after[cavity]);
-            let delay = self.enclosures[cavity].capacity / (0.5 * (one + other));
-            let lag = delay * (after - before) / length;
-            let left = libm::exp(-length / delay);
-            after - lag + (start.faced[cavity] - before + lag) * left
-        });
         let arriving = self.arriving(emitted.as_slice());
-        Ok(DVector::from_iterator(
-            start.faced.len(),
-            airs.chain(arriving),
-        ))
+        let count = self.enclosures.len() + self.radiators.len();
+        let airs = airs.iter().copied();
+        Ok(DVector::from_iterator(count, airs.chain(arriving)))
     }
 }
 

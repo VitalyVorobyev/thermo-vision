@@ -4,6 +4,7 @@ use super::*;
 use crate::common::ROOM;
 use crate::common::given;
 use crate::common::row::{BOTH, Body, SIGMA, WIDTH, body, many_walls, row, skin, stored_by};
+use thermo_vision_graph::Coefficient;
 
 fn loads(power: f64, bodies: usize) -> Loads {
     let mut source_powers = vec![0.0; bodies];
@@ -88,7 +89,7 @@ fn a_piece_knows_its_error() {
     assert!(piece(8000.0).is_none());
 }
 
-/// Evidence F: two plates over time. The first one only faces the cavity, the second one gives its heat to the room through a poor film, so most of
+/// Evidence A: two plates over time, against an independent solution of the same equations. The first one only faces the cavity, the second one gives its heat to the room through a poor film, so most of
 /// what it gives to the cavity comes back. Three numbers describe this: `C T′` of each plate and of the air. Here a Runge-Kutta method of fourth
 /// order follows them in steps that are short for the air.
 #[test]
@@ -166,4 +167,194 @@ fn two_plates_over_time() {
         println!("  with a tenth of the limit {:.1e} K", off[1]);
         assert!(off[0] < limits[0] && off[1] < limits[1]);
     }
+}
+
+/// Heat capacity of dry air per volume in J/(m³ K): 1 atm and 3.5 R for each mole.
+const AIR: f64 = 3.5 * 101_325.0 / ROOM;
+
+fn convection(height: f64) -> serde_json::Value {
+    serde_json::json!({ "kind": "natural", "height": height, "factor": crate::common::exact(1.0) })
+}
+
+/// Two plates around a cavity, with natural convection inside and a given film to the room outside.
+struct Pair {
+    length: f64,
+    height: f64,
+    volume: f64,
+    outer: [f64; 2],
+}
+
+impl Pair {
+    const EMISSIVITY: f64 = 0.9;
+
+    fn bodies(&self) -> [Body; 2] {
+        self.outer.map(|outer| {
+            let inside = skin(
+                "top",
+                Some("gap"),
+                convection(self.height),
+                Self::EMISSIVITY,
+            );
+            let outside = skin("bottom", None, given(outer), 0.0);
+            body(self.length, 0.0, vec![inside, outside])
+        })
+    }
+
+    /// Both plates and the air at `times`, by a Runge-Kutta method of fourth order with steps of 0.2 s, for a room that warms by `warming` K/s. The
+    /// coefficient of natural convection comes from the function that the network uses too. Its own tests compare it with a table.
+    fn by_runge_kutta(&self, times: &[f64], room: f64, warming: f64, power: f64) -> Vec<[f64; 3]> {
+        const STEP: f64 = 0.2;
+        let film = thermo_vision_device::Film::Natural {
+            height: self.height,
+            factor: serde_json::from_value(crate::common::exact(1.0)).unwrap(),
+        };
+        let area = self.length * WIDTH;
+        let plate = stored_by(&self.bodies()[0]);
+        let rates = |time: f64, [one, other, air]: [f64; 3]| {
+            let room = room + warming * time;
+            let radiated =
+                area * SIGMA * (one.powi(4) - other.powi(4)) / (2.0 / Self::EMISSIVITY - 1.0);
+            let to_air = [one, other]
+                .map(|wall| area * Coefficient::of_film(&film, wall, air).secant * (wall - air));
+            let out = [0, 1].map(|i| area * self.outer[i] * ([one, other][i] - room));
+            [
+                (power - to_air[0] - radiated - out[0]) / plate,
+                (power - to_air[1] + radiated - out[1]) / plate,
+                (to_air[0] + to_air[1]) / (AIR * self.volume),
+            ]
+        };
+        let (mut state, mut steps) = ([ROOM; 3], 0);
+        let at = times.iter().map(|time| {
+            while f64::from(steps) * STEP < time - 0.5 * STEP {
+                let now = f64::from(steps) * STEP;
+                let moved =
+                    |by: f64, rate: [f64; 3]| std::array::from_fn(|i| state[i] + by * rate[i]);
+                let a = rates(now, state);
+                let b = rates(now + 0.5 * STEP, moved(0.5 * STEP, a));
+                let c = rates(now + 0.5 * STEP, moved(0.5 * STEP, b));
+                let d = rates(now + STEP, moved(STEP, c));
+                state = std::array::from_fn(|i| {
+                    state[i] + STEP / 6.0 * (a[i] + 2.0 * b[i] + 2.0 * c[i] + d[i])
+                });
+                steps += 1;
+            }
+            state
+        });
+        at.collect()
+    }
+}
+
+/// Evidence A, as above, for natural convection between walls of nearly the same temperature. They exchange hardly any heat, and the air only follows
+/// them. Its film starts with conduction alone and becomes several times better while the air falls behind. In the cases, the outer films are equal or
+/// differ by 1, 3 or 10 %, the room gets warmer at once or by 10 K/h, or both plates are heated alike.
+#[test]
+fn walls_of_nearly_one_temperature() {
+    let small = |split: f64| Pair {
+        length: 0.3,
+        height: 0.1,
+        volume: 1.2e-4,
+        outer: [10.0, 10.0 * (1.0 + split)],
+    };
+    let large = Pair {
+        length: 1.0,
+        height: 0.5,
+        volume: 7e-4,
+        outer: [10.0; 2],
+    };
+    let cases = [
+        (small(0.0), 20.0, 0.0, 0.0),
+        (small(0.01), 20.0, 0.0, 0.0),
+        (small(0.03), 20.0, 0.0, 0.0),
+        (small(0.1), 20.0, 0.0, 0.0),
+        (small(0.0), 0.0, 10.0 / 3600.0, 0.0),
+        (small(0.1), 0.0, 10.0 / 3600.0, 0.0),
+        (large, 0.0, 0.0, 5.0),
+    ];
+    let times = [10.0, 60.0, 300.0, 900.0, 3600.0];
+    for (pair, jump, warming, power) in cases {
+        let (device, map, mesh) = row(&pair.bodies(), &[("gap", pair.volume)], [1, 1]);
+        let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+        let model = MeshedModel::new(&meshed, "rig").unwrap();
+        let point = |time: f64, room: f64, power: f64| LoadPoint {
+            time,
+            loads: Loads {
+                ambient_temperature: room,
+                source_powers: vec![power; 2],
+            },
+        };
+        let history = [
+            point(0.0, ROOM, 0.0),
+            point(0.0, ROOM + jump, power),
+            point(3600.0, ROOM + jump + warming * 3600.0, power),
+        ];
+        let expected = pair.by_runge_kutta(&times, ROOM + jump, warming, power);
+        println!(
+            "films {:?}, room +{jump} K and {warming:.4} K/s, {power} W",
+            pair.outer
+        );
+        let found = model.full_over_time(&history, &times).unwrap();
+        let pairs = expected.iter().zip(&found.temperatures);
+        let off: Vec<f64> = pairs
+            .map(|(expected, found)| largest_difference(expected, found))
+            .collect();
+        println!(
+            "  {:.4?} at 300 s, off by {off:.1e}",
+            expected[2],
+            off = largest_difference(&off, &[0.0; 5])
+        );
+        // What one piece may show is an upper limit of its error, which is much smaller as a rule.
+        assert!(off.iter().all(|off| *off < 0.2 * PIECE_ERROR));
+    }
+}
+
+/// Nearly no heat leaves a housing whose outer films are poor. So plates and air must have what the heater gave, less the little that the films take.
+/// This shows whether the walls give the same heat to the air that it takes, though each side is computed in its own way.
+#[test]
+fn the_air_takes_what_the_walls_give() {
+    let pair = Pair {
+        length: 0.3,
+        height: 0.1,
+        volume: 1.2e-4,
+        outer: [1e-3; 2],
+    };
+    let bodies = pair.bodies();
+    let (device, map, mesh) = row(&bodies, &[("gap", pair.volume)], [1, 1]);
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    const STEP: f64 = 20.0;
+    let times: Vec<f64> = (0..=90).map(|step| f64::from(step) * STEP).collect();
+    let power = 2.0;
+    let found = model
+        .full_over_time(&switched_on(power, 2), &times)
+        .unwrap();
+    let area = pair.length * WIDTH;
+    let loss = |t: &[f64]| area * 1e-3 * (t[0] + t[1] - 2.0 * ROOM);
+    let (mut lost, mut worst) = (0.0, 0.0_f64);
+    for (both, time) in found.temperatures.windows(2).zip(&times[1..]) {
+        let [before, now] = both else { unreachable!() };
+        lost += 0.5 * STEP * (loss(before) + loss(now));
+        let stored = stored_by(&bodies[0]) * (now[0] + now[1] - 2.0 * ROOM)
+            + AIR * pair.volume * (now[2] - ROOM);
+        worst = worst.max((stored + lost - power * time).abs());
+    }
+    println!(
+        "{worst:.2e} J of {} J are missing at most, {lost:.1} J left; {:.2?} K",
+        power * times[90],
+        found.temperatures[90]
+    );
+    // The sum for the loss has an error of some 1e-5 of it.
+    assert!(worst < 1e-3);
+}
+
+/// If no piece is good enough, the search for a shorter one ends, and says when.
+#[test]
+fn no_piece_is_good_enough() {
+    let (device, map, mesh) = row(&many_walls(0.5), &BOTH, [1, 1]);
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    // No error is below this limit.
+    let error = on_one_thread(|| model.follow(&switched_on(1.0, 5), &[100.0], [STEP_ERROR, -1.0]))
+        .unwrap_err();
+    println!("{error}");
+    assert!(matches!(error, FemError::CourseStops { time: 0.0, length } if length < 1e-7));
 }

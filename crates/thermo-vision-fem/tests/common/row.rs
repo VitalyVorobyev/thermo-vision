@@ -12,7 +12,7 @@ pub const SIGMA: f64 = 5.670_374_419e-8;
 pub const THICKNESS: f64 = 0.004;
 
 /// A surface of a block, towards a cavity or, without one, the room.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Skin {
     /// `bottom` and `top` are as wide as the block, `front` and `back` as high.
     pub side: &'static str,
@@ -33,7 +33,7 @@ pub fn skin(side: &'static str, to: Option<&'static str>, film: Value, emissivit
 }
 
 /// A block with a node `body0`, `body1` and so on and a heater `heater0` in its whole volume.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Body {
     pub length: f64,
     pub conductivity: f64,

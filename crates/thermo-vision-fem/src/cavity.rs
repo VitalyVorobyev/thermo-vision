@@ -13,9 +13,6 @@ use thermo_vision_graph::{CavitySurface, air_capacity, cavity_exchange};
 use crate::meshed::{FilmPlace, view};
 use crate::{FemError, MeshedDevice};
 
-/// A step in kelvin below which the balance of the air is found. The next one would be far smaller.
-const BALANCED: f64 = 1e-11;
-
 /// Radiation is counted in `T⁴` divided by this number in K³. Near 300 K, its change is that of the temperature in kelvin.
 const SCALE: f64 = 4.0 * 300.0 * 300.0 * 300.0;
 
@@ -202,47 +199,5 @@ impl MeshedDevice<'_> {
             let from = radiator.from.iter();
             from.map(|&(wall, weight)| weight * emitted[wall]).sum()
         })
-    }
-
-    /// The temperature at which the air of each cavity takes as much heat from its walls as it gives to them, for the mean temperatures of all films.
-    ///
-    /// The second number is by how much less heat in W it takes per kelvin that it is warmer.
-    ///
-    /// The balance falls with the temperature of the air, and is zero between the coldest and the warmest wall. Newton's method finds it, and half
-    /// the range where that leaves it.
-    pub(crate) fn balanced_airs(&self, means: &DVector<f64>) -> Vec<[f64; 2]> {
-        let balanced = |enclosure: &Enclosure| {
-            let walls = || enclosure.walls.iter().map(|&film| means[film]);
-            let (mut low, mut high) = (
-                walls().fold(f64::INFINITY, f64::min),
-                walls().fold(f64::NEG_INFINITY, f64::max),
-            );
-            let mut air = 0.5 * (low + high);
-            loop {
-                let (mut heat, mut slope) = (0.0, 0.0);
-                for &film in &enclosure.walls {
-                    let place = &self.films[film];
-                    let state = place.state(means[film], air);
-                    heat += place.area * state.coefficient * (means[film] - air);
-                    slope += place.area * state.per_kelvin_of_air(means[film] - air);
-                }
-                if heat > 0.0 {
-                    low = air;
-                } else {
-                    high = air;
-                }
-                let newton = air + heat / slope;
-                let next = if newton > low && newton < high {
-                    newton
-                } else {
-                    0.5 * (low + high)
-                };
-                if (next - air).abs() <= BALANCED || next <= low || next >= high {
-                    return [next, slope];
-                }
-                air = next;
-            }
-        };
-        self.enclosures.iter().map(balanced).collect()
     }
 }

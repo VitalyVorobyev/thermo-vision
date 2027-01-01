@@ -12,12 +12,8 @@ use crate::meshed::{FilmPlace, Law, view};
 use crate::{FemError, MeshedDevice};
 
 /// Largest difference in kelvin between an unknown and the one that follows from the field. Each round squares it.
-const SETTLED: f64 = 1e-9;
+pub(crate) const SETTLED: f64 = 1e-9;
 const MOST_ROUNDS: usize = 50;
-/// The same where rounding prevents more, which happens in cavities with very good conductors and poor films.
-const ROUNDING: f64 = 1e-6;
-/// With a reduction like this in the last round, the influences of an earlier field are good enough, and each costs as much as a solution.
-const FAST: f64 = 0.1;
 
 /// With a smaller part of their heat reaching the room, rounding would decide the temperatures of cavities.
 const WORST_HELD: f64 = 1e-7;
@@ -26,7 +22,7 @@ const WORST_HELD: f64 = 1e-7;
 pub(crate) struct Field<'m> {
     conduction: SteadyConduction<'m>,
     pub(crate) temperatures: Vec<f64>,
-    films: Vec<FilmState>,
+    pub(crate) films: Vec<FilmState>,
     pub(crate) facing: Facing,
 }
 
@@ -67,7 +63,7 @@ impl MeshedDevice<'_> {
         self.films.len() + cavity
     }
 
-    fn radiator_row(&self, radiator: usize) -> usize {
+    pub(crate) fn radiator_row(&self, radiator: usize) -> usize {
         self.films.len() + self.enclosures.len() + radiator
     }
 
@@ -89,7 +85,7 @@ impl MeshedDevice<'_> {
     }
 
     /// What the surfaces face if the unknowns have these values.
-    fn facing(&self, unknowns: &DVector<f64>, room: f64) -> Facing {
+    pub(crate) fn facing(&self, unknowns: &DVector<f64>, room: f64) -> Facing {
         let radiators = self.radiator_row(0);
         Facing {
             room,
@@ -101,54 +97,58 @@ impl MeshedDevice<'_> {
         }
     }
 
-    /// The temperatures that the device reaches when the loads stay constant.
+    /// The temperatures for given coefficients of the films and given surroundings.
+    pub(crate) fn field(
+        &self,
+        films: Vec<FilmState>,
+        facing: Facing,
+        loads: &Loads,
+    ) -> Result<Field<'_>, FemError> {
+        let conduction = SteadyConduction::new(
+            &self.mesh,
+            &self.conduction(films.iter().map(|film| film.coefficient)),
+            &SparseCholesky,
+        )?;
+        let given = self.loads(
+            |film| Value::Uniform(facing.air(film)),
+            |film| Value::Uniform(facing.surroundings(film)),
+            &loads.source_powers,
+        );
+        let temperatures = conduction.solve(&given)?.values;
+        Ok(Field {
+            conduction,
+            temperatures,
+            films,
+            facing,
+        })
+    }
+
+    /// The temperatures that a device without cavities reaches when the loads stay constant.
     ///
-    /// `start` has the unknowns to begin with. They only decide how many rounds it takes.
-    pub(crate) fn temperatures(
+    /// `start` has the unknowns to begin with. Each round takes the whole step of Newton's method, which nearly always works for films alone.
+    pub(crate) fn whole_steps(
         &self,
         loads: &Loads,
-        start: DVector<f64>,
+        start: &DVector<f64>,
     ) -> Result<Field<'_>, FemError> {
-        loads.check_for(self.device)?;
-        let mut unknowns = start;
+        let mut unknowns = start.clone();
         let mut change = f64::INFINITY;
-        let mut influences = Vec::new();
         for _ in 0..MOST_ROUNDS {
             let facing = self.facing(&unknowns, loads.ambient_temperature);
             let films = self.films.iter().zip(&unknowns);
-            let films: Vec<FilmState> = films
+            let films = films
                 .map(|(film, &mean)| film.state(mean, facing.air(film)))
                 .collect();
-            let conduction = SteadyConduction::new(
-                &self.mesh,
-                &self.conduction(films.iter().map(|film| film.coefficient)),
-                &SparseCholesky,
-            )?;
-            let given = self.loads(
-                |film| Value::Uniform(facing.air(film)),
-                |film| Value::Uniform(facing.surroundings(film)),
-                &loads.source_powers,
-            );
-            let temperatures = conduction.solve(&given)?.values;
-            let field = Field {
-                conduction,
-                temperatures,
-                films,
-                facing,
-            };
-            let difference = self.difference(&field, &unknowns)?;
-            let last = std::mem::replace(&mut change, difference.amax());
-            let is_rounding = self.has_cavities() && change <= ROUNDING && change >= 0.5 * last;
-            let varies = self.films.iter().any(FilmPlace::depends_on_temperature);
-            if change <= SETTLED || is_rounding || !(varies || self.has_cavities()) {
+            let field = self.field(films, facing, loads)?;
+            let difference = self.film_means(&field.temperatures) - &unknowns;
+            change = difference.amax();
+            if change <= SETTLED || !self.films.iter().any(FilmPlace::depends_on_temperature) {
                 return Ok(field);
             }
-            if !self.has_cavities() || influences.is_empty() || change > FAST * last {
-                influences = self.influences(&field, loads)?;
-            }
-            unknowns += self.solve_unknowns(&field, &influences, &difference, 0.0)?;
+            let influences = self.influences(&field, loads)?;
+            unknowns += self.solve_unknowns(&field, &influences, &difference, 0.0, true)?;
         }
-        Err(FemError::FilmsDoNotSettle { change })
+        Err(FemError::DoesNotSettle { change })
     }
 
     /// The unknowns that belong to a field.
@@ -159,25 +159,6 @@ impl MeshedDevice<'_> {
             field.facing.airs.iter().copied(),
             &emitted,
         ))
-    }
-
-    /// How far the unknowns are from those that follow from the field. That of an air is the change that would balance its heat.
-    fn difference(
-        &self,
-        field: &Field<'_>,
-        unknowns: &DVector<f64>,
-    ) -> Result<DVector<f64>, FemError> {
-        let means = self.film_means(&field.temperatures);
-        let airs: Vec<f64> = (0..self.enclosures.len())
-            .map(|cavity| {
-                let air = field.facing.airs[cavity];
-                self.mean_at_walls(field, cavity, |film| means[film] - air)
-            })
-            .collect();
-        let (emitted, _) = self.emitted(&field.temperatures, &[])?;
-        let radiators = unknowns.rows(self.radiator_row(0), self.radiators.len());
-        let means = means - unknowns.rows(0, self.films.len());
-        Ok(self.joined(means, airs.into_iter(), &(emitted - radiators)))
     }
 
     /// Changes of the unknowns that follow directly from changes of a field, with constant coefficients of the films.
@@ -197,7 +178,7 @@ impl MeshedDevice<'_> {
         Ok(all.collect())
     }
 
-    fn joined(
+    pub(crate) fn joined(
         &self,
         means: DVector<f64>,
         airs: impl Iterator<Item = f64>,
@@ -208,7 +189,12 @@ impl MeshedDevice<'_> {
     }
 
     /// The mean of a value of the walls of a cavity, weighted with their conductances to the air.
-    fn mean_at_walls(&self, field: &Field<'_>, cavity: usize, value: impl Fn(usize) -> f64) -> f64 {
+    pub(crate) fn mean_at_walls(
+        &self,
+        field: &Field<'_>,
+        cavity: usize,
+        value: impl Fn(usize) -> f64,
+    ) -> f64 {
         let walls = || self.enclosures[cavity].walls.iter();
         let weight = |film: usize| self.films[film].area * field.films[film].coefficient;
         let sum: f64 = walls().map(|&film| weight(film) * value(film)).sum();
@@ -240,7 +226,7 @@ impl MeshedDevice<'_> {
         );
         let mut change = field.respond(self, loads, &change)?;
         let direct = self.observed(field, &[&change])?.remove(0);
-        let unknowns = self.solve_unknowns(field, influences, &direct, ambient)?;
+        let unknowns = self.solve_unknowns(field, influences, &direct, ambient, true)?;
         for influence in influences {
             let of_unknowns = influence.per_unknown.iter();
             let size: f64 = of_unknowns
@@ -341,31 +327,49 @@ impl MeshedDevice<'_> {
 
     /// The change of the unknowns, with the effect of all `influences`.
     ///
-    /// `direct` is the same without it.
-    fn solve_unknowns(
+    /// `direct` is the same without it. If the coefficients of the films do not `follow` the temperatures, their part is left out.
+    pub(crate) fn solve_unknowns(
         &self,
         field: &Field<'_>,
         influences: &[Influence],
         direct: &DVector<f64>,
         ambient: f64,
+        follow: bool,
     ) -> Result<DVector<f64>, FemError> {
-        let mut matrix = DMatrix::identity(self.unknowns(), self.unknowns());
+        let matrix = self.matrix(field, influences, follow);
         let mut right = direct.clone();
+        if follow {
+            for influence in influences
+                .iter()
+                .filter(|influence| !influence.field.is_empty())
+            {
+                right += &influence.observed * (influence.per_kelvin_of_room * ambient);
+            }
+        }
+        let unknowns = matrix.lu().solve(&right);
+        unknowns
+            .filter(|unknowns| unknowns.iter().all(|unknown| unknown.is_finite()))
+            .ok_or(FemError::DoesNotSettle {
+                change: f64::INFINITY,
+            })
+    }
+
+    /// The matrix of the equations for the changes of the unknowns. The influences of the films come first.
+    fn matrix(&self, field: &Field<'_>, influences: &[Influence], follow: bool) -> DMatrix<f64> {
+        let mut matrix = DMatrix::identity(self.unknowns(), self.unknowns());
+        let skipped = if follow { 0 } else { self.films.len() };
         for influence in influences
             .iter()
+            .skip(skipped)
             .filter(|influence| !influence.field.is_empty())
         {
-            right += &influence.observed * (influence.per_kelvin_of_room * ambient);
             for &(row, per_kelvin) in &influence.per_unknown {
                 let mut of_unknown = matrix.column_mut(row);
                 of_unknown -= &influence.observed * per_kelvin;
             }
         }
-        if !self.has_cavities() {
-            let unknowns = matrix.lu().solve(&right);
-            return unknowns.ok_or(FemError::FilmsDoNotSettle {
-                change: f64::INFINITY,
-            });
+        if !self.has_cavities() || !follow {
+            return matrix;
         }
 
         // The coefficients also change the heat that the air takes at the same difference of temperature.
@@ -382,24 +386,35 @@ impl MeshedDevice<'_> {
                 matrix[(row, row)] -= per_coefficient * state.per_kelvin_of_ambient;
             }
         }
+        matrix
+    }
+
+    /// Checks that the heat of each cavity reaches the room, in a state that has settled.
+    ///
+    /// The coefficients of the films are those of the state. How they change says nothing about the way of the heat.
+    pub(crate) fn check_cooled(
+        &self,
+        field: &Field<'_>,
+        influences: &[Influence],
+    ) -> Result<(), FemError> {
+        if !self.has_cavities() {
+            return Ok(());
+        }
         // The smallest singular value is about the part of the heat that leaves to the room instead of coming back to the walls.
-        let parts = matrix.svd(true, true);
+        let parts = self.matrix(field, influences, false).svd(false, true);
         let worst = parts.singular_values.imin();
         let [smallest, largest] = [parts.singular_values[worst], parts.singular_values.amax()];
-        if smallest.is_nan() || smallest <= WORST_HELD * largest {
-            let airs = parts.v_t.as_ref().map(|v_t| {
-                v_t.row(worst)
-                    .columns(self.films.len(), self.enclosures.len())
-                    .transpose()
-            });
-            let cavity = airs.map_or(0, |airs| airs.iamax());
-            return Err(FemError::CavityNotCooled {
-                cavity: self.enclosures[cavity].id.clone(),
-            });
+        if smallest > WORST_HELD * largest {
+            return Ok(());
         }
-        let unknowns = parts.solve(&right, 0.0);
-        unknowns.map_err(|_| FemError::FilmsDoNotSettle {
-            change: f64::INFINITY,
+        let airs = parts.v_t.as_ref().map(|v_t| {
+            v_t.row(worst)
+                .columns(self.films.len(), self.enclosures.len())
+                .transpose()
+        });
+        let cavity = airs.map_or(0, |airs| airs.iamax());
+        Err(FemError::CavityNotCooled {
+            cavity: self.enclosures[cavity].id.clone(),
         })
     }
 
@@ -439,6 +454,15 @@ impl FilmState {
     pub(crate) fn per_kelvin_of_air(&self, difference: f64) -> f64 {
         self.coefficient - self.per_kelvin_of_ambient * difference
     }
+
+    /// The same coefficient, which does not change.
+    pub(crate) fn held(&self) -> Self {
+        Self {
+            coefficient: self.coefficient,
+            per_kelvin: 0.0,
+            per_kelvin_of_ambient: 0.0,
+        }
+    }
 }
 
 impl FilmPlace<'_> {
@@ -447,6 +471,11 @@ impl FilmPlace<'_> {
     }
 
     pub(crate) fn state(&self, surface: f64, ambient: f64) -> FilmState {
+        self.state_at(surface - ambient, 0.5 * (surface + ambient))
+    }
+
+    /// The same for the difference `surface − ambient` and the mean of both temperatures.
+    pub(crate) fn state_at(&self, difference: f64, mean: f64) -> FilmState {
         let film = match self.law {
             Law::Constant(coefficient) => {
                 return FilmState {
@@ -455,12 +484,11 @@ impl FilmPlace<'_> {
                     per_kelvin_of_ambient: 0.0,
                 };
             }
-            Law::Film(film) => Coefficient::of_film(film, surface, ambient),
+            Law::Film(film) => Coefficient::of_difference(film, difference, mean),
         };
         // The slopes of the heat flow contain the coefficient itself and its change times this difference. Without a difference, the
         // correlation has no slope: the coefficient grows with a root of the difference. For a surface of one temperature this has
         // no effect, because no heat flows. For others it is a limit of the response, see `MeshedModel`.
-        let difference = surface - ambient;
         let slope = |change: f64| {
             if difference == 0.0 {
                 0.0

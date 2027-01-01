@@ -145,6 +145,10 @@ $$A_i\,\varepsilon_i\,(\sigma \overline{T_i^4} - H_i) = \sigma \sum_j G_{ij}\,(\
 
 with the $G_{ij}$ of the network: $\sigma G_{ij}$ is the factor before $T_i^4 - T_j^4$ in its [formula](heat.md#cavities). The areas are those of the mesh, so what one wall gives, the others take. Newton's method finds the air, the radiation and the coefficients of the films together.
 
+In a housing of bare metal, nearly all heat goes through the air. Without a difference of temperature its natural convection is several times poorer than in use, so the first step of Newton's method goes much too far and may end below 0 K. Each step must therefore bring the temperatures nearer to those that
+follow from them, or only a quarter of it counts. If that is not enough, a step follows in which the coefficients stay as they are. This cannot go wrong in the same way, because the coefficient only changes with the fourth root of the difference. This finds the temperatures of 60
+random housings with two boards and any finish, up to 180 K above the room (*computed here*). If nothing is found, the result is an error, not a number.
+
 If the map leaves out some walls of a cavity, the device is refused, because the others would exchange their heat as if these were not there. If it leaves out all, the cavity is not computed.
 
 **Ranges of validity.** A node has one temperature, a part on a mesh has many. So the values of its material are checked at its coldest and its warmest place, and a value that is not meant for one of them gives a warning.
@@ -239,8 +243,11 @@ The hardest case is a surface that passes the temperature of the air while the l
 98 % of the results were within 1 mK and the worst was 6.5 mK off. Of 3072 slow ramps, 98 % were within 2.7 mK and the worst 9.5 mK off. A search for the worst case of two bodies on a mesh found 36 mK, and there may be worse (*computed here*). Radiation to the room needs no pieces, because it follows the temperature in each step.
 
 **In a cavity**, the air and the arriving radiation depend on the walls at the same time. So the library takes them as parabolas in time, runs through the piece, looks what follows from the walls in the middle and at the end, and repeats the run with better parabolas. It learns from each run
-how much comes back, so two runs are enough as a rule, three for long pieces. The air also stores heat. It follows the walls with a delay, about a second in a small gap. Straight lines instead of parabolas are simpler, but the error was up to 30 times larger: 11 mK instead of 0.4 mK, for five bodies with two
-cavities that got up to 87 K warmer (*computed here*).
+how much comes back, so two runs are enough as a rule, three for long pieces. Straight lines instead of parabolas are simpler, but the error was 15 times larger: 4.6 mK instead of 0.3 mK, for five bodies with two cavities that got up to 69 K warmer (*computed here*).
+
+The air also stores heat, so it follows the walls with a delay. This is about a second in a small gap. A formula with one delay is not enough: between walls of nearly the same temperature, natural convection starts with conduction alone and gets several times better while the air falls behind. So the library solves the balance of the air,
+$C\,\dot T = \sum_i A_i h_i\,(\overline{T_i} - T)$, in short steps of its own, with the coefficient that belongs to each difference. Here $C$ is the heat capacity of the air. For two plates in a room that gets 20 K warmer at once, this is within 0.7 mK, whether their outer films are equal or differ by 1, 3 or 10 %. In the
+piece itself, each wall has one coefficient. Nevertheless, the walls give the heat that the air takes: in a housing that hardly loses any, 0.2 mJ of 3600 J were missing (*computed here*).
 
 Pieces and steps grow as the device settles, so a week of the closed frame takes only about 14 seconds and half an hour 8. The camera box takes over two minutes for the times above. With a cavity, a warm-up takes two to three times as long: 2.4 times for the camera box with a cavity of five walls, compared with the same films towards the room. A mesh with eight times as many nodes changes the error by 1.3 % after one minute and by 0.1 % at the end (*computed here*).
 
@@ -360,11 +367,14 @@ These cases run as tests (*computed here*):
 | Two bodies with a joint, natural convection and radiation, heated and then in a warmer room | the network | 0.3 mK of 23 K |
 | Body that lags behind warming air and is then heated above it, natural convection | the network | 1.2 mK of 19 K |
 | Warm-up of the closed frame after a long time, and before it starts | budgets of both states | below 10⁻⁹ m of 1.3 mm |
-| Two plates with a cavity between them, settled | closed form, with the balance of the air and both plates | below 0.2 mK of 1260 K, 6 µK of 265 K |
-| The same plates over time, with a jump of the room | Runge–Kutta steps of 0.1 s for both plates and the air | 0.4 mK of 107 K |
-| Five bodies with two cavities, natural convection, a divided lid: settled, response | the network | 17 µK of 227 K, 24 µK/W of 416 K/W |
-| The same over time, with a jump of the room and changing powers | the network | 0.4 mK of 87 K |
-| Plate heated at one end above a cold one, with a cavity between them | finite differences along the plate | mean 0.7 mK of 108 K |
+| Two plates with a cavity between them, settled | closed form, with the balance of the air and both plates | below 0.2 mK of 1260 K, 11 µK of 889 K |
+| The same plates over time, with a jump of the room | Runge–Kutta steps of 0.1 s for both plates and the air | 0.12 mK of 107 K |
+| Five bodies with two cavities, natural convection, a divided lid: settled, response | the network | 17 µK of 227 K, 23 µK/W of 416 K/W |
+| The same over time, with a jump of the room and changing powers | the network | 0.3 mK of 69 K |
+| Two plates of nearly one temperature over time, natural convection, in a room that gets warmer at once or by 10 K/h, or heated alike | Runge–Kutta steps of 0.2 s for both plates and the air | 1.2 mK of 24 K |
+| Housing of bare metal with two boards, natural convection, settled | the network | 2 µK of 196 K |
+| Wall of a cavity that gets no heat | the temperature of the air | below 10⁻⁸ K |
+| Plate heated at one end above a cold one, with a cavity between them | finite differences along the plate | mean 0.7 mK of 108 K; warm end 56 mK of 134 K, because the reference has one temperature across the plate |
 | Response of a device with cavities | difference of two full solutions | below 10⁻⁶, from the difference itself |
 | Heat of the sources and heat into the room, with cavities | each other | below 10⁻¹² |
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
@@ -397,6 +407,6 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.
 - **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time and no study of a correction from a mesh.
 - **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
-- **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
+- **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side, or a wall of a cavity that neither radiates nor gets heat.
 - **Cavities** have the [limits of the network](heat.md#cavities): one temperature for the air, and nobody knows which walls see each other. In addition, the radiation from a warm spot of a wall spreads over the whole opposite wall. Pieces with a common `wall` do not change that. An inner surface without a cavity gives its heat to the room, so the other inner walls get none of it.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

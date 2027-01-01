@@ -4,6 +4,7 @@ mod common;
 
 use common::row::*;
 use common::*;
+use serde_json::json;
 use thermo_vision_fem::{FemError, MeshMap, MeshedDevice, MeshedModel, Place};
 use thermo_vision_graph::{LinearModel, LoadPoint, Loads, ThermalNetwork, Warning};
 
@@ -125,7 +126,7 @@ fn on(surface: &str) -> Place {
     serde_json::from_value(on_surface(surface)).expect("this is the format of a place")
 }
 
-/// Evidence F: a strip with a heater at one end, above a cold plate. Its temperature falls along it, so each place radiates more or less than the
+/// Evidence A, an independent solution of the same equations: a strip with a heater at one end, above a cold plate. Its temperature falls along it, so each place radiates more or less than the
 /// mean, and gives more or less to the air. In the strip, `k d T″ = h (T − T_air) + ε₁ (σ T⁴ − H)`, which finite differences solve here, with `H`,
 /// the air and the cold plate from their own balances.
 #[test]
@@ -419,6 +420,233 @@ fn heat_that_cannot_leave_a_cavity() {
     );
 }
 
+/// A housing of two bare metal plates with a warm board and one that only gets heat from the others, all with natural convection. Nearly all
+/// heat goes through the air, whose films have their least coefficient without a difference of temperature. So the first step of Newton's method
+/// goes much too far, above all with surfaces that do not radiate. The network solves the same equations in its own way.
+#[test]
+fn a_housing_of_bare_metal() {
+    let wall = |height: f64| json!({ "kind": "natural", "height": height, "factor": exact(1.0) });
+    for emissivity in [0.0, 0.03, 0.08] {
+        let plate = |length, height| {
+            let inside = skin("top", Some("box"), wall(height), emissivity);
+            body(
+                length,
+                0.0,
+                vec![inside, skin("bottom", None, wall(height), 0.1)],
+            )
+        };
+        let board = |length, height, power| {
+            let sides = ["top", "bottom"];
+            let sides = sides.map(|side| skin(side, Some("box"), wall(height), emissivity));
+            body(length, power, sides.to_vec())
+        };
+        for reference in [0.0, 0.3] {
+            let bodies = [
+                plate(0.3, 0.2),
+                plate(0.1, 0.05),
+                board(0.15, 0.1, reference),
+                board(0.08, 0.05, 0.0),
+            ];
+            let (device, map, mesh) = row(&bodies, &[("box", 2e-4)], [2, 1]);
+            let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+            let model = MeshedModel::new(&meshed, "rig").unwrap();
+            let network = ThermalNetwork::new(&device);
+            for power in [0.1, 0.5, 1.5, 3.0] {
+                let loads = loads(ROOM, &[0.0, 0.0, power, 0.0]);
+                let expected = network.steady(&loads).unwrap().temperatures;
+                let found = model.full(&loads).unwrap().prediction.temperatures;
+                println!("emissivity {emissivity}, {power} W: {expected:.2?}");
+                assert!(largest(&deviations(&expected, &found)) < 1e-4);
+                if emissivity == 0.0 {
+                    // No radiation reaches the last board, and it gives no heat. So it has the temperature of the air.
+                    assert!((found[3] - found[4]).abs() < 1e-5);
+                }
+            }
+        }
+    }
+}
+
+/// Housings with random sizes, finishes and conductivities. Two or three walls give their heat to the room, a warm board and another one hang inside.
+/// For each, there are temperatures that agree with everything, and the library must find them from any reference state. That they are right is for
+/// the other tests to show.
+#[test]
+fn random_housings() {
+    const HOUSINGS: usize = 60;
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let mut hottest = 0.0_f64;
+    for housing in 0..HOUSINGS {
+        let conductivity = 0.2 * 800.0_f64.powf(random());
+        let walls = if random() < 0.5 { 2 } else { 3 };
+        let mut inside = 0.0;
+        let mut bodies = vec![];
+        for number in 0..walls + 2 {
+            let length = 0.04 + 0.2 * random();
+            let film = json!({ "kind": "natural", "height": 0.03 + 0.15 * random(), "factor": exact(1.0) });
+            let mut finish = || match (4.0 * random()) as usize {
+                0 => 0.0,
+                1 => 1.0,
+                2 => 0.02 + 0.08 * random(),
+                _ => random(),
+            };
+            let (facing, other) = (finish(), finish());
+            let is_wall = number < walls;
+            let bottom = if is_wall { None } else { Some("box") };
+            let skins = vec![
+                skin("top", Some("box"), film.clone(), facing),
+                skin("bottom", bottom, film, other),
+            ];
+            inside += length * WIDTH * if is_wall { 1.0 } else { 2.0 };
+            bodies.push(Body {
+                length,
+                conductivity,
+                power: 0.0,
+                skins,
+            });
+        }
+        let flux = 20.0 * 15.0_f64.powf(random());
+        let mut powers = vec![0.0; walls + 2];
+        powers[walls] = flux * 2.0 * bodies[walls].length * WIDTH;
+        // The reference state is without power, or with half of it.
+        bodies[walls].power = if random() < 0.5 {
+            0.0
+        } else {
+            0.5 * powers[walls]
+        };
+        // A third of the largest possible volume, that of a sphere.
+        let volume = inside.powf(1.5) / (6.0 * std::f64::consts::PI.sqrt()) / 3.0;
+        let (device, map, mesh) = row(&bodies, &[("box", volume)], [1, 1]);
+        let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+        let found =
+            MeshedModel::new(&meshed, "rig").and_then(|model| model.full(&loads(ROOM, &powers)));
+        let found = found.unwrap_or_else(|error| panic!("housing {housing}: {error}; {bodies:?}"));
+        let temperatures = found.prediction.temperatures;
+        assert!(temperatures.iter().all(|t| *t > ROOM - 1e-6));
+        hottest = temperatures.into_iter().fold(hottest, f64::max);
+    }
+    println!("{HOUSINGS} housings with up to {hottest:.0} K");
+}
+
+/// A wall between two cavities, heated by a board on one side, and behind it a body without any other way for heat. Nothing radiates. So neither
+/// the body nor the air behind the wall gets heat, and all three have the same mean temperature there. But the wall has warm and cold places, and the
+/// film has a kink at this point.
+#[test]
+fn a_cavity_without_heat() {
+    for conductivity in [0.3, 2.0, 20.0] {
+        for reference in [0.0, 0.2] {
+            let mut bodies = [
+                body(
+                    0.1,
+                    0.0,
+                    vec![
+                        skin("top", Some("box"), natural(1.0), 0.0),
+                        skin("bottom", None, natural(1.0), 0.0),
+                    ],
+                ),
+                body(
+                    0.05,
+                    reference,
+                    vec![skin("top", Some("box"), natural(1.0), 0.0)],
+                ),
+                body(
+                    0.06,
+                    0.0,
+                    vec![
+                        skin("bottom", Some("box"), natural(1.0), 0.0),
+                        skin("top", Some("back_room"), natural(1.0), 0.0),
+                        skin("front", None, given(5.0), 0.0),
+                    ],
+                ),
+                body(
+                    0.04,
+                    0.0,
+                    vec![skin("top", Some("back_room"), natural(1.0), 0.0)],
+                ),
+            ];
+            bodies
+                .iter_mut()
+                .for_each(|body| body.conductivity = conductivity);
+            let (device, mut map, mesh) = row(&bodies, &BOTH, [3, 1]);
+            map.nodes[2].place = on("top2");
+            let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+            let model = MeshedModel::new(&meshed, "rig").unwrap();
+            let equal = |t: &[f64]| (t[2] - t[3]).abs().max((t[5] - t[3]).abs());
+            for power in [0.1, 0.3, 1.0] {
+                let found = model
+                    .full(&loads(ROOM, &[0.0, power, 0.0, 0.0]))
+                    .unwrap()
+                    .prediction
+                    .temperatures;
+                println!("{found:.3?} K, {:.1e} K apart", equal(&found));
+                assert!(equal(&found) < 1e-8);
+            }
+            // The same for the changes with each load but the heater of this body, with up to 3000 K/W.
+            let changes = &model.response().steady.temperatures;
+            for change in changes.columns(0, 4).column_iter() {
+                assert!(equal(change.into_owned().as_slice()) < 1e-6);
+            }
+        }
+    }
+}
+
+/// The smallest part of the heat of a cavity that may reach the room. Two plates of one size: the air gets heat through both films in a row, and
+/// the outer film takes it. Evidence A for the temperatures: `P = A h_out (T₂ − T_room)` and `P = A h / 2 (T₁ − T₂)`.
+#[test]
+fn heat_that_hardly_leaves_a_cavity() {
+    const CONDUCTIVITY: f64 = 20.0;
+    let inner = 4.0;
+    let model_of = |outer: f64, check: &dyn Fn(Result<MeshedModel<'_>, FemError>)| {
+        let side = || skin("top", Some("gap"), given(inner), 0.0);
+        let mut bodies = [
+            body(0.03, 0.0, vec![side()]),
+            body(
+                0.03,
+                0.0,
+                vec![side(), skin("bottom", None, given(outer), 0.0)],
+            ),
+        ];
+        bodies
+            .iter_mut()
+            .for_each(|body| body.conductivity = CONDUCTIVITY);
+        let (device, mut map, mesh) = row(&bodies, &[("gap", 1e-6)], [1, 1]);
+        map.nodes[0].place = on("top0");
+        map.nodes[1].place = on("bottom1");
+        let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+        check(MeshedModel::new(&meshed, "rig"));
+    };
+    for (outer, reaches_the_room) in [(1e-2, true), (5e-6, true), (2.5e-6, false), (1e-8, false)] {
+        model_of(outer, &|model| {
+            if !reaches_the_room {
+                let cavity = "gap".into();
+                assert_eq!(
+                    model.map(|_| ()).unwrap_err(),
+                    FemError::CavityNotCooled { cavity }
+                );
+                return;
+            }
+            let rise = 10.0;
+            let power = rise * outer * 0.03 * WIDTH;
+            let across = rise * outer / (0.5 * inner);
+            // The heat also crosses the second plate, whose node is its outer surface.
+            let inside = rise * outer * THICKNESS / CONDUCTIVITY;
+            let expected = [rise + inside + across, rise, rise + inside + 0.5 * across];
+            let expected = expected.map(|rise| ROOM + rise);
+            let found = model
+                .unwrap()
+                .full(&loads(ROOM, &[power, 0.0]))
+                .unwrap()
+                .prediction;
+            // At the limit, the solver rounds 1e-13 of the heat inside of a plate, which is 1e-6 of what leaves.
+            assert!(largest(&deviations(&expected, &found.temperatures)) < 1e-5);
+        });
+    }
+}
+
 /// Bodies that do not touch exchange heat through the cavity, but nothing holds them together, so they have no motion.
 #[test]
 fn bodies_that_do_not_touch() {
@@ -464,7 +692,7 @@ fn point(time: f64, room: f64, powers: &[f64]) -> LoadPoint {
     }
 }
 
-/// Evidence F: bodies of one temperature each, over time. The network has its own method in time. Both take the state of the air from the same
+/// Bodies of one temperature each, over time, as in the network. This is a cross-check of two parts of the library. The network has its own method in time. Both take the state of the air from the same
 /// formulas, and the temperatures of the walls and of the air from different ones. A sudden start, a jump of the room and a slow change of
 /// the powers are in it. After a long time the device is in its settled state.
 #[test]
@@ -500,4 +728,48 @@ fn a_warm_up_as_in_the_network() {
     println!("settled: {:.2?}", settled.prediction.temperatures);
     let last = found.temperatures.last().unwrap();
     assert!(largest(&deviations(&settled.prediction.temperatures, last)) < 1e-4);
+}
+
+/// A course is judged at all its times, not only at those of the output, and a wall of a cavity by the air in it. Here the heaters are on for a while,
+/// and there is no output before all is cold again. The plates around the cavity get much warmer than the room, but not than the air between them. Only
+/// the board inside does, so the air is turbulent along this one alone.
+#[test]
+fn doubtful_air_in_a_course() {
+    let high = || json!({ "kind": "natural", "height": 1.0, "factor": exact(1.0) });
+    let plate = || {
+        let inside = skin("top", Some("box"), high(), 0.9);
+        body(
+            0.3,
+            0.0,
+            vec![inside, skin("bottom", None, given(5.0), 0.0)],
+        )
+    };
+    let board = body(0.05, 0.0, vec![skin("top", Some("box"), high(), 0.1)]);
+    let (device, map, mesh) = row(&[plate(), plate(), board], &[("box", 1e-4)], [1, 1]);
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    let (off, on) = ([0.0; 3], [2.0, 2.0, 0.4]);
+    let history = [
+        point(0.0, ROOM, &off),
+        point(0.0, ROOM, &on),
+        point(2000.0, ROOM, &on),
+        point(2000.0, ROOM, &off),
+    ];
+    let turbulent = |warnings: &[Warning]| -> Vec<(String, f64)> {
+        let found = warnings.iter().filter_map(|warning| match warning {
+            Warning::TurbulentAir { coupling, rayleigh } => Some((coupling.clone(), *rayleigh)),
+            _ => None,
+        });
+        found.collect()
+    };
+    let hot = model.full_over_time(&history, &[2000.0]).unwrap();
+    println!("{:.2?} K when it is hot", hot.temperatures[0]);
+    let found = turbulent(&model.full_over_time(&history, &[1e6]).unwrap().warnings);
+    let network = LinearModel::new(&device, "rig", &[]).unwrap();
+    let expected = turbulent(&network.full_over_time(&history, &[1e6]).unwrap().warnings);
+    println!("{found:?}, in the network {expected:?}");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].0, "top2");
+    assert_eq!(expected.len(), 1);
+    assert_eq!(found[0].0, expected[0].0);
 }

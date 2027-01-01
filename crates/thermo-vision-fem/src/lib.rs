@@ -18,6 +18,7 @@ extern crate self as thermo_vision_fem;
 #[path = "../tests/common/mod.rs"]
 mod common;
 
+mod air;
 mod astray;
 mod cavity;
 mod contents;
@@ -31,6 +32,7 @@ mod meshed;
 mod model;
 mod one_thread;
 mod report;
+mod settle;
 mod state;
 
 pub use astray::AstrayFrame;

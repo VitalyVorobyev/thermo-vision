@@ -30,8 +30,8 @@ const MEMORY_PER_NODE: usize = 16_000;
 /// - **Heat.** Conduction inside the parts, joints with their conductance, films and radiation on the surfaces. Natural convection belongs
 ///   to a whole wall: its coefficient follows from the mean temperature of the surface, and takes heat in proportion to the local
 ///   difference from the ambient temperature.
-///   If a surface has warm and cold places with exactly the mean of the air, which takes a cooled and a heated side, the coefficient has
-///   a kink and the response leaves out its change.
+///   If a surface has warm and cold places with exactly the mean of the air, the coefficient has a kink and the response leaves out its change.
+///   This takes a cooled and a heated side, or a wall of a cavity that neither radiates nor gets heat.
 /// - **Cavities.** The air of each has one temperature, at which it takes as much heat from its walls as it gives to them. Radiation goes from wall to
 ///   wall as in the network, see [`cavity_exchange`](thermo_vision_graph::cavity_exchange), for the mean of `T⁴` over each wall. The same radiation
 ///   arrives everywhere on a wall, and each of its places emits by its own temperature. So the model is as good as that of the network for walls of
@@ -167,6 +167,7 @@ impl<'m> MeshedModel<'m> {
             meshed,
         };
         let influences = meshed.influences(&field, &model.response.reference_loads)?;
+        meshed.check_cooled(&field, &influences)?;
         for load in 0..model.response.load_ids.len() {
             let loads = &model.response.reference_loads;
             let (change, unknowns) = meshed.respond(&field, &influences, loads, load)?;
@@ -254,10 +255,7 @@ impl<'m> MeshedModel<'m> {
     pub(crate) fn settled(&self, loads: &Loads) -> Result<Field<'_>, FemError> {
         // The linear response is a good start. Far away from the reference state it may be a bad one, or not possible at all.
         let predicted = self.predicted_unknowns(loads);
-        self.meshed.temperatures(loads, predicted).or_else(|_| {
-            let at_ambient = self.meshed.all_at(loads.ambient_temperature);
-            self.meshed.temperatures(loads, at_ambient)
-        })
+        self.meshed.temperatures(loads, predicted)
     }
 
     fn predicted_unknowns(&self, loads: &Loads) -> DVector<f64> {
