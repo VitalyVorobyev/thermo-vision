@@ -6,24 +6,14 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 5, browser studio
+## Now: phase 6, FEM tier
 
-An engineer opens a page, changes a load or a value of the device, and sees at once which cause moves the measurement and by how much. The page calculates nothing itself: the library runs in the browser as wasm and returns the
-same JSON as the program with `--json`. Components come from lab-ui. It is published with the book, as static files. No new public package: the wasm crate and the page are private.
+A device that is no tree, such as a plate on two posts, or a part with a temperature field that few nodes cannot describe, gets its `ThermalResponse` from finite elements. Everything after the response stays as it is: drift, budget,
+interval, correction. The user gives a mesh and a [mesh map](decisions/009-mesh-map.md) in addition to the same manifest. Solver and file reader are thermo-fem's; the crate `thermo-vision-fem` connects the two. Native only, not in the browser.
 
-What phase 4 taught, for the page:
+**Blocked from merging:** Cargo cannot fetch thermo-fem by git, because its repository uses SHA-256 objects. The crate needs its publication on crates.io, which is the owner's decision.
 
-- A budget takes 10 ms, with its interval 0.15 s, a compensation study 3 s natively and more in wasm. So everything long runs in a worker, which the user can stop.
-- Results from few draws look more certain than they are. The page shows the interval and the number of devices with each result, not only the median.
-- Everything is computed. The page says so where the numbers are, as the program does.
-
-**Gate**: for the example and for a changed device, the studio shows the numbers of the program, compared as JSON by a test; the page runs on the book's site, tested in a browser.
-
-## Phase 6, FEM tier
-
-Starts when thermo-fem writes its fields, before or after phase 5. Crate `fem`.
-
-**Gate** (F): the cases of phase 1 through the FEM path; both tiers agree on a device that is a tree; a stated rigid-fit
+**Gate** (A, F): the closed forms of phase 1 through the mesh; both tiers agree on a device that is a tree; a stated rigid-fit
 residual on one that is not.
 
 ## Phase 7, CAD and agent-assisted setup
