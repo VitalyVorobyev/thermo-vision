@@ -8,7 +8,7 @@ A phase is done when its gate runs as a test in this repository and the book des
 
 ## Now: phase 10, a small model made from the mesh
 
-The largest error can come early: 148 µm after five minutes instead of 39 µm in the end, for the closed housing. But a warm-up has no interval, and nobody can study a correction from thermometers on a mesh. Both need
+The largest error can come early: 148 µm after five minutes instead of 39 µm in the end, for the closed housing. But a warm-up on a mesh has no interval, as it has with the network, and nobody can study a correction from thermometers on a mesh. Both need
 hundreds of warm-ups, and one on a mesh takes seconds to minutes. After this phase, a small model that is made from a few solutions on the mesh follows the same device with other values from its ranges in milliseconds.
 
 **Gate**: for random devices from the ranges of the closed housing and the closed frame, the small model follows the error of the full mesh over a warm-up to within a few per cent of its largest value, and says how good it is; `warm-up` prints an interval
