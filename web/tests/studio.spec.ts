@@ -437,7 +437,8 @@ test("the points in space have the colours of the legend", async ({ page }) => {
       return count;
     }, picture);
   };
-  await expect.poll(blue).toBeGreaterThan(100);
+  // Without a graphics card, the first picture takes seconds.
+  await expect.poll(blue, { timeout: 20_000 }).toBeGreaterThan(100);
 });
 
 test("without 3D in the browser, the numbers stay", async ({ page }) => {

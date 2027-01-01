@@ -10,7 +10,7 @@ The result has the same form, the [response per load](response.md). Everything a
 
 | | Network and links | Finite elements |
 |---|---|---|
-| Needs | dimensions | a mesh with named regions and surfaces |
+| Needs | dimensions | a mesh, for example from a CAD file |
 | Closed loops | refused | computed |
 | Temperature in a part | one per node | a field |
 | Time for one response | milliseconds | grows with the mesh |
@@ -48,6 +48,50 @@ where its elements are in the mesh. The map has no physical value.
 
 `mesh_frame` is the frame whose origin and axes are those of the mesh. The mesh has lengths in metres.
 
+## Names from a CAD file
+
+The map needs names for regions and surfaces. Where do they come from? A STEP file has names for solids at best, and a mesher gives each face a number. These numbers change when the drawing changes, and even when the parts are joined, because a contact area cuts a face in two.
+
+| Way | Weakness |
+|---|---|
+| Name the faces in the program that makes the mesh | a script for each device, by somebody who knows the mesher |
+| Use the numbers | wrong after the next change, without a word |
+| **Say what a face is, and let the library find it** | needs coordinates |
+
+**Our choice** is the third. The list `groups` of the map has a rule for each name:
+
+```json
+"groups": {
+  "regions": [{ "name": "base", "at": [0, 0, 0.005] }, { "name": "post", "at": [0.1, 0, 0.04] }],
+  "surfaces": [
+    { "name": "post foot", "is": { "kind": "between", "regions": ["base", "post"] } },
+    { "name": "back", "is": { "kind": "nearest", "region": "base", "to": { "point": [0, 0, 0] } } },
+    { "name": "camera face", "is": { "kind": "nearest", "region": "post", "to": { "frame": "camera" } } },
+    { "name": "base outside", "is": { "kind": "outside", "region": "base", "without": ["back"] } }
+  ]
+}
+```
+
+| Rule | What it finds |
+|---|---|
+| `at` | the region around a point |
+| `between` | all faces that two regions share: a joint |
+| `outside` | all faces of a region towards the air, except for those of other surfaces: a film |
+| `nearest` | of the faces that the mesh itself has on a region, the one whose centre is nearest to a point or to a frame |
+
+Most surfaces of a device are joints or films, and need no coordinates. For the face of a frame, name the frame: its place is in the description already. The centre counts, not the nearest point, because a lens often sits in the middle of a ring. The library does not guess: a point in no region or in two, two names for one region, two faces that are nearly as near, a place farther away than the mesh is large, and a rule that finds
+nothing or has nothing to leave out are errors.
+
+[Gmsh](https://gmsh.info) makes the mesh. One script serves for all files, `examples/mesh-step.geo`. It converts the lengths to metres, lets parts that touch share their faces, and gives each solid and each face a name of its own:
+
+```text
+gmsh -3 examples/mesh-step.geo -setstring step device.step -setnumber size 0.01 -o device.msh
+```
+
+`size` is the largest element in metres. The path of the STEP file is relative to the script, or absolute. Parts must touch in the drawing: a gap of 1 µm already separates them, and the rule `between` then finds nothing.
+
+## A wrong map
+
 A wrong map would give a wrong number that looks like any other. So the library refuses an element that has no place and is not in `left_out`, a place on another part than in the description, a face with two couplings, and a region without a part. It compares the volume of
 each part and the area of each coupling in the mesh with the description. And it names the pairs of parts that share a face without a coupling: no resistance to heat is there.
 
@@ -76,12 +120,13 @@ The example has a base plate and a beam, 70 mm apart and joined by a post at eac
 | File | What it is |
 |---|---|
 | `closed-frame.json` | the device, with one foot `released` for the network |
-| `closed-frame.geo` | its shape with named volumes and surfaces, for the mesher [Gmsh](https://gmsh.info) |
-| `closed-frame.msh` | the mesh that Gmsh makes of it |
-| `closed-frame-map.json` | the mesh map |
+| `closed-frame.step` | its shape, in millimetres and without names |
+| `closed-frame.msh` | the mesh that Gmsh makes of it, with `size` 0.02 |
+| `closed-frame-map.json` | the mesh map, with a rule for each name |
 
-`thermo-vision check` with `--mesh` and `--mesh-map` tells whether the three fit together, and with the scenario also whether the mesh has everything that it needs. Look at the distances of the frames from their faces. If a map mixes up two equal cameras, every name fits,
-and only these distances are wrong; the program warns when a frame is farther away than its face reaches. The same two options give the budget:
+`thermo-vision check` with `--mesh` and `--mesh-map` tells whether the three fit together, and with the scenario also whether the mesh has everything that it needs. Look at the distances of the frames from their faces. If a map mixes up left and right, every name fits,
+and only the frames tell: the description knows where they are. The program warns when a frame is farther away than its face reaches, and when a frame lies outside of the box around its part and is nearer to another part, by more than 1 % of the size of the device. It cannot notice two parts of equal size that are exchanged and have no frame,
+such as two heat sinks, or whose frames lie that close to both. The same two options give the budget:
 
 ```console
 $ thermo-vision budget examples/closed-frame.json examples/closed-frame-full-power.json \
@@ -91,12 +136,12 @@ Closed frame with its electronics at 12 W instead of 2 W
 Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
 
   load             change  rotation  translation  focal length  principal point  tilt      sum
-  electronics    +10.00 W   +1565.3       -166.8         -79.5            +11.0  -0.1  +1329.9
+  electronics    +10.00 W   +1565.8       -166.8         -79.5            +11.0   0.0  +1330.4
   ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
   camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
   camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
-  linear total              +1565.3       -166.8         -79.5            +11.0  -0.1  +1329.9
-  full model                                                                           +1324.6
+  linear total              +1565.8       -166.8         -79.5            +11.0   0.0  +1330.4
+  full model                                                                           +1325.0
   linear − full                                                                           +5.3
 ...
 ```
@@ -104,7 +149,7 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 **The beam bends.** The base gets 4.4 K warmer than the beam and longer, so the whole frame curves, and the cameras turn against each other by 238 µrad. This alone makes an error of 1.5 mm, and the other causes take a little away from it. Without the mesh, one foot carries nothing, no camera turns, and the same command gives −282 µm:
 the wrong sign and a fifth of the size. A released joint is an assumption, and here it is a bad one.
 
-**Is it plausible?** Two equal beams at the distance $d$, joined firmly at their ends, curve by $\alpha\,\Delta T / d$. Over the 160 mm between the cameras this is 229 µrad. A mesh with five times as many nodes changes the error by less than 0.1 % (*computed here*).
+**Is it plausible?** Two equal beams at the distance $d$, joined firmly at their ends, curve by $\alpha\,\Delta T / d$. Over the 160 mm between the cameras this is 229 µrad. A mesh with eight times as many nodes changes the error by 0.1 % (*computed here*).
 
 ## An interval from few solutions
 
@@ -133,7 +178,7 @@ Curves do worst for a joint with a uniform range from almost zero: its effect ri
 On a mesh, nobody knows the exact interval. So eight more random devices are solved as well, and the report says by how much the curves missed them at most. One device can lie far outside of all ranges, so this is a cautious number. Above 5 % of the width, take the
 ends of the interval as an estimate. If the mesh has no solution for one of the eight, the report says so: the curves would hide it.
 
-For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The two joints at the feet cause more than half of it, because they decide how much warmer the base gets. The eight devices were missed by up to 41 µm, 6 % of the width. The ends are better than that: with the
+For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The two joints at the feet cause more than half of it, because they decide how much warmer the base gets. The eight devices were missed by up to 42 µm, 6 % of the width. The ends are better than that: with the
 first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.08 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
 5 % here.
 
@@ -149,6 +194,7 @@ These cases run as tests (*computed here*):
 | Response of a cube in still air, heated on one face: temperatures and motions | difference of two full solutions | below 4 · 10⁻⁷, from the difference itself |
 | Plate with a gradient, frames in any direction, two heaters | closed form | below 10⁻⁹ |
 | Two bonded strips | Timoshenko's formula | below 10⁻⁸ |
+| Places by rules in a mesh without names | the same device with names given by hand | rounding |
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Interval from curves, with the network in place of the mesh | each random device computed | table above |

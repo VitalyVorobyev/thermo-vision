@@ -11,13 +11,17 @@
 
 #![warn(clippy::disallowed_methods)]
 
+mod astray;
 mod error;
+mod groups;
 mod map;
 mod meshed;
 mod model;
 mod report;
 
+pub use astray::AstrayFrame;
 pub use error::FemError;
+pub use groups::{Groups, NamedSurface, RegionAt, SurfaceRule, Target};
 pub use map::{
     CouplingPlace, FramePlace, LeftOut, MESH_MAP_VERSION, MeshMap, NodePlace, PartPlace, Place,
     SourcePlace,

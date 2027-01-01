@@ -528,6 +528,16 @@ pub(crate) fn mesh(report: &MeshReport) -> String {
             );
         }
     }
+    for found in &report.astray {
+        text += &format!(
+            "\nWarning: frame `{}` belongs to the part `{}`, {:.1} mm away in the mesh, but `{}` is only {:.1} mm away. Are two regions exchanged?\n",
+            found.frame,
+            found.part,
+            found.distance * 1e3,
+            found.nearest,
+            found.nearest_distance * 1e3
+        );
+    }
     text
 }
 
