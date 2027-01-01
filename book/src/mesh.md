@@ -210,6 +210,9 @@ For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The 
 first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.09 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
 5 % here.
 
+**Time and memory.** The program computes several devices at the same time, each on one thread. The closed frame with its interval takes 6 seconds on a laptop with 12 processors, the larger device of the next section a minute. A device needs about 30 kB of memory per node of its mesh. The program starts only as many as fit into 4 GB, so a mesh
+of more than 62 500 nodes is computed one device at a time. Neither number changes the result: more threads for one device would add the same numbers in another order, which changes the last digits, and would save little: a fifth of the time with 126 000 nodes, nothing with 30 000.
+
 ## Try it: parts from public files
 
 The closed frame was drawn for this book. This device was not: a box of 152 mm × 102 mm × 98 mm with a cover and an inner plate, machined from aluminium, which [NIST publishes as STEP files](references.md#bernstein-2019). We thank NIST for it. The electronics and the two cameras are our addition, so this is a

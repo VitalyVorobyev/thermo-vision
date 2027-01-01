@@ -1,7 +1,10 @@
 //! The device on a mesh.
 
 use std::io::{self, IsTerminal, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::thread;
 use std::time::Instant;
 
 use clap::Args;
@@ -25,6 +28,11 @@ pub(crate) struct MeshFiles {
     #[arg(long, value_name = "JSON", requires = "mesh")]
     mesh_map: Option<PathBuf>,
 }
+
+/// Memory in bytes that one device takes, per node of the mesh: 25 000 were measured for 30 000 nodes and 31 000 for 126 000.
+const MEMORY_PER_NODE: usize = 32_000;
+/// Memory in bytes that all devices computed at the same time may take together.
+const MEMORY: usize = 4_000_000_000;
 
 /// A mesh and its map. Both have been read, but not compared with a device.
 pub(crate) struct OnMesh {
@@ -72,6 +80,13 @@ impl OnMesh {
         base.filter(|base| placed(base))
             .or(first)
             .ok_or_else(|| format!("{}: no frame has a place in the mesh", self.files).into())
+    }
+
+    /// How many devices can be computed at the same time: one per processor, as long as the memory suffices.
+    pub(crate) fn devices_at_once(&self) -> NonZeroUsize {
+        let processors = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+        let fitting = MEMORY / (MEMORY_PER_NODE * self.mesh.nodes().len().max(1));
+        processors.min(NonZeroUsize::new(fitting).unwrap_or(NonZeroUsize::MIN))
     }
 
     /// The response of a device. An error names the files.
@@ -131,6 +146,7 @@ impl OnMesh {
 pub(crate) struct Progress {
     start: Instant,
     shown: bool,
+    computed: AtomicU32,
 }
 
 impl Progress {
@@ -138,15 +154,20 @@ impl Progress {
         Self {
             start: Instant::now(),
             shown: io::stderr().is_terminal(),
+            computed: AtomicU32::new(0),
         }
     }
 
-    pub(crate) fn devices(&self, count: u32) {
+    /// One more device has been computed, on any thread.
+    pub(crate) fn device(&self) {
         if self.shown {
+            // Held until the line is written, so that the numbers appear in order.
+            let mut out = io::stderr().lock();
+            let count = self.computed.fetch_add(1, Ordering::Relaxed) + 1;
             let seconds = self.start.elapsed().as_secs();
             // Nothing is lost if this fails.
             let _ = write!(
-                io::stderr(),
+                out,
                 "\r{count} devices computed with finite elements, {seconds} s "
             );
         }

@@ -6,6 +6,8 @@ file formats.
 ## [Unreleased]
 
 - The material records have elastic modulus and Poisson's ratio, each with its source, and the examples on a mesh use them instead of guesses.
+- `budget --mesh` computes several devices at the same time: the closed frame with its interval takes 6 seconds instead of 46.
+- A result on a mesh no longer depends on the number of processors, not even in its last digits.
 
 ## [0.4.0] - 2027-01-01
 

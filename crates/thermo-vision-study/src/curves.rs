@@ -1,9 +1,12 @@
+use std::num::NonZeroUsize;
+
 use thermo_vision_device::Device;
 use thermo_vision_graph::{Loads, Prediction, ThermalResponse};
 
 use crate::StudyError;
 use crate::assumed::acts_on_response;
 use crate::propagation::{Failure, Input, PropagationError, uncertain_inputs, with_values};
+use crate::several::for_each;
 
 /// The result of a slow model for any device near the nominal one.
 ///
@@ -29,39 +32,48 @@ struct Curve {
 impl Curves {
     pub(crate) fn new(
         device: &Device,
-        model: &impl Fn(&Device) -> Result<Solution, StudyError>,
+        at_once: NonZeroUsize,
+        model: &(impl Fn(&Device) -> Result<Solution, StudyError> + Sync),
     ) -> Result<Self, PropagationError<StudyError>> {
         let nominal = model(device)
             .map_err(|error| PropagationError::Nominal(Failure::Computation(error)))?;
         let at_nominal = numbers(&nominal);
         let manifest = device.manifest();
-        let mut curves = Vec::new();
-        for input in uncertain_inputs(manifest) {
-            if !acts_on_response(manifest, &input.place) {
-                continue;
-            }
-            let at = |end: f64| {
-                let changed = with_values(manifest, &[(input.index, end)]);
-                let solution = changed.map_err(Failure::Device).and_then(|device| {
-                    let solution = model(&device).map_err(Failure::Computation)?;
-                    fits(&nominal.0, &solution).map_err(Failure::Computation)?;
-                    Ok(solution)
-                });
-                let solution = solution.map_err(|failure| PropagationError::EndOfRange {
-                    place: input.place.clone(),
-                    value: end,
-                    failure,
-                })?;
-                let pairs = numbers(&solution).into_iter().zip(&at_nominal);
-                Ok(pairs.map(|(there, here)| there - here).collect())
-            };
-            let [low, high] = input.quantity.range;
-            curves.push(Curve {
-                ends: input.quantity.range.map(|end| input.quantity.distance(end)),
-                changes: [at(low)?, at(high)?],
-                input,
+        let mut inputs = uncertain_inputs(manifest);
+        inputs.retain(|input| acts_on_response(manifest, &input.place));
+        let ends = inputs
+            .iter()
+            .flat_map(|input| input.quantity.range.map(|end| (input, end)));
+        let ends: Vec<(&Input, f64)> = ends.collect();
+        let changes_at = |(input, end): &(&Input, f64)| {
+            let changed = with_values(manifest, &[(input.index, *end)]);
+            let solution = changed.map_err(Failure::Device).and_then(|device| {
+                let solution = model(&device).map_err(Failure::Computation)?;
+                fits(&nominal.0, &solution).map_err(Failure::Computation)?;
+                Ok(solution)
             });
-        }
+            let solution = solution.map_err(|failure| PropagationError::EndOfRange {
+                place: input.place.clone(),
+                value: *end,
+                failure,
+            })?;
+            let pairs = numbers(&solution).into_iter().zip(&at_nominal);
+            Ok(pairs.map(|(there, here)| there - here).collect())
+        };
+        let changes = for_each(&ends, at_once, changes_at, Result::is_err);
+        let changes: Vec<Vec<f64>> = changes.into_iter().collect::<Result<_, _>>()?;
+        let mut changes = changes.into_iter();
+        let mut next = || {
+            changes
+                .next()
+                .expect("without an error, each end has a result")
+        };
+        let curves = inputs.into_iter().map(|input| Curve {
+            ends: input.quantity.range.map(|end| input.quantity.distance(end)),
+            changes: [next(), next()],
+            input,
+        });
+        let curves = curves.collect();
         Ok(Self { nominal, curves })
     }
 

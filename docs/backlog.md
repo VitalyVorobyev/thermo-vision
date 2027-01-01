@@ -6,13 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 8: a mesh answers all questions
 
-### TV-050: An interval on a mesh in less than a minute
-
-**Goal.** `budget --mesh` for the closed frame with its interval below one minute on a laptop, with the same numbers as today to the last digit.
-
-- Measure first where the time goes. Ideas: devices on several threads, with a limit for the memory; one factorization of the elastic problem for all devices with equal elastic values; the symbolic analysis once per mesh.
-- The order of the devices must not change a result.
-
 ### TV-051: Warm-up on a mesh
 
 **Goal.** `warm-up` and `response --times` accept `--mesh`, and give the same form of result as the network.

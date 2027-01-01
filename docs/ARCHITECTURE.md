@@ -98,6 +98,6 @@ subtract.
    are reported.
 4. A uniform temperature change of a device made of one material with a constant index of refraction is a similarity: no pixel
    moves for a scene scaled alike.
-5. Native and wasm give the same bits. The gate `wasm` compares all results for the example; clippy refuses the functions of the system,
+5. Native and wasm give the same bits. A mesh is computed on one thread per device (`on_one_thread`), because the sums of several threads depend on the number of processors. The gate `wasm` compares all results for the example; clippy refuses the functions of the system,
    such as `f64::exp`, in library crates. Do not multiply two dynamic matrices with `*`: from six rows and columns on, `nalgebra` then uses fused operations on some processors only; go column by column with `gemv`. One exception: the tilted sensor of `vision-calibration-core` calls the system's `sin` and `cos`,
    which for tilts as small as ours give practically always the bits of `libm`.

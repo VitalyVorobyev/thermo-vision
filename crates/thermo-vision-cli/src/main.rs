@@ -3,7 +3,6 @@
 //! It reads files, calls the library and prints the result, as a table or with `--json` as JSON in SI units, with image
 //! quantities in pixels.
 
-use std::cell::Cell;
 use std::error::Error;
 use std::fmt::Display;
 use std::io::{self, Write};
@@ -366,17 +365,13 @@ impl Question {
         samples: u32,
     ) -> Result<(BudgetReport, Option<MeshReport>)> {
         let progress = Progress::new();
-        let computed = Cell::new(0);
-        let count = || {
-            computed.set(computed.get() + 1);
-            progress.devices(computed.get());
-        };
         let (budget, report) = self.named(mesh.budget(device, scenario))?;
-        count();
+        progress.device();
+        let at_once = mesh.devices_at_once();
         let uncertainty = self.uncertainty(samples, |sampling| {
-            BudgetUncertainty::of_model(device, scenario, sampling, CHECKS, |device| {
+            BudgetUncertainty::of_model(device, scenario, sampling, CHECKS, at_once, |device| {
                 let (response, full, _) = mesh.state(device, scenario)?;
-                count();
+                progress.device();
                 Ok((response, full))
             })
         });

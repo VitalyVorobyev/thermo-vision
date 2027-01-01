@@ -11,6 +11,7 @@ use thermo_vision_graph::{
 };
 
 use crate::meshed::{FilmPlace, HOLDS, Law, Mean, view};
+use crate::one_thread::on_one_thread;
 use crate::{FemError, MeshedDevice, Place};
 
 /// Any temperature at which all parts fit together. Only differences from it deform the device.
@@ -36,6 +37,8 @@ const MOST_ROUNDS: usize = 50;
 ///   device without a force, so nothing outside deforms it.
 /// - **Frames.** Each moves with the rigid motion that fits best to its face. The way between the centre of the face and the origin of
 ///   the frame is taken as rigid: it turns with the face but does not expand, see [`MeshedModel::distances`].
+///
+/// Each model computes on one thread, so the number of processors does not change a result. Several models can be computed at the same time.
 pub struct MeshedModel<'m> {
     meshed: &'m MeshedDevice<'m>,
     elastic: Elastostatics<'m>,
@@ -92,6 +95,10 @@ impl<'m> MeshedModel<'m> {
     ///
     /// [`FemError::DatumNotInMesh`], and everything that prevents the reference state or the deformation.
     pub fn new(meshed: &'m MeshedDevice<'m>, datum: &str) -> Result<Self, FemError> {
+        on_one_thread(|| Self::compute(meshed, datum))
+    }
+
+    fn compute(meshed: &'m MeshedDevice<'m>, datum: &str) -> Result<Self, FemError> {
         let manifest = meshed.device.manifest();
         let datum_position = meshed.frames.iter().position(|(id, _)| id == datum);
         let datum_position = datum_position.ok_or_else(|| FemError::DatumNotInMesh {
@@ -215,6 +222,10 @@ impl<'m> MeshedModel<'m> {
     ///
     /// Loads that do not fit the device or are not possible, or for which the model has no solution.
     pub fn full(&self, loads: &Loads) -> Result<MeshedState, FemError> {
+        on_one_thread(|| self.settle(loads))
+    }
+
+    fn settle(&self, loads: &Loads) -> Result<MeshedState, FemError> {
         // The linear response is a good start. Far away from the reference state it may be a bad one, or not possible at all.
         let field = self
             .meshed

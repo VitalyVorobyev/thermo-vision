@@ -18,6 +18,7 @@ mod groups;
 mod map;
 mod meshed;
 mod model;
+mod one_thread;
 mod report;
 
 pub use astray::AstrayFrame;
