@@ -311,13 +311,18 @@ test("a cavity is computed and edited", async ({ page }) => {
   await to.fill("gap");
   await expect(page.getByTestId("error")).not.toHaveText(error!);
   await compare(page);
-  // As pieces of one wall, this back and the warm board do not see each other, so the back gets less heat.
-  const apart = await page.getByTestId("error").textContent();
+  // With the other back, it is one wall. This changes the error by less than the page shows, so look at what it saves.
   await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
-  await element("Couplings", "board_air");
+  await element("Couplings", "bar_left_back_air");
   await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
-  await expect(page.getByTestId("error")).not.toHaveText(apart!);
   await compare(page);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save device" }).click();
+  const saved = JSON.parse(readFileSync(await (await download).path(), "utf8")) as Manifest;
+  const walls = saved.thermal.couplings.flatMap((coupling) =>
+    coupling.kind === "surface" && coupling.wall ? [`${coupling.id} ${coupling.wall}`] : [],
+  );
+  expect(walls.sort()).toEqual(["bar_left_back_air back", "bar_right_back_air back"]);
 
   await element("Nodes", "gap");
   const volume = form.getByRole("spinbutton", { name: /volume/i });
