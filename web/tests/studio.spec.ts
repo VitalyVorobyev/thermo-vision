@@ -309,13 +309,15 @@ test("a cavity is computed and edited", async ({ page }) => {
   await to.fill("");
   await expect(page.getByTestId("error")).toHaveText(error!);
   await to.fill("gap");
-  // With the other back, it is one wall, and then they do not see each other.
+  await expect(page.getByTestId("error")).not.toHaveText(error!);
+  await compare(page);
+  // As pieces of one wall, this back and the warm board do not see each other, so the back gets less heat.
   const apart = await page.getByTestId("error").textContent();
   await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
-  await element("Couplings", "bar_left_back_air");
+  await element("Couplings", "board_air");
   await form.getByRole("textbox", { name: "Wall", exact: true }).fill("back");
+  await expect(page.getByTestId("error")).not.toHaveText(apart!);
   await compare(page);
-  expect(await page.getByTestId("error").textContent()).not.toBe(apart);
 
   await element("Nodes", "gap");
   const volume = form.getByRole("spinbutton", { name: /volume/i });
