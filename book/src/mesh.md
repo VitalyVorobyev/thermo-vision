@@ -67,6 +67,74 @@ it from floating, in just as many directions as needed, so they cause no force.
 **Motion of a frame.** The [best rigid motion](mount-pose.md) of its face, with what it leaves over as a root mean square. The way from the centre of the face to the origin of the frame turns with the face but does not expand. Over 2 mm of aluminium and 10 K, 0.5 µm are missing. So
 choose a face around the origin; the library reports the distance.
 
+## Try it: two cameras on a closed frame
+
+The example has a base plate and a beam, 70 mm apart and joined by a post at each end. Two cameras sit on the beam, electronics behind the base. At calibration they idled at 2 W, now they take 12 W. Four files belong to it, all in `examples/`:
+
+| File | What it is |
+|---|---|
+| `closed-frame.json` | the device, with one foot `released` for the network |
+| `closed-frame.geo` | its shape with named volumes and surfaces, for the mesher [Gmsh](https://gmsh.info) |
+| `closed-frame.msh` | the mesh that Gmsh makes of it |
+| `closed-frame-map.json` | the mesh map |
+
+`thermo-vision check` with `--mesh` and `--mesh-map` tells whether the three fit together, and with the scenario also whether the mesh has everything that it needs. Look at the distances of the frames from their faces. If a map mixes up two equal cameras, every name fits,
+and only these distances are wrong; the program warns when a frame is farther away than its face reaches. The same two options give the budget:
+
+```console
+$ thermo-vision budget examples/closed-frame.json examples/closed-frame-full-power.json \
+  --mesh examples/closed-frame.msh --mesh-map examples/closed-frame-map.json --samples 0
+Closed frame with its electronics at 12 W instead of 2 W
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
+
+  load             change  rotation  translation  focal length  principal point  tilt      sum
+  electronics    +10.00 W   +1565.3       -166.8         -79.5            +11.0  -0.1  +1329.9
+  ambient          0.00 K       0.0          0.0           0.0              0.0   0.0      0.0
+  camera_left      0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
+  camera_right     0.00 W       0.0          0.0           0.0              0.0   0.0      0.0
+  linear total              +1565.3       -166.8         -79.5            +11.0  -0.1  +1329.9
+  full model                                                                           +1324.6
+  linear − full                                                                           +5.3
+...
+```
+
+**The beam bends.** The base gets 4.4 K warmer than the beam and longer, so the whole frame curves, and the cameras turn against each other by 238 µrad. This alone makes an error of 1.5 mm, and the other causes take a little away from it. Without the mesh, one foot carries nothing, no camera turns, and the same command gives −282 µm:
+the wrong sign and a fifth of the size. A released joint is an assumption, and here it is a bad one.
+
+**Is it plausible?** Two equal beams at the distance $d$, joined firmly at their ends, curve by $\alpha\,\Delta T / d$. Over the 160 mm between the cameras this is 229 µrad. A mesh with five times as many nodes changes the error by less than 0.1 % (*computed here*).
+
+## An interval from few solutions
+
+An [interval](uncertainty.md#what-the-library-does) needs about 1000 random devices. At one to ten seconds for each on a mesh, that takes too long. Three ways are open:
+
+| Way | Solutions for $n$ inputs | Weakness |
+|---|---|---|
+| Linear propagation | $2n + 1$ | wrong for a badly known joint |
+| **Curves through the ends of each range, then random devices on them** | $2n + 1$, and a few to check | the effect of one input does not depend on the others |
+| A model fitted to random devices | several $n$ | hard to judge its error |
+
+**Our choice** is the second. The mesh is solved for the nominal device, and for each input at both ends of its range. Each temperature and each motion is then a parabola over this input, or over its logarithm if it is lognormal, and the changes from all inputs are added.
+The random devices take their temperatures and motions from there. Their cameras are computed as usual.
+
+With the network, both ways can be compared. The ends of the interval for the depth are off by this part of its width (*computed here*):
+
+| | Curves | Linear propagation |
+|---|---|---|
+| [Example rig](scenario.md#the-example), room 10 K warmer, 47 solutions | 0.3 % | 3 % |
+| The same, all sources off | 0.4 % | 2 % |
+| One uncertain input, a joint of 0.3 W/K known to a factor of 10; all sources off | 0.8 % | 34 % |
+| The same joint, room 10 K warmer; the interval is then only 3 µm wide | 7 % | 68 % |
+
+Curves do worst for a joint with a uniform range from almost zero: its effect rises steeply and then hardly changes, which no parabola does.
+
+On a mesh, nobody knows the exact interval. So eight more random devices are solved as well, and the report says by how much the curves missed them at most. One device can lie far outside of all ranges, so this is a cautious number. Above 5 % of the width, take the
+ends of the interval as an estimate. If the mesh has no solution for one of the eight, the report says so: the curves would hide it.
+
+For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The two joints at the feet cause more than half of it, because they decide how much warmer the base gets. The eight devices were missed by up to 41 µm, 6 % of the width. The ends are better than that: with the
+first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.08 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
+5 % here.
+
 ## What supports it
 
 These cases run as tests (*computed here*):
@@ -81,6 +149,7 @@ These cases run as tests (*computed here*):
 | Two bonded strips | Timoshenko's formula | below 10⁻⁸ |
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
+| Interval from curves, with the network in place of the mesh | each random device computed | table above |
 
 **The closed frame** consists of two beams and two posts of 4 mm × 4 mm, 200 mm apart and 100 mm high. The right post is warmer in its middle and becomes longer by $\delta$. The upper beam tilts, and all four parts bend against it. For beams with stiff corners, with the span $L$ and
 the height $H$, the upper left corner turns against the lower left one by
@@ -106,5 +175,6 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
 - **Ranges of validity** are checked for films and joints, but not for the values of materials.
-- **Steady only.** There is no warm-up from a mesh.
+- **Steady only.** There is no warm-up and no study of a correction from a mesh.
+- **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

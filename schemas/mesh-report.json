@@ -1,0 +1,112 @@
+{
+  "$defs": {
+    "FrameFace": {
+      "description": "How well a frame follows from the motion of its face.",
+      "properties": {
+        "distance": {
+          "description": "Distance in metres from the centre of the face to the origin of the frame. The motion does not contain the expansion along this way.",
+          "type": "number"
+        },
+        "face_radius": {
+          "description": "Distance in metres from the centre of the face to its farthest point. A frame that is farther away than this is often on the wrong\nface, for example that of the other camera.",
+          "type": "number"
+        },
+        "frame": {
+          "description": "Id of the frame.",
+          "type": "string"
+        },
+        "residual": {
+          "description": "What the rigid motion leaves over of the displacement of the face in the new state: root mean square in metres. `None` if there is\nno new state.",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "frame",
+        "distance",
+        "face_radius",
+        "residual"
+      ],
+      "type": "object"
+    },
+    "SizeCheck": {
+      "description": "A size that both the description of the device and the mesh have.",
+      "properties": {
+        "described": {
+          "description": "The size in the description.",
+          "type": "number"
+        },
+        "element": {
+          "description": "`part` for a volume in m³, `coupling` for an area in m².",
+          "type": "string"
+        },
+        "id": {
+          "description": "Id of the element.",
+          "type": "string"
+        },
+        "meshed": {
+          "description": "The size in the mesh, which the results use.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "element",
+        "id",
+        "described",
+        "meshed"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "How well a mesh fits the description of a device, to be read by people and other programs.",
+  "properties": {
+    "elements": {
+      "description": "Number of tetrahedra.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "frames": {
+      "description": "The faces with which the frames move.",
+      "items": {
+        "$ref": "#/$defs/FrameFace"
+      },
+      "type": "array"
+    },
+    "nodes": {
+      "description": "Number of nodes of the mesh. Where parts meet with a resistance to heat, they count for both.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seamless": {
+      "description": "Pairs of parts that share faces without a coupling there, so that heat meets no resistance.",
+      "items": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "sizes": {
+      "description": "Volumes of parts and areas of couplings, as described and in the mesh.",
+      "items": {
+        "$ref": "#/$defs/SizeCheck"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "nodes",
+    "elements",
+    "sizes",
+    "seamless",
+    "frames"
+  ],
+  "title": "MeshReport",
+  "type": "object"
+}

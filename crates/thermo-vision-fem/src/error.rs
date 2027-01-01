@@ -25,6 +25,18 @@ pub enum FemError {
         /// Name of the region.
         region: String,
     },
+    /// A part or coupling is more than 10 times larger or smaller in the mesh than in the description.
+    #[error(
+        "{element} `{id}` is {ratio:.1e} times as large in the mesh as in the description; the lengths of a mesh must be in metres"
+    )]
+    OtherSize {
+        /// `part` or `coupling`.
+        element: &'static str,
+        /// Its id.
+        id: String,
+        /// Volume or area in the mesh, divided by the described one.
+        ratio: f64,
+    },
     /// The mesh has no such region or surface.
     #[error("{element} `{id}`: the mesh has no {kind} `{name}`")]
     NotInMesh {

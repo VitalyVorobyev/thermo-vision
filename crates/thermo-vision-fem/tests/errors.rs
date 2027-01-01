@@ -342,3 +342,15 @@ fn two_films_on_one_face() {
         }
     );
 }
+
+#[test]
+fn a_mesh_in_millimetres() {
+    let mut data = good_data();
+    data.nodes.iter_mut().flatten().for_each(|x| *x *= 1e3);
+    let error =
+        MeshedDevice::new(&cubes(), &map(&good_map()), &Mesh::new(data).unwrap()).unwrap_err();
+    assert!(
+        matches!(error, FemError::OtherSize { element: "part", ratio, .. } if (ratio / 1e9 - 1.0).abs() < 1e-9),
+        "{error}"
+    );
+}

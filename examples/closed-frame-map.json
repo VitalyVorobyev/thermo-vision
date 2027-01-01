@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "mesh_frame": "rig",
+  "parts": [
+    { "part": "base", "region": "base" },
+    { "part": "post_left", "region": "post left" },
+    { "part": "post_right", "region": "post right" },
+    { "part": "beam", "region": "beam" },
+    { "part": "housing_left", "region": "housing left" },
+    { "part": "housing_right", "region": "housing right" }
+  ],
+  "couplings": [
+    { "coupling": "foot_left", "surface": "foot left" },
+    { "coupling": "foot_right", "surface": "foot right" },
+    { "coupling": "head_left", "surface": "head left" },
+    { "coupling": "head_right", "surface": "head right" },
+    { "coupling": "mount_left", "surface": "mount left" },
+    { "coupling": "mount_right", "surface": "mount right" },
+    { "coupling": "base_air", "surface": "base air" },
+    { "coupling": "post_left_air", "surface": "post left air" },
+    { "coupling": "post_right_air", "surface": "post right air" },
+    { "coupling": "beam_air", "surface": "beam air" },
+    { "coupling": "housing_left_air", "surface": "housing left air" },
+    { "coupling": "housing_right_air", "surface": "housing right air" }
+  ],
+  "sources": [
+    { "source": "electronics", "place": { "kind": "surface", "name": "base back" } },
+    { "source": "camera_left", "place": { "kind": "surface", "name": "sensor left" } },
+    { "source": "camera_right", "place": { "kind": "surface", "name": "sensor right" } }
+  ],
+  "nodes": [
+    { "node": "base", "place": { "kind": "region", "name": "base" } },
+    { "node": "post_left", "place": { "kind": "region", "name": "post left" } },
+    { "node": "post_right", "place": { "kind": "region", "name": "post right" } },
+    { "node": "beam", "place": { "kind": "region", "name": "beam" } },
+    { "node": "housing_left", "place": { "kind": "region", "name": "housing left" } },
+    { "node": "housing_right", "place": { "kind": "region", "name": "housing right" } }
+  ],
+  "frames": [
+    { "frame": "sensor_left", "surface": "sensor left" },
+    { "frame": "lens_left", "surface": "rim left" },
+    { "frame": "sensor_right", "surface": "sensor right" },
+    { "frame": "lens_right", "surface": "rim right" }
+  ],
+  "left_out": {
+    "frames": [
+      "rig",
+      "base_left",
+      "base_right",
+      "foot_left",
+      "head_left",
+      "foot_right",
+      "head_right",
+      "beam_left",
+      "beam_right",
+      "seat_left",
+      "seat_right",
+      "housing_left",
+      "housing_right"
+    ]
+  }
+}

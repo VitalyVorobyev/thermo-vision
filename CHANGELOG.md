@@ -5,7 +5,9 @@ file formats.
 
 ## [Unreleased]
 
-- New crate `thermo-vision-fem`: the thermal response from finite elements, for devices that are held in several places. A [mesh map](https://vitalyvorobyev.github.io/thermo-vision/mesh.html) says where the parts, couplings and frames of the description are in a mesh. It is not part of the program.
+- New crate `thermo-vision-fem`: the thermal response from finite elements, for devices that are held in several places. A [mesh map](https://vitalyvorobyev.github.io/thermo-vision/mesh.html) says where the parts, couplings and frames of the description are in a mesh. The program uses it with `--mesh` and `--mesh-map` in `check`, `response` and `budget`, for a mesh of Gmsh. Example: `closed-frame.json`.
+- `BudgetUncertainty::of_model` gives the interval of a budget for a slow model, from a few solutions. `BudgetUncertainty` has the new field `interpolation`, also in the JSON.
+- `ResponseReport::of_response` makes the report from the response of any model. `Quantity::distance` is public.
 - The device manifest has version 2: a material can have `poisson_ratio`, which a calculation with finite elements needs. Version 1 is still read, but the new field is refused in it. The example has version 2, so older programs refuse it.
 - `Budget::of_response` makes the budget from the response of any model of the device. `ThermalResponse::predict`, `Prediction::new`, `Scenario::datum` and `Scenario::loads_of` give it what it needs.
 - `Warning::of_coupling` tells what is doubtful about a coupling at given temperatures.

@@ -96,8 +96,9 @@ To describe your own device, start from [the example](examples/stereo-rig.json) 
   effects are not predictable from datasheets. The results are sensitivities and rankings, not absolute micrometres.
 - **Not validated on own hardware.** Models are checked against closed-form solutions and published measurements, and the
   book says which.
-- Not a ray tracer. The program computes with a network of few temperatures and stiff links. For devices that this does not describe, the
-  library also uses finite elements, with [thermo-fem](https://github.com/VitalyVorobyev/thermo-fem) as the solver and a mesh that you provide.
+- Not a ray tracer, and no mesher. Most devices need only a network of few temperatures and stiff links. For a frame that is held in several
+  places, the program uses finite elements on [a mesh that you provide](https://vitalyvorobyev.github.io/thermo-vision/mesh.html), with
+  [thermo-fem](https://github.com/VitalyVorobyev/thermo-fem) as the solver.
 
 ## Related projects
 

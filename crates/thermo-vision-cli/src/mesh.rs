@@ -1,0 +1,146 @@
+//! The device on a mesh.
+
+use std::io::{self, IsTerminal, Write};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use clap::Args;
+use serde::Serialize;
+use thermo_fem::mesh::Mesh;
+use thermo_vision_device::Device;
+use thermo_vision_fem::{MeshMap, MeshReport, MeshedDevice, MeshedModel};
+use thermo_vision_graph::{Prediction, ThermalResponse};
+use thermo_vision_study::{Budget, Scenario, StudyError};
+
+use crate::{Result, in_file, read};
+
+/// Compute the device with finite elements on a mesh. It may then be held in several places.
+#[derive(Args)]
+pub(crate) struct MeshFiles {
+    /// Mesh of Gmsh (.msh) with quadratic tetrahedra, in metres: computes the device with finite elements
+    #[arg(long, value_name = "MSH", requires = "mesh_map")]
+    mesh: Option<PathBuf>,
+    /// Where the elements of the device are in the mesh (JSON)
+    #[arg(long, value_name = "JSON", requires = "mesh")]
+    mesh_map: Option<PathBuf>,
+}
+
+/// A mesh and its map. Both have been read, but not compared with a device.
+pub(crate) struct OnMesh {
+    mesh: Mesh,
+    map: MeshMap,
+    /// The two files, for errors.
+    files: String,
+}
+
+/// A result with what the mesh is like, if there was one.
+#[derive(Serialize)]
+pub(crate) struct WithMesh<T> {
+    #[serde(flatten)]
+    pub(crate) result: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) mesh: Option<MeshReport>,
+}
+
+impl MeshFiles {
+    pub(crate) fn read(&self) -> Result<Option<OnMesh>> {
+        let (Some(mesh), Some(map)) = (&self.mesh, &self.mesh_map) else {
+            return Ok(None);
+        };
+        Ok(Some(OnMesh {
+            files: format!("{} on {}", map.display(), mesh.display()),
+            map: in_file(map, MeshMap::from_json(&read(map)?))?,
+            mesh: in_file(mesh, thermo_fem_io::read_msh(mesh))?,
+        }))
+    }
+}
+
+impl OnMesh {
+    /// The frame for motions if none was asked for: the base of the device, or the first frame that has a place in the mesh.
+    pub(crate) fn datum<'a>(&'a self, device: &'a Device) -> Result<&'a str> {
+        let placed = |id: &str| self.map.frames.iter().any(|entry| entry.frame == id);
+        let mechanics = device.manifest().mechanics.as_ref();
+        let base = mechanics.map(|mechanics| mechanics.base.as_str());
+        let first = self.map.frames.first().map(|entry| entry.frame.as_str());
+        base.filter(|base| placed(base))
+            .or(first)
+            .ok_or_else(|| format!("{}: no frame has a place in the mesh", self.files).into())
+    }
+
+    /// The response of a device. An error names the files.
+    pub(crate) fn response(
+        &self,
+        device: &Device,
+        datum: &str,
+    ) -> Result<(ThermalResponse, MeshReport)> {
+        let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
+            let model = MeshedModel::new(&meshed, datum)?;
+            Ok((
+                model.response().clone(),
+                MeshReport::new(&meshed, &model, None),
+            ))
+        });
+        found.map_err(|error| format!("{}: {error}", self.files).into())
+    }
+
+    /// The response and the state under the loads of a scenario, against the frame that it needs.
+    pub(crate) fn state(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+    ) -> std::result::Result<(ThermalResponse, Prediction, MeshReport), StudyError> {
+        let (datum, loads) = (scenario.datum(device)?, scenario.loads_of(device)?);
+        let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
+            let model = MeshedModel::new(&meshed, datum)?;
+            let state = model.full(&loads)?;
+            let report = MeshReport::new(&meshed, &model, Some(&state));
+            Ok((model.response().clone(), state.prediction, report))
+        });
+        found.map_err(|error| StudyError::OtherModel {
+            what: format!("{}: {error}", self.files),
+        })
+    }
+
+    /// The budget of a scenario, without an interval.
+    pub(crate) fn budget(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+    ) -> std::result::Result<(Budget, MeshReport), StudyError> {
+        let (response, full, report) = self.state(device, scenario)?;
+        let budget = Budget::of_response(device, scenario, &response, &full)?;
+        Ok((budget, report))
+    }
+}
+
+/// Shows a person that the program is still at work. Says nothing if the messages go to a file or another program.
+pub(crate) struct Progress {
+    start: Instant,
+    shown: bool,
+}
+
+impl Progress {
+    pub(crate) fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            shown: io::stderr().is_terminal(),
+        }
+    }
+
+    pub(crate) fn devices(&self, count: u32) {
+        if self.shown {
+            let seconds = self.start.elapsed().as_secs();
+            // Nothing is lost if this fails.
+            let _ = write!(
+                io::stderr(),
+                "\r{count} devices computed with finite elements, {seconds} s "
+            );
+        }
+    }
+
+    pub(crate) fn end(&self) {
+        if self.shown {
+            let _ = writeln!(io::stderr());
+        }
+    }
+}

@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 use thermo_vision_device::AMBIENT;
+use thermo_vision_fem::{MeshReport, SizeCheck};
 use thermo_vision_study::{
     BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, NonRepeatable,
     RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
@@ -11,6 +12,9 @@ use crate::table::{micrometres, signed, table, time};
 
 /// Inputs with a smaller share of the variance are not worth a line.
 const SMALLEST_SHARE: f64 = 0.01;
+
+/// Sizes in the mesh may differ from the description by this part without a word.
+const OTHER_SIZE: f64 = 0.05;
 
 /// Below every table without an interval.
 const NOMINAL: &str = "\nFor the nominal values of the device. Their ranges, and so the uncertainty of these numbers, are not included.\n";
@@ -377,12 +381,109 @@ fn causes(uncertainty: &BudgetUncertainty, axis: Axis) -> String {
         "\nThe interval comes from {samples} random devices, drawn from the ranges of the inputs. More of them\n\
          could move its ends within {a} to {b} and {c} to {d} µm."
     );
+    if let Some(found) = &uncertainty.interpolation {
+        let off = micrometres(found.largest_error.position[axis as usize]);
+        let off = off.trim_start_matches('+');
+        text += &format!(
+            "\nFinite elements computed {} devices: the nominal one, and two for each input that matters to them, at the ends of its range.\n\
+             The random devices lie on curves through these.",
+            found.computed
+        );
+        if found.checked > 0 {
+            let width = number.interval[1] - number.interval[0];
+            let error = found.largest_error.position[axis as usize];
+            let part = if width > 0.0 {
+                100.0 * error / width
+            } else {
+                0.0
+            };
+            text += &format!(
+                "\nFor {} others, finite elements gave errors that differ by up to {off} µm, {part:.0} % of the width of the interval.",
+                found.checked
+            );
+        }
+        if let Some(reason) = &found.first_failure {
+            text += &format!(
+                "\nFor {} more, finite elements have no result, but the curves do. The first reason:\n  {reason}",
+                found.failed
+            );
+        }
+        text += match (found.doubtful, found.failed > 0 || found.checked == 0) {
+            (true, true) => "\nSo do not rely on the interval.",
+            (true, false) => {
+                "\nAbove 5 %, here or along another axis, take the ends of the interval as an estimate."
+            }
+            (false, _) => "",
+        };
+    }
     if let Some(reason) = &uncertainty.first_failure {
         let failed = uncertainty.failed;
         text += &format!("\n{failed} of them have no result, the first because:\n  {reason}");
     }
     text += "\nThe interval is only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that the\n\
              model does not have are not in it. All other numbers are for the nominal values of the device.\n";
+    text
+}
+
+/// How well the mesh fits the device. What fits is only counted.
+pub(crate) fn mesh(report: &MeshReport) -> String {
+    let mut text = format!(
+        "\nComputed with finite elements: {} nodes, {} tetrahedra\n",
+        report.nodes, report.elements
+    );
+    let different = |size: &&SizeCheck| (size.meshed / size.described - 1.0).abs() > OTHER_SIZE;
+    let rows: Vec<_> = report
+        .sizes
+        .iter()
+        .filter(different)
+        .map(|size| {
+            let change = (size.meshed / size.described - 1.0) * 100.0;
+            let name = format!("{} `{}`", size.element, size.id);
+            vec![name, format!("{} %", signed(change, 0))]
+        })
+        .collect();
+    if rows.is_empty() {
+        text += "All volumes and areas are within 5 % of the description.\n";
+    } else {
+        text += "\nVolumes and areas in the mesh that differ from the description by more than 5 %. The mesh counts.\n\n";
+        text += &table(&["element", "difference"], &rows);
+    }
+    for [one, other] in &report.seamless {
+        text += &format!(
+            "`{one}` and `{other}` touch without a coupling: heat passes without resistance.\n"
+        );
+    }
+    let rows: Vec<_> = report
+        .frames
+        .iter()
+        .map(|face| {
+            let mut row = vec![face.frame.clone(), format!("{:.2}", face.distance * 1e3)];
+            row.extend(
+                face.residual
+                    .map(|residual| format!("{:.2}", residual * 1e6)),
+            );
+            row
+        })
+        .collect();
+    let header = ["frame", "from its face, mm", "warping, µm"];
+    let all = report.frames.iter().all(|face| face.residual.is_some());
+    text += "\nEach frame moves with its face. The expansion on the way from the face to the origin of the frame is not in the motion";
+    text += if all {
+        ",\nand neither is the warping of the face (root mean square).\n\n"
+    } else {
+        ".\n\n"
+    };
+    text += &table(&header[..header.len() - usize::from(!all)], &rows);
+    for face in &report.frames {
+        if face.distance > face.face_radius {
+            text += &format!(
+                "\nWarning: frame `{}` is {:.1} mm from the centre of its face, which reaches only {:.1} mm far. Is it the right face?\n",
+                face.frame,
+                face.distance * 1e3,
+                face.face_radius * 1e3
+            );
+        }
+    }
     text
 }
 

@@ -427,6 +427,11 @@ failed: number
 first_failure: (string | null)
 full: UncertainBias
 /**
+ * How the samples follow from a model that is too slow to compute each of them, see `Self::of_model`. `None` if each sample was
+ * computed by itself.
+ */
+interpolation: (Interpolation | null)
+/**
  * What each load contributes there in the linear approximation, in the order of `Budget::loads`.
  */
 loads: LoadUncertainty[]
@@ -528,6 +533,33 @@ place: string
  * an effect.
  */
 share: number
+}
+/**
+ * How good an interpolation between the results of a slow model is.
+ */
+export interface Interpolation {
+/**
+ * Number of random devices for which the interpolation was compared with the model.
+ */
+checked: number
+/**
+ * Number of devices that the model has computed for it: the nominal one, and two for each uncertain input that matters to the model.
+ */
+computed: number
+/**
+ * True if the interval deserves no trust without a closer look: one of these differences exceeds 0.05 of the width of its interval,
+ * the model failed for a device, or no device was checked.
+ */
+doubtful: boolean
+/**
+ * Number of further random devices for which the curves give a result but the model has none. The samples contain such devices.
+ */
+failed: number
+/**
+ * What went wrong in the first of them.
+ */
+first_failure: (string | null)
+largest_error: StereoBias
 }
 /**
  * What one load contributes to the error, with its uncertainty.
