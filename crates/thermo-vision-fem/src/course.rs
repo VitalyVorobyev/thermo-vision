@@ -31,8 +31,9 @@ impl MeshedModel<'_> {
     /// for `history` and `times` are those of [`ThermalNetwork::check_times`]. All parts need a density and a specific heat.
     ///
     /// The coefficient of natural convection follows from the mean temperature of its surface. The time is divided into pieces. In each half of a piece the
-    /// coefficient is that of the middle of this half. The pieces are so short that this costs about a millikelvin, and up to ten in rare cases, such
-    /// as a surface that passes the temperature of the air while the loads change slowly. After a long time, the result is that of [`Self::full`].
+    /// coefficient is that of the middle of this half. The pieces are so short that this costs about a millikelvin as a rule.
+    /// It can be ten in rare cases, and 36 was found by searching for the worst: a surface that passes the temperature of the air while the loads change
+    /// slowly. This is no bound. After a long time, the result is that of [`Self::full`].
     ///
     /// # Errors
     ///

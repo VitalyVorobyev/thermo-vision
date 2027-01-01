@@ -219,7 +219,7 @@ The library takes the third way. A first run follows a piece of the time with th
 the two runs differ by more than 0.01 K in the middle or at the end, the piece becomes shorter. The second run is much better than this. With limits a hundred times smaller for the pieces and ten times smaller for the steps, the error of the example changes by at most 0.03 µm.
 
 The hardest case is a surface that passes the temperature of the air while the loads change slowly. Its coefficient falls to a minimum and rises again, so two times that are far apart can have the same one. This is why both halves and the middle count. In a model with one temperature and 6000 random histories,
-98 % of the results were within 1 mK and the worst was 6.5 mK off (*computed here*). Radiation needs no pieces, because it follows the temperature in each step.
+98 % of the results were within 1 mK and the worst was 6.5 mK off. Of 3072 slow ramps, 98 % were within 2.7 mK and the worst 9.5 mK off. A search for the worst case of two bodies on a mesh found 36 mK, and there may be worse (*computed here*). Radiation needs no pieces, because it follows the temperature in each step.
 
 Pieces and steps grow as the device settles, so a week of the closed frame takes only about 14 seconds and half an hour 8. The camera box takes over two minutes for the times above. A mesh with eight times as many nodes changes the error by 1.3 % after one minute and by 0.1 % at the end (*computed here*).
 
