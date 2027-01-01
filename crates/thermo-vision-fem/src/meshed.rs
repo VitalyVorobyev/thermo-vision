@@ -51,6 +51,8 @@ pub(crate) struct Solid {
     pub(crate) conductivity: Conductivity,
     pub(crate) elasticity: Elasticity,
     pub(crate) expansion: Expansion,
+    /// Heat capacity per volume in J/(m³ K).
+    pub(crate) capacity: Option<f64>,
 }
 
 /// A surface between two parts at which the temperature jumps.
@@ -563,6 +565,11 @@ fn solid(material: &Material) -> Result<Solid, MaterialError> {
             value(&material.poisson_ratio),
         )?,
         expansion: Expansion::isotropic(value(&material.expansion))?,
+        capacity: material
+            .density
+            .as_ref()
+            .zip(material.specific_heat.as_ref())
+            .map(|(density, heat)| density.value * heat.value),
     })
 }
 

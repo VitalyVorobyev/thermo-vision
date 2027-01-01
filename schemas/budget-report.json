@@ -1062,6 +1062,37 @@
           "type": "object"
         },
         {
+          "description": "Something of the description is not in the mesh, so the heat that it stores is not in a warm-up, which is then too fast.",
+          "properties": {
+            "capacity": {
+              "description": "Its heat capacity in J/K, if it is known.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "element": {
+              "description": "`part`, or `node` for a lump such as a circuit board.",
+              "type": "string"
+            },
+            "id": {
+              "description": "Its id.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "heat_not_in_mesh",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "element",
+            "id",
+            "capacity"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A part has a place, somewhere on a mesh, with a temperature for which a value of its material is not meant.",
           "properties": {
             "kind": {

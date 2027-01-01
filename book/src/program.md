@@ -18,7 +18,7 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `--faces REGION` | `mesh` | instead of the list, the faces of this region with area, centre, direction, and the region that they touch. Can be repeated. The JSON has those of all regions |
 | `--axis x`, `y` or `z` | `budget`, `warm-up`, `compensate` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
 | `--samples 1000` | `budget` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out |
-| `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |
+| `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget`, `warm-up` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |
 | `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device. On a mesh where the base has no place, the first frame of the map |
 | `--times 60,600` | `response` | also these times in seconds after a sudden change; not with a mesh |
 | `--room-celsius 15,35` | `compensate`, required | lowest and highest temperature of the room in use |

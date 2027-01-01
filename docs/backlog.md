@@ -4,12 +4,12 @@ Open tasks for the current phase and the preparation of the next, in order. A fi
 starting point: correct it when the design shows something better. Numeric values for the closed forms are in
 [`literature/thermal.md`](literature/thermal.md) (cases T1 to T8) and [`literature/stop.md`](literature/stop.md) (section 2).
 
-## Phase 8: a mesh answers all questions
+## Phase 9: air in a closed device
 
-### TV-051: Warm-up on a mesh
+### TV-052: How much does a cavity matter, and which model?
 
-**Goal.** `warm-up` and `response --times` accept `--mesh`, and give the same form of result as the network.
+**Goal.** A decision with numbers, before any type changes: what the cavity of the camera box does to its error, and the simplest model that is good enough.
 
-- `TransientConduction` of thermo-fem solves the field; the response at each time needs one elastic solution per load. Needs density and specific heat of each part.
-- Decide with numbers: response per load over time as in the network, or the history of the scenario directly.
-- Evidence: a block with a film against the closed form (T-cases), the end of the warm-up against the settled budget, the network for a device with small Biot numbers.
+- Estimate first with the existing means: a cavity node in the network that the inner surfaces couple to (a `surface` coupling goes to the room only, so check what the manifest lacks).
+- Air: one node with a film on each wall, from published correlations for enclosures, or conduction only where the gap is narrow. Radiation: walls to one mean radiant temperature, or view factors. Skill `verify-physics`, and `literature` for both.
+- Output: a page in `decisions/`, a section of literature, and the briefs of the tasks that follow (manifest, network, mesh map, book). If the effect on the camera box is below its interval by far, say so and re-think the phase.

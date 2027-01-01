@@ -283,7 +283,13 @@ impl ThermalNetwork<'_> {
             .collect()
     }
 
-    fn check_times<'h>(
+    /// Checks a history and the times of its outputs, and returns the first and the last point.
+    ///
+    /// # Errors
+    ///
+    /// [`ThermalError`] for no loads, loads that are not possible or do not fit the device, and times that are not finite, not in order or before the
+    /// first loads.
+    pub fn check_times<'h>(
         &self,
         history: &'h [LoadPoint],
         times: &[f64],

@@ -117,6 +117,20 @@ kind: "part_without_node"
  */
 part: string
 } | {
+/**
+ * Its heat capacity in J/K, if it is known.
+ */
+capacity: (number | null)
+/**
+ * `part`, or `node` for a lump such as a circuit board.
+ */
+element: string
+/**
+ * Its id.
+ */
+id: string
+kind: "heat_not_in_mesh"
+} | {
 kind: "part_outside_validity"
 /**
  * Id of the part.

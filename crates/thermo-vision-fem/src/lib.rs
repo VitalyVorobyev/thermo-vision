@@ -13,6 +13,7 @@
 
 mod astray;
 mod contents;
+mod course;
 mod error;
 mod groups;
 mod map;

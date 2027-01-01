@@ -117,7 +117,7 @@ So a device that is switched on needs one entry, and every warm-up ends at the f
 
 In `before` too, **what is not listed is as in the reference state**, not as in the entry before or in the new `loads`. A room that is warmer all the time must therefore be in every entry and in `loads`.
 
-The library follows the temperatures with the nonlinear [heat network](heat.md), and computes motion, drift and measurement at each time. It states two numbers per point: the **error** now, and the change **still to come** until the device has settled.
+The library follows the temperatures with the nonlinear [heat network](heat.md), or with [finite elements](mesh.md#how-long-until-the-error-is-there), and computes motion, drift and measurement at each time. It states two numbers per point: the **error** now, and the change **still to come** until the device has settled.
 
 For the example, all three heat sources are switched on at time 0. The device was calibrated with its electronics on and settled. For the right column, the temperature of the warmer room is in `before` and in `loads`. Depth error in the same corner as above (*computed here*):
 

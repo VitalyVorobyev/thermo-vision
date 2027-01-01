@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
-use thermo_vision_device::{Device, Frame, Gradient, Joint, LinkBody, Manifest};
+use thermo_vision_device::{Device, Frame, Gradient, Joint, LinkBody, Manifest, SourceKind};
 use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
@@ -59,7 +59,7 @@ fn the_example_of_a_compensation() {
 
 #[test]
 fn the_example_on_a_mesh() {
-    assert_eq!(shown_commands(MESH_CHAPTER), 3);
+    assert_eq!(shown_commands(MESH_CHAPTER), 4);
 }
 
 const FRAME: &str = "examples/closed-frame.json";
@@ -101,6 +101,101 @@ fn json_from_a_mesh() {
     let response = json(&["response", FRAME, "--json"]);
     assert_eq!(response["datum"], "sensor_left");
     assert!(response["mesh"]["frames"][1]["residual"].is_null());
+}
+
+/// A warm-up on a mesh begins at the budget of the first loads and ends at that of the last ones.
+#[test]
+fn a_warm_up_on_a_mesh() {
+    let scenario = |name: &str, change: &dyn Fn(&mut Value)| {
+        let text = include_str!("../../../examples/closed-frame-switched-on.json");
+        let mut scenario: Value = serde_json::from_str(text).unwrap();
+        change(&mut scenario);
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        std::fs::write(&path, scenario.to_string()).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let both_ends = scenario("both-ends.json", &|scenario| {
+        scenario["history"]["times"] = serde_json::json!([0.0, 1e6]);
+    });
+    let idle = scenario("idle.json", &|scenario| {
+        let before = scenario["history"]["before"][0]["loads"].clone();
+        scenario["loads"] = before;
+        scenario.as_object_mut().unwrap().remove("history");
+    });
+    let json = |command: &str, scenario: &str, more: &[&str]| -> Value {
+        let arguments = [&[command, FRAME, scenario, "--json"], more].concat();
+        serde_json::from_str(&printed(&with(&arguments, &ON_MESH))).unwrap()
+    };
+    let warm_up = json("warm-up", &both_ends, &[]);
+    assert_eq!(warm_up["mesh"]["frames"][1]["frame"], "lens_left");
+    let full = |scenario: &str| {
+        json("budget", scenario, &["--samples", "0"])["budget"]["full"]["bias"].clone()
+    };
+    let depths = |field: &Value| -> Vec<f64> {
+        let points = field.as_array().unwrap().iter();
+        points
+            .map(|point| point["position"][2].as_f64().unwrap())
+            .collect()
+    };
+    let end = depths(&full(&both_ends));
+    assert_eq!(depths(&warm_up["settled"]["bias"]), end);
+    for (step, budget) in [(0, depths(&full(&idle))), (1, end)] {
+        let found = depths(&warm_up["steps"][step]["bias"]["bias"]);
+        assert_eq!(found.len(), 125);
+        let pairs = found.iter().zip(&budget).map(|(a, b)| (a - b).abs());
+        let off = pairs.fold(0.0, f64::max);
+        let most = budget
+            .iter()
+            .fold(0.0, |most: f64, one| most.max(one.abs()));
+        println!("step {step}: {off:.1e} m of {most:.1e} m");
+        assert!(off < 1e-9 && most > 1e-4, "{off:e} {most:e}");
+    }
+
+    let error = refused(&with(&["warm-up", FRAME, FULL_POWER], &ON_MESH));
+    assert!(error.contains("the scenario has no `history`"), "{error}");
+
+    // Only the way to the settled state needs heat capacities, and `check` says so before.
+    let mut manifest = Device::from_json(include_str!("../../../examples/closed-frame.json"))
+        .unwrap()
+        .into_manifest();
+    for material in &mut manifest.materials {
+        material.specific_heat = None;
+    }
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("without-heat.json");
+    std::fs::write(&path, Device::new(manifest).unwrap().to_json()).unwrap();
+    let device = path.to_str().unwrap();
+    printed(&with(&["check", device, FULL_POWER], &ON_MESH));
+    for command in ["check", "warm-up"] {
+        let error = refused(&with(&[command, device, &both_ends], &ON_MESH));
+        assert!(
+            error.contains("needs a density and a specific heat"),
+            "{error}"
+        );
+    }
+}
+
+/// Every value of a material in the examples on a mesh has a source.
+#[test]
+fn materials_on_a_mesh_are_not_assumed() {
+    for text in [
+        include_str!("../../../examples/closed-frame.json"),
+        include_str!("../../../examples/camera-box.json"),
+    ] {
+        let device = Device::from_json(text).unwrap();
+        let quantities = device.manifest().quantities().into_iter();
+        let of_materials: Vec<_> = quantities
+            .filter(|placed| placed.place.starts_with("materials["))
+            .collect();
+        assert!(of_materials.len() >= 6, "{}", of_materials.len());
+        for placed in of_materials {
+            let source = &placed.quantity.source;
+            assert!(
+                source.kind != SourceKind::Assumed && !source.reference.is_empty(),
+                "{}",
+                placed.place
+            );
+        }
+    }
 }
 
 /// The list says where the face of a lens is, in the way a map needs it.

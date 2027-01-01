@@ -2,7 +2,10 @@
 
 use nalgebra::Point3;
 use thermo_vision_device::Device;
-use thermo_vision_graph::{LinearModel, LoadPoint, Loads, MechanicalTree, ThermalNetwork, Warning};
+use thermo_vision_graph::{
+    LinearModel, LoadPoint, Loads, MechanicalTree, PredictionOverTime, ThermalNetwork,
+    ThermalResponse, Warning,
+};
 use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
     BiasField, Budget, History, LoadsAtTime, MeasurementFrame, NewLoads, Scenario, ScenarioFrame,
@@ -224,6 +227,52 @@ fn a_scenario_without_history() {
     scenario.history = None;
     let error = WarmUp::new(&device(), &scenario).unwrap_err();
     assert_eq!(error, StudyError::NoHistory);
+    let error = scenario.history_of(&device()).unwrap_err();
+    assert_eq!(error, StudyError::NoHistory);
+}
+
+/// The states may come from any model of the device. Those of the network give the warm-up that the library computes alone.
+#[test]
+fn states_from_elsewhere() {
+    let device = device();
+    for scenario in [switched_on(), seen_from(&a_day(), "housing_seat_left")] {
+        let model = LinearModel::new(&device, scenario.datum(&device).unwrap(), &[]).unwrap();
+        let settled = model.full(&scenario.loads_of(&device).unwrap()).unwrap();
+        let history = scenario.history_of(&device).unwrap();
+        let times = &scenario.history.as_ref().unwrap().times;
+        let course = model.full_over_time(&history, times).unwrap();
+        let mut response = model.response().clone();
+        let found =
+            |response: &ThermalResponse, scenario: &Scenario, course: &PredictionOverTime| {
+                WarmUp::of_course(&device, scenario, response, settled.clone(), course.clone())
+            };
+        assert_eq!(
+            found(&response, &scenario, &course).unwrap(),
+            warm_up(&scenario)
+        );
+
+        let (one_less, all) = (times.len() - 1, times.len());
+        for (name, less) in [("temperatures", [1, 0]), ("motions", [0, 1])] {
+            let short = PredictionOverTime::new(
+                course.temperatures[less[0]..].to_vec(),
+                course.motions[less[1]..].to_vec(),
+                vec![],
+            );
+            let error = found(&response, &scenario, &short).unwrap_err().to_string();
+            let reason = format!("it has {name} at {one_less} times instead of {all}");
+            assert!(error.contains(&reason), "{error}");
+        }
+        let mut without = scenario.clone();
+        without.history = None;
+        let error = found(&response, &without, &course).unwrap_err();
+        assert_eq!(error, StudyError::NoHistory);
+        response.datum = "elsewhere".into();
+        let error = found(&response, &scenario, &course).unwrap_err();
+        assert!(
+            error.to_string().contains("measured against `elsewhere`"),
+            "{error}"
+        );
+    }
 }
 
 /// The room has one temperature before time 0, another one for a day, and then a third one.

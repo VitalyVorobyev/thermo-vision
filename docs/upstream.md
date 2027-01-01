@@ -19,6 +19,7 @@ What this project takes from the sibling repositories and what they still lack. 
 | calibration-rs | distance from an epipolar line with a sign, and without a solver: `epipolar_line_distance` of `vision-mvg` has neither, so `study` has its own three lines | phase 3 | not requested |
 | calibration-rs | least squares by QR with several right-hand sides and a test for dependent columns: `ridge_lstsq` of `vision-calibration-linear` uses normal equations, which lose half of the digits without noise, so `study` has its own | phase 4 | not requested |
 | calibration-rs | public weighted rigid fit of 3D points with residuals (private: `vision-geometry/src/pnp/pose_utils.rs`) | phase 6 | same issue |
+| thermo-fem | start of a transient from nodal temperatures. `initial` is a function of the position, but two nodes at a split joint share one. `course.rs` counts the calls instead and checks the first output | phase 8 | [thermo-fem issue](https://github.com/VitalyVorobyev/thermo-fem/issues/42) |
 | lab-ui | mesh with scalar colours and displacement; picking of faces | phases 6, 7 | not requested |
 
 ## Traps

@@ -188,6 +188,15 @@ pub enum FemError {
         /// What is wrong.
         error: SurfaceError,
     },
+    /// A change over time needs the heat capacity of every part.
+    #[error("the material of region `{region}` needs a density and a specific heat")]
+    NoCapacity {
+        /// Name of the region.
+        region: String,
+    },
+    /// The solver for changes over time did not start from the temperatures that it was given.
+    #[error("the solver does not start from the temperatures that it was given")]
+    OtherStart,
     /// The system gave no thread for the solvers.
     #[error("no thread for the solvers: {what}")]
     NoThread {

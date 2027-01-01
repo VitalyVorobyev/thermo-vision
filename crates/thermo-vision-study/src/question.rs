@@ -1,6 +1,6 @@
 use nalgebra::{Isometry3, Point3, Vector6};
-use thermo_vision_device::{Camera, Device};
-use thermo_vision_graph::LinearModel;
+use thermo_vision_device::{AMBIENT, Camera, Device};
+use thermo_vision_graph::{LinearModel, Loads, ThermalResponse};
 use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
 
 use crate::{MeasurementFrame, Scenario, ScenarioFrame, StereoPair, StudyError};
@@ -40,6 +40,33 @@ impl<'a> Question<'a> {
             frame,
             datum,
         })
+    }
+
+    /// A response of another model must belong to this question.
+    pub(crate) fn check_response(
+        &self,
+        device: &Device,
+        response: &ThermalResponse,
+    ) -> Result<(), StudyError> {
+        let other = |what: String| Err(StudyError::OtherResponse { what });
+        if response.datum != self.datum {
+            let (found, needed) = (&response.datum, self.datum);
+            return other(format!(
+                "its motions are measured against `{found}`, not against `{needed}`"
+            ));
+        }
+        let sources = device.manifest().thermal.sources.iter();
+        let sources = sources.map(|source| source.id.as_str());
+        if !std::iter::once(AMBIENT)
+            .chain(sources)
+            .eq(response.load_ids.iter().map(String::as_str))
+        {
+            return other("its loads are not those of the device in their order".to_owned());
+        }
+        if response.reference_loads != Loads::reference(device) {
+            return other("its reference loads are not those of the device".to_owned());
+        }
+        Ok(())
     }
 
     /// The frame against which motions are measured.

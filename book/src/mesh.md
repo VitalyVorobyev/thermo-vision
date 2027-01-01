@@ -179,6 +179,50 @@ the wrong sign and a fifth of the size. A released joint is an assumption, and h
 
 **Is it plausible?** Two equal beams at the distance $d$, joined firmly at their ends, curve by $\alpha\,\Delta T / d$. Over the 160 mm between the cameras this is 229 µrad. A mesh with eight times as many nodes changes the error by 0.1 % (*computed here*).
 
+## How long until the error is there
+
+With `warm-up`, the same two options follow the device through the `history` of a [scenario](scenario.md#the-warm-up). Here the frame was calibrated with its electronics at 2 W. They have been off for a long time, and then take 12 W:
+
+```console
+$ thermo-vision warm-up examples/closed-frame.json examples/closed-frame-switched-on.json \
+  --mesh examples/closed-frame.msh --mesh-map examples/closed-frame-map.json
+Closed frame that is switched on, with its electronics at 12 W
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
+
+  time       error  still to come  epipolar, px
+  0 s       -267.0        +1593.5        +0.004
+  1 min     +209.5        +1117.0        +0.002
+  5 min    +1044.1         +282.4        -0.013
+  10 min   +1269.2          +57.3        -0.016
+  30 min   +1317.8           +8.7        -0.018
+  1 h      +1324.3           +2.3        -0.019
+  2 h      +1326.4           +0.1        -0.019
+  settled  +1326.6            0.0        -0.019
+...
+```
+
+**The error is there long before the device is warm.** After ten minutes, 96 % of the change has happened, but the beam has warmed up by only 27 % of its way. What turns the cameras is the difference between base and beam. Both this difference and the turn have reached 85 % by then. The other causes take a little
+away from the error, and they need the whole device to become warm (*computed here*). So a thermometer that still climbs does not show that the error does. The [camera box](#try-it-parts-from-public-files) with the same `history` is slower: 80 % of its change is there after ten minutes, and 98 % after an hour.
+
+**How it is solved.** Heat storage is added to the equations above, and the [same method in time](heat.md#warm-up) as in the network steps through them. It keeps the estimated error of each step below $10^{-5}$ K at every node.
+
+The coefficient of natural convection is a difficulty. It follows from the mean temperature of its surface, which changes all the time.
+
+| Way | Price |
+|---|---|
+| Coefficient of the last step | simple, but the error falls only with the length of the step |
+| Solve for it within each step | exact, but couples all nodes of a surface, and each step needs several solutions |
+| Coefficients of a piece of the time from a first run through it | two runs per piece, and the error falls with the square of its length |
+
+The library takes the third way. A first run follows a piece of the time with the coefficients of its start. It gives the temperatures after a quarter and after three quarters of the piece, and from these the coefficients for the two halves. The second run uses them, and its result counts. Where
+the two runs differ by more than 0.01 K in the middle or at the end, the piece becomes shorter. The second run is much better than this. With limits a hundred times smaller for the pieces and ten times smaller for the steps, the error of the example changes by at most 0.03 µm.
+
+The hardest case is a surface that passes the temperature of the air while the loads change slowly. Its coefficient falls to a minimum and rises again, so two times that are far apart can have the same one. This is why both halves and the middle count. In a model with one temperature and 6000 random histories,
+98 % of the results were within 1 mK and the worst was 6.5 mK off. Of 3072 slow ramps, 98 % were within 2.7 mK and the worst 9.5 mK off. A search for the worst case of two bodies on a mesh found 36 mK, and there may be worse (*computed here*). Radiation needs no pieces, because it follows the temperature in each step.
+
+Pieces and steps grow as the device settles, so a week of the closed frame takes only about 14 seconds and half an hour 8. The camera box takes over two minutes for the times above. A mesh with eight times as many nodes changes the error by 1.3 % after one minute and by 0.1 % at the end (*computed here*).
+
 ## An interval from few solutions
 
 An [interval](uncertainty.md#what-the-library-does) needs about 1000 random devices. At one to ten seconds for each on a mesh, that takes too long. Three ways are open:
@@ -290,6 +334,11 @@ These cases run as tests (*computed here*):
 | Plate with a gradient, frames in any direction, two heaters | closed form | below 10⁻⁹ |
 | Two bonded strips | Timoshenko's formula | below 10⁻⁸ |
 | Places by rules in a mesh without names | the same device with names given by hand | rounding |
+| Bar in air that gets warmer at once: both ends and the length over time | series of cosines | below 0.1 mK of 10 K |
+| Bar that conducts very well, in air that gets warmer steadily and heated later | closed form with one time constant | below 0.1 mK of 15 K |
+| Two bodies with a joint, natural convection and radiation, heated and then in a warmer room | the network | 0.3 mK of 23 K |
+| Body that lags behind warming air and is then heated above it, natural convection | the network | 1.2 mK of 19 K |
+| Warm-up of the closed frame after a long time, and before it starts | budgets of both states | below 10⁻⁹ m of 1.3 mm |
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Interval from curves, with the network in place of the mesh | each random device computed | table above |
@@ -317,7 +366,9 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **Joints are ideal.** Parts that share a face are glued to each other over all of it. A screwed joint holds near its screws and [may slip](deformation.md#how-the-parts-are-held). The mesh does not know this.
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
-- **Steady only.** There is no warm-up and no study of a correction from a mesh.
+- **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.
+- **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time and no study of a correction from a mesh.
+- **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side.
 - **Air in a cavity** is missing. A film gives its heat to the room, so inner walls get none.
 - **The mesh is the user's.** The library does not check that it is fine enough. Halve the size of the elements once and compare.

@@ -1,7 +1,7 @@
 use nalgebra::Point3;
 use serde::Serialize;
 use thermo_vision_device::Device;
-use thermo_vision_graph::Warning;
+use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
 use crate::assumed::{Moment, assumed_inputs};
@@ -75,22 +75,75 @@ impl WarmUp {
     /// [`StudyError::Load`]. All nodes need a heat capacity.
     pub fn new(device: &Device, scenario: &Scenario) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
-        let history = scenario.history.as_ref().ok_or(StudyError::NoHistory)?;
+        let (loads, history) = (scenario.loads_of(device)?, scenario.history_of(device)?);
         let model = question.model(device)?;
-        let response = model.response();
+        let settled = model.full(&loads)?;
+        let course = model.full_over_time(&history, times(scenario))?;
+        Self::of_states(
+            device,
+            scenario,
+            &question,
+            model.response(),
+            settled,
+            course,
+        )
+    }
+
+    /// As [`Self::new`], for another model of the device, such as finite elements. Motions must be measured against [`Scenario::datum`].
+    /// `settled` is the result of that model for [`Scenario::loads_of`], and `course` that for [`Scenario::history_of`] at the
+    /// [times](crate::History::times) of the history.
+    ///
+    /// Both are lists of plain numbers. Only their count is checked, as in [`Budget::of_response`](crate::Budget::of_response).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::new`], and [`StudyError::OtherResponse`]. An [`StudyError::Optics`] if the response lacks a node or a frame that a
+    /// camera needs, or if the results have another number of them.
+    pub fn of_course(
+        device: &Device,
+        scenario: &Scenario,
+        response: &ThermalResponse,
+        settled: Prediction,
+        course: PredictionOverTime,
+    ) -> Result<Self, StudyError> {
+        let question = Question::new(device, scenario)?;
+        if scenario.history.is_none() {
+            return Err(StudyError::NoHistory);
+        }
+        question.check_response(device, response)?;
+        let needed = times(scenario).len();
+        for (what, found) in [
+            ("temperatures", course.temperatures.len()),
+            ("motions", course.motions.len()),
+        ] {
+            if found != needed {
+                return Err(StudyError::OtherResponse {
+                    what: format!("it has {what} at {found} times instead of {needed}"),
+                });
+            }
+        }
+        Self::of_states(device, scenario, &question, response, settled, course)
+    }
+
+    fn of_states(
+        device: &Device,
+        scenario: &Scenario,
+        question: &Question<'_>,
+        response: &ThermalResponse,
+        settled: Prediction,
+        course: PredictionOverTime,
+    ) -> Result<Self, StudyError> {
         let rig = RigModel::new(device, response)?;
         let pair = question.pair(&rig)?;
         let (points, unseen_points) = question.points(&pair)?;
 
-        let loads = scenario.loads.of(device);
-        let settled = model.full(&loads)?;
         let drifts = drift(&rig, &settled.temperatures, &settled.motions)?;
         let settled_bias = BiasField::new(pair.bias(&drifts, &points)?);
 
-        let course = model.full_over_time(&history.of(device, loads), &history.times)?;
-        let mut steps = Vec::with_capacity(history.times.len());
+        let times = times(scenario);
+        let mut steps = Vec::with_capacity(times.len());
         let states = course.temperatures.iter().zip(&course.motions);
-        for (&time, (temperatures, motions)) in history.times.iter().zip(states) {
+        for (&time, (temperatures, motions)) in times.iter().zip(states) {
             let bias = pair.bias(&drift(&rig, temperatures, motions)?, &points)?;
             let both = settled_bias.bias.iter().zip(&bias);
             steps.push(WarmUpStep {
@@ -114,4 +167,11 @@ impl WarmUp {
             optical_warnings: question.optical_warnings(&rig),
         })
     }
+}
+
+fn times(scenario: &Scenario) -> &[f64] {
+    scenario
+        .history
+        .as_ref()
+        .map_or(&[], |history| &history.times)
 }
