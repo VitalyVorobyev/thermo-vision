@@ -5,7 +5,7 @@ use thermo_vision_graph::{Loads, Prediction, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 
 use crate::question::{Question, drift};
-use crate::{LinearBias, NonRepeatable, Scenario, StereoBias, StudyError};
+use crate::{DeviceState, LinearBias, NonRepeatable, Scenario, StereoBias, StudyError};
 
 /// A value has to exceed another one by this factor to count as larger. In a symmetric device, mirrored points have the
 /// same error, and rounding must not choose between them.
@@ -52,6 +52,8 @@ pub struct Budget {
     pub full: BiasField,
     /// The linear total minus the full model.
     pub linearisation_error: BiasField,
+    /// The device under the new loads: its temperatures, how its frames have moved, and the drift of its cameras.
+    pub state: DeviceState,
     /// The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any total.
     pub non_repeatable: Option<NonRepeatable>,
     /// Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
@@ -173,10 +175,13 @@ impl Budget {
 
         let linear_total = linear(&drift(&model.predict(&loads)?)?)?;
         let state = model.full(&loads)?;
-        let full = pair.bias(&drift(&state)?, &points)?;
+        let drifts = drift(&state)?;
+        let full = pair.bias(&drifts, &points)?;
         let differences = linear_total.total.bias.iter().zip(&full);
         let linearisation_error = differences.map(|(linear, full)| *linear - *full).collect();
 
+        let device_state =
+            DeviceState::new(device, &rig, &state, &drifts, &question.points_pose(&rig));
         let warnings = response.warnings.iter().cloned().chain(state.warnings);
         Ok(Self {
             unseen_points,
@@ -184,6 +189,7 @@ impl Budget {
             linear_total,
             full: BiasField::new(full),
             linearisation_error: BiasField::new(linearisation_error),
+            state: device_state,
             non_repeatable: scenario.non_repeatable.clone(),
             released_joints: response.released_joints.clone(),
             thermal_warnings: Warning::worst(warnings),

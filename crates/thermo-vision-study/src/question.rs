@@ -1,4 +1,4 @@
-use nalgebra::{Point3, Vector6};
+use nalgebra::{Isometry3, Point3, Vector6};
 use thermo_vision_device::{Camera, Device};
 use thermo_vision_graph::LinearModel;
 use thermo_vision_optics::{CameraDrift, OpticsWarning, RigModel};
@@ -68,6 +68,19 @@ impl<'a> Question<'a> {
         }
         let unseen = grid.len() - points.len();
         Ok((points, unseen))
+    }
+
+    /// Pose of the frame of the points in the datum, in the reference state.
+    pub(crate) fn points_pose(&self, rig: &RigModel<'_>) -> Isometry3<f64> {
+        match &self.frame {
+            MeasurementFrame::Datum => Isometry3::identity(),
+            MeasurementFrame::FirstCamera => {
+                let mut cameras = rig.cameras();
+                let index = cameras.position(|camera| camera.id() == self.cameras[0].id);
+                let pose = index.and_then(|index| rig.pose(index));
+                *pose.expect("the rig has the cameras of the scenario")
+            }
+        }
     }
 
     /// Reasons to trust the drift of the two cameras less.

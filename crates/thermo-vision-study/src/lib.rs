@@ -17,6 +17,7 @@
 
 mod budget;
 mod compensation;
+mod device_state;
 mod known_loads;
 mod mean_square;
 mod placement;
@@ -34,6 +35,7 @@ mod warm_up;
 
 pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
+pub use device_state::{CameraState, DeviceState, FrameState, NodeState};
 pub use known_loads::KnownLoads;
 pub use placement::{Placement, PlacementStep};
 pub use propagation::{

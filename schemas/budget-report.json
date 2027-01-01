@@ -106,6 +106,10 @@
           },
           "type": "array"
         },
+        "state": {
+          "$ref": "#/$defs/DeviceState",
+          "description": "The device under the new loads: its temperatures, how its frames have moved, and the drift of its cameras."
+        },
         "thermal_warnings": {
           "description": "Reasons to trust the temperatures and motions less, in the reference state or in the new one.",
           "items": {
@@ -126,6 +130,7 @@
         "linear_total",
         "full",
         "linearisation_error",
+        "state",
         "non_repeatable",
         "released_joints",
         "thermal_warnings",
@@ -192,6 +197,167 @@
         "sampling",
         "failed",
         "first_failure"
+      ],
+      "type": "object"
+    },
+    "CameraDrift": {
+      "description": "How the calibration of a camera has become wrong. To first order, all of it is linear in the\n`CameraChange`: the drifts of single causes add up.\n\nThe coefficients of the distortion do not change.",
+      "properties": {
+        "defocus": {
+          "description": "How far the sensor has moved away from the lens, compared with the sharp image of the plane that was sharp in\nthe reference state, in metres. That plane keeps its distance from the entrance pupil.",
+          "type": "number"
+        },
+        "focal_length": {
+          "description": "Change of `fx` and of `fy` in pixels.",
+          "type": "number"
+        },
+        "focus": {
+          "description": "Change of the reciprocal of the distance from the entrance pupil to the sharp plane, in 1/m. The distance itself is\nfar from linear when it is long; `CameraModel::sharp_distance` gives it.",
+          "type": "number"
+        },
+        "motion": {
+          "description": "Small motion of the projection frame relative to the datum, `[rx, ry, rz, tx, ty, tz]`. Its origin is the\nentrance pupil. A rotation of the sensor about the optical axis counts as rotation of this frame.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        },
+        "principal_point": {
+          "description": "Change of `cx` and `cy` in pixels.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "tilt": {
+          "description": "Tilt of the image plane about x and y in radians, as the tilted-sensor model of a calibration has it\n(OpenCV's `τx`, `τy`). The sensor itself is tilted by this times the pupil magnification.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "focal_length",
+        "principal_point",
+        "tilt",
+        "motion",
+        "focus",
+        "defocus"
+      ],
+      "type": "object"
+    },
+    "CameraState": {
+      "description": "The place of a camera and its drift.",
+      "properties": {
+        "camera": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "corners": {
+          "description": "Directions to the corners of the image in the reference state, in the projection frame at `z = 1`: first row and first column, first row and\nlast column, last row and last column, last row and first column.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "drift": {
+          "$ref": "#/$defs/CameraDrift",
+          "description": "How its calibration has become wrong, with the motion of its projection frame."
+        },
+        "pose": {
+          "$ref": "#/$defs/Pose",
+          "description": "Where its projection frame was in the reference state: the origin is the entrance pupil, z points to the scene."
+        }
+      },
+      "required": [
+        "camera",
+        "pose",
+        "corners",
+        "drift"
+      ],
+      "type": "object"
+    },
+    "DeviceState": {
+      "description": "A device that has settled under new loads, compared with its reference state: what stands between the loads and the error.\nIt is that of the full model.\n\nPoses are those of the reference state and map into the datum, the frame against which motions are measured. A pose `X` has become\n`X · exp(motion)`.",
+      "properties": {
+        "cameras": {
+          "description": "The cameras of the device, also those that do not measure.",
+          "items": {
+            "$ref": "#/$defs/CameraState"
+          },
+          "type": "array"
+        },
+        "datum": {
+          "description": "Id of the frame that does not move, since all motions are measured against it.",
+          "type": "string"
+        },
+        "frames": {
+          "description": "The frames of the device.",
+          "items": {
+            "$ref": "#/$defs/FrameState"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "description": "The nodes of the thermal network.",
+          "items": {
+            "$ref": "#/$defs/NodeState"
+          },
+          "type": "array"
+        },
+        "points_pose": {
+          "$ref": "#/$defs/Pose",
+          "description": "Pose of the frame in which the points are given."
+        }
+      },
+      "required": [
+        "datum",
+        "points_pose",
+        "nodes",
+        "frames",
+        "cameras"
+      ],
+      "type": "object"
+    },
+    "FrameState": {
+      "description": "The place of a frame.",
+      "properties": {
+        "frame": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "motion": {
+          "description": "How it has moved: `[rx, ry, rz, tx, ty, tz]` in radians and metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        },
+        "pose": {
+          "$ref": "#/$defs/Pose",
+          "description": "Where it was in the reference state."
+        }
+      },
+      "required": [
+        "frame",
+        "pose",
+        "motion"
       ],
       "type": "object"
     },
@@ -297,6 +463,29 @@
       ],
       "type": "object"
     },
+    "NodeState": {
+      "description": "The temperature of a node.",
+      "properties": {
+        "node": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "reference_temperature": {
+          "description": "In the reference state, in kelvin.",
+          "type": "number"
+        },
+        "temperature": {
+          "description": "Under the new loads, in kelvin.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "reference_temperature",
+        "temperature"
+      ],
+      "type": "object"
+    },
     "NonRepeatable": {
       "additionalProperties": false,
       "description": "What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several\nthermal cycles that end in the same state.",
@@ -348,6 +537,35 @@
           "type": "object"
         }
       ]
+    },
+    "Pose": {
+      "additionalProperties": false,
+      "description": "A rigid transform that maps coordinates of one frame into another: rotate, then translate.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion `[x, y, z, w]`. `[0, 0, 0, 1]` means parallel axes.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "translation": {
+          "description": "Translation in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "rotation",
+        "translation"
+      ],
+      "type": "object"
     },
     "Sampling": {
       "additionalProperties": false,
