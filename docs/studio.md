@@ -30,10 +30,12 @@ long does one have to wait. It runs the library itself (`thermo-vision-wasm`) an
 - **A change in a form loses nothing.** Another kind of an element keeps the fields that both kinds have, and a new quantity has the source `assumed`.
 - **Times count from the change**, not from the first entry of a history.
 - **Below 64 rem** the panels stand under the result.
+- **Movements in 3D are drawn larger by a stated factor**, which starts at the one that makes the largest of them visible. The poses and motions come from the library (`budget.state`);
+  the page only applies the factor. The numbers stand in tables beside it, also where the browser has no 3D. The view is loaded when it is opened: three is larger than the rest of the page.
 - **A trap in wasm** makes the instance useless: the page starts a new worker and says so.
 - Types of documents and results are generated from `schemas/`, which come from the Rust types.
 
 ## Parts from elsewhere
 
-`@vitavision/workbench` (frame, tree, file drop), `forms` (form of an element), `charts` (signed bars, lines), `ui`. Arrays of objects are a JSON box in
+`@vitavision/workbench` (frame, tree, file drop), `forms` (form of an element), `charts` (signed bars, lines, colour scale), `three-react` (scene, frusta, points), `ui`. Arrays of objects are a JSON box in
 `forms`; the tree chooses the element, so each form has one object.

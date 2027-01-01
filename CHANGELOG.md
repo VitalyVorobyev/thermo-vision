@@ -3,6 +3,10 @@
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version may change the library, the program and the
 file formats.
 
+## [Unreleased]
+
+- A budget has the settled state of the device that it belongs to (`DeviceState`, `state` in the JSON): the poses of frames and cameras in the calibration, how they have moved, and the temperatures of the nodes.
+
 ## [0.2.0] - 2027-01-01
 
 How much of the error could a correction from a few thermometers remove? The [chapter on compensation](https://vitalyvorobyev.github.io/thermo-vision/compensation.html) explains the answer and its limits. Everything in it is computed: there are no measurements on own hardware.

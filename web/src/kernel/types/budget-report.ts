@@ -157,6 +157,7 @@ points: [number, number, number][]
  * Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
  */
 released_joints: string[]
+state: DeviceState
 /**
  * Reasons to trust the temperatures and motions less, in the reference state or in the new one.
  */
@@ -267,6 +268,142 @@ kind: ("measured" | "datasheet" | "literature" | "assumed")
  * Publication, part number, date or reason. May be empty only for an assumed value.
  */
 reference: string
+}
+/**
+ * The device under the new loads: its temperatures, how its frames have moved, and the drift of its cameras.
+ */
+export interface DeviceState {
+/**
+ * The cameras of the device, also those that do not measure.
+ */
+cameras: CameraState[]
+/**
+ * Id of the frame that does not move, since all motions are measured against it.
+ */
+datum: string
+/**
+ * The frames of the device.
+ */
+frames: FrameState[]
+/**
+ * The nodes of the thermal network.
+ */
+nodes: NodeState[]
+points_pose: Pose
+}
+/**
+ * The place of a camera and its drift.
+ */
+export interface CameraState {
+/**
+ * Its id.
+ */
+camera: string
+/**
+ * Directions to the corners of the image in the reference state, in the projection frame at `z = 1`: first row and first column, first row and
+ * last column, last row and last column, last row and first column.
+ * 
+ * @minItems 4
+ * @maxItems 4
+ */
+corners: [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]
+drift: CameraDrift
+pose: Pose
+}
+/**
+ * How its calibration has become wrong, with the motion of its projection frame.
+ */
+export interface CameraDrift {
+/**
+ * How far the sensor has moved away from the lens, compared with the sharp image of the plane that was sharp in
+ * the reference state, in metres. That plane keeps its distance from the entrance pupil.
+ */
+defocus: number
+/**
+ * Change of `fx` and of `fy` in pixels.
+ */
+focal_length: number
+/**
+ * Change of the reciprocal of the distance from the entrance pupil to the sharp plane, in 1/m. The distance itself is
+ * far from linear when it is long; `CameraModel::sharp_distance` gives it.
+ */
+focus: number
+/**
+ * Small motion of the projection frame relative to the datum, `[rx, ry, rz, tx, ty, tz]`. Its origin is the
+ * entrance pupil. A rotation of the sensor about the optical axis counts as rotation of this frame.
+ * 
+ * @minItems 6
+ * @maxItems 6
+ */
+motion: [number, number, number, number, number, number]
+/**
+ * Change of `cx` and `cy` in pixels.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+principal_point: [number, number]
+/**
+ * Tilt of the image plane about x and y in radians, as the tilted-sensor model of a calibration has it
+ * (OpenCV's `τx`, `τy`). The sensor itself is tilted by this times the pupil magnification.
+ * 
+ * @minItems 2
+ * @maxItems 2
+ */
+tilt: [number, number]
+}
+/**
+ * Where its projection frame was in the reference state: the origin is the entrance pupil, z points to the scene.
+ */
+export interface Pose {
+/**
+ * Unit quaternion `[x, y, z, w]`. `[0, 0, 0, 1]` means parallel axes.
+ * 
+ * @minItems 4
+ * @maxItems 4
+ */
+rotation: [number, number, number, number]
+/**
+ * Translation in metres.
+ * 
+ * @minItems 3
+ * @maxItems 3
+ */
+translation: [number, number, number]
+}
+/**
+ * The place of a frame.
+ */
+export interface FrameState {
+/**
+ * Its id.
+ */
+frame: string
+/**
+ * How it has moved: `[rx, ry, rz, tx, ty, tz]` in radians and metres.
+ * 
+ * @minItems 6
+ * @maxItems 6
+ */
+motion: [number, number, number, number, number, number]
+pose: Pose
+}
+/**
+ * The temperature of a node.
+ */
+export interface NodeState {
+/**
+ * Its id.
+ */
+node: string
+/**
+ * In the reference state, in kelvin.
+ */
+reference_temperature: number
+/**
+ * Under the new loads, in kelvin.
+ */
+temperature: number
 }
 /**
  * How sure a `Budget` is, and which inputs one would have to know better.

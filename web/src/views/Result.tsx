@@ -1,8 +1,9 @@
-import { Callout, SegmentedControl, Skeleton, cn } from "@vitavision/ui";
+import { Callout, SegmentedControl, Skeleton, Tabs, cn } from "@vitavision/ui";
 import { LineChart, SignedBars } from "@vitavision/charts";
-import { useMemo } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 
 import type { BudgetReport } from "../kernel/types/budget-report";
+import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { WarmUp } from "../kernel/types/warm-up";
 import type { Question } from "../kernel/protocol";
@@ -12,6 +13,13 @@ import { micrometres, signed, time } from "../model/format";
 import { inputName } from "../model/places";
 import { changeOf } from "../model/scenario";
 import { inWords } from "../model/warnings";
+
+// The library for 3D is larger than the rest of the page.
+const Space = lazy(() => import("./Space"));
+const TABS = [
+  { id: "causes", label: "Causes" },
+  { id: "space", label: "In space" },
+];
 
 const place = (point: readonly number[]) => `(${point.map((value) => value.toFixed(3)).join(", ")}) m`;
 
@@ -39,7 +47,12 @@ export function Result({
 }) {
   // Of this result, which can be older than what the loads show.
   const scenario = useMemo(() => scenarioOf(budget.question), [budget.question]);
-  if (!budget.value || !scenario) {
+  const device = useMemo(
+    () => (budget.question?.device === undefined ? null : (JSON.parse(budget.question.device) as Manifest)),
+    [budget.question],
+  );
+  const [tab, setTab] = useState("causes");
+  if (!budget.value || !scenario || !device) {
     return budget.problem ? null : <Skeleton className="m-6 h-64" />;
   }
   // An interval of other inputs would contradict the number beside it.
@@ -98,44 +111,72 @@ export function Result({
             options={AXES.map((name) => ({ value: name, label: name }))}
           />
         </div>
-        <SignedBars label="Error by cause" rows={rows} format={(size) => `${size.toFixed(1)} µm`} />
-        <p className="text-sm text-fg-muted">
-          The bars add up effects that are taken as linear. The full calculation differs from their sum by{" "}
-          {micrometres(-shown.linearisation)} µm.
-        </p>
       </section>
 
-      {interval && <Causes report={interval} axis={axis} onInput={onInput} />}
+      <Tabs items={TABS} active={tab} onSelect={setTab} label="What to show" idPrefix="result" />
 
-      {warmUp && (
-        <Time
-          warmUp={warmUp}
-          known={[...budget.value.budget.thermal_warnings, ...budget.value.budget.optical_warnings]}
-          axis={axis}
-        />
-      )}
+      <div
+        role="tabpanel"
+        id={`result-panel-${tab}`}
+        aria-labelledby={`result-tab-${tab}`}
+        className="flex flex-col gap-8"
+      >
+        {tab === "space" ? (
+          <Suspense fallback={<Skeleton className="h-96" />}>
+            <Space budget={budget.value.budget} device={device} axis={axis} current={budget.current} />
+          </Suspense>
+        ) : (
+          <>
+            <section
+              aria-label="Causes"
+              aria-busy={!budget.current}
+              className={cn("flex flex-col gap-4", old(budget.current))}
+            >
+              <SignedBars label="Error by cause" rows={rows} format={(size) => `${size.toFixed(1)} µm`} />
+              <p className="text-sm text-fg-muted">
+                The bars add up effects that are taken as linear. The full calculation differs from their sum by{" "}
+                {micrometres(-shown.linearisation)} µm.
+              </p>
+            </section>
 
-      <section aria-label="Limits" className={cn("flex max-w-[75ch] flex-col gap-2 text-sm", old(budget.current))}>
-        <h2 className="text-base font-semibold">What to keep in mind</h2>
-        <ul className="flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
-          <li>
-            Root mean square over the volume: {full.rms.map((value) => (value * 1e6).toFixed(1)).join(", ")} µm along x,
-            y, z, from {points.length} points{unseen_points > 0 && `; ${unseen_points} more are not in both images`}.
-          </li>
-          <li>Largest epipolar error: {signed(full.largest_epipolar_error, 3)} px.</li>
-          <li>
-            {budget.value.budget.non_repeatable
-              ? `What does not repeat comes on top: ${budget.value.budget.non_repeatable.standard_deviation.map((value) => (value * 1e6).toFixed(1)).join(", ")} µm standard deviation along x, y, z.`
-              : "What does not repeat, such as slipping joints, comes on top. Its size is unknown here, not zero."}
-          </li>
-          {budget.value.budget.released_joints.length > 0 && (
-            <li>Joints that are assumed to carry nothing: {budget.value.budget.released_joints.join(", ")}.</li>
-          )}
-          {[...budget.value.budget.thermal_warnings, ...budget.value.budget.optical_warnings].map((warning) => (
-            <li key={JSON.stringify(warning)}>{inWords(warning)}</li>
-          ))}
-        </ul>
-      </section>
+            {interval && <Causes report={interval} axis={axis} onInput={onInput} />}
+
+            {warmUp && (
+              <Time
+                warmUp={warmUp}
+                known={[...budget.value.budget.thermal_warnings, ...budget.value.budget.optical_warnings]}
+                axis={axis}
+              />
+            )}
+
+            <section
+              aria-label="Limits"
+              className={cn("flex max-w-[75ch] flex-col gap-2 text-sm", old(budget.current))}
+            >
+              <h2 className="text-base font-semibold">What to keep in mind</h2>
+              <ul className="flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
+                <li>
+                  Root mean square over the volume: {full.rms.map((value) => (value * 1e6).toFixed(1)).join(", ")} µm
+                  along x, y, z, from {points.length} points
+                  {unseen_points > 0 && `; ${unseen_points} more are not in both images`}.
+                </li>
+                <li>Largest epipolar error: {signed(full.largest_epipolar_error, 3)} px.</li>
+                <li>
+                  {budget.value.budget.non_repeatable
+                    ? `What does not repeat comes on top: ${budget.value.budget.non_repeatable.standard_deviation.map((value) => (value * 1e6).toFixed(1)).join(", ")} µm standard deviation along x, y, z.`
+                    : "What does not repeat, such as slipping joints, comes on top. Its size is unknown here, not zero."}
+                </li>
+                {budget.value.budget.released_joints.length > 0 && (
+                  <li>Joints that are assumed to carry nothing: {budget.value.budget.released_joints.join(", ")}.</li>
+                )}
+                {[...budget.value.budget.thermal_warnings, ...budget.value.budget.optical_warnings].map((warning) => (
+                  <li key={JSON.stringify(warning)}>{inWords(warning)}</li>
+                ))}
+              </ul>
+            </section>
+          </>
+        )}
+      </div>
     </div>
   );
 }

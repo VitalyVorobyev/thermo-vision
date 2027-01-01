@@ -1,7 +1,7 @@
 //! The error budget of a scenario. Evidence of kind A.
 
-use nalgebra::Point3;
-use thermo_vision_device::{Coupling, Device, Manifest, Source, SourceKind};
+use nalgebra::{Isometry3, Point3, Vector3};
+use thermo_vision_device::{Coupling, Device, Manifest, Pose, Source, SourceKind};
 use thermo_vision_graph::{LinearModel, Loads, MechanicalTree, ThermalNetwork, Warning};
 use thermo_vision_optics::{OpticsWarning, RigModel};
 use thermo_vision_study::{
@@ -407,6 +407,104 @@ fn nothing_changes_without_new_loads() {
     assert_eq!(budget.linear_total.total.worst.norm(), 0.0);
     // Rounding of a triangulated point.
     assert!(budget.full.worst.norm() < 1e-13, "{:?}", budget.full.worst);
+}
+
+/// Evidence A. What stands between the loads and the error is what the parts of the model give one by one.
+#[test]
+fn the_state_of_the_device() {
+    let device = device();
+    let manifest = device.manifest();
+    for (first, frame, datum) in [
+        (0, None, "lens_left"),
+        (1, None, "lens_right"),
+        (0, Some("bar_seat_right"), "bar_seat_right"),
+    ] {
+        let mut scenario = warm_and_off();
+        if first == 1 {
+            let cameras = &mut scenario.cameras;
+            std::mem::swap(&mut cameras.first, &mut cameras.second);
+        }
+        if let Some(frame) = frame {
+            scenario = in_the_frame(&scenario, frame);
+        }
+        let state = budget(&scenario).state;
+        assert_eq!(state.datum, datum);
+
+        let loads = Loads {
+            ambient_temperature: 306.15,
+            source_powers: vec![0.0; 3],
+        };
+        let network = ThermalNetwork::new(&device);
+        let [then, now] = [&Loads::reference(&device), &loads]
+            .map(|loads| network.steady(loads).unwrap().temperatures);
+        let nodes = state.nodes.iter().zip(&manifest.thermal.nodes);
+        assert_eq!(state.nodes.len(), then.len());
+        for ((found, node), (then, now)) in nodes.zip(then.iter().zip(&now)) {
+            assert_eq!(found.node, node.id);
+            assert_eq!(
+                (found.reference_temperature, found.temperature),
+                (*then, *now)
+            );
+        }
+
+        let changes: Vec<f64> = now
+            .iter()
+            .zip(&then)
+            .map(|(now, then)| now - then)
+            .collect();
+        let tree = MechanicalTree::new(&device).unwrap();
+        let (poses, motions) = (
+            tree.poses(datum).unwrap(),
+            tree.motions(&changes, datum).unwrap(),
+        );
+        let frames = &manifest.mechanics.as_ref().unwrap().frames;
+        assert_eq!(state.frames.len(), frames.len());
+        for (index, found) in state.frames.iter().enumerate() {
+            assert_eq!(found.frame, frames[index].id);
+            assert_eq!(found.motion, motions[index]);
+            assert_eq!(found.pose, as_pose(&poses[index]));
+        }
+
+        let model = LinearModel::new(&device, datum, &[]).unwrap();
+        let rig = RigModel::new(&device, model.response()).unwrap();
+        let drifts = rig.drift(&changes, &motions).unwrap();
+        let points_pose = if frame.is_some() {
+            Isometry3::identity()
+        } else {
+            *rig.pose(first).unwrap()
+        };
+        assert_eq!(state.points_pose, as_pose(&points_pose));
+        assert_eq!(state.cameras.len(), 2);
+        for (index, found) in state.cameras.iter().enumerate() {
+            let camera = &manifest.cameras[index];
+            assert_eq!(found.camera, camera.id);
+            assert_eq!(found.drift, drifts[index]);
+            assert_eq!(found.pose, as_pose(rig.pose(index).unwrap()));
+            let matrix = rig
+                .cameras()
+                .nth(index)
+                .unwrap()
+                .optics()
+                .pixel_homography();
+            let [width, height] = camera.sensor.image_size.map(f64::from);
+            let edges = [[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]];
+            for (corner, edge) in found.corners.iter().zip(edges) {
+                let pixel = matrix * Vector3::from(*corner);
+                let pixel = [pixel.x / pixel.z + 0.5, pixel.y / pixel.z + 0.5];
+                assert!(
+                    (0..2).all(|axis| (pixel[axis] - edge[axis]).abs() < 1e-9),
+                    "{pixel:?}"
+                );
+            }
+        }
+    }
+}
+
+fn as_pose(pose: &Isometry3<f64>) -> Pose {
+    Pose {
+        rotation: pose.rotation.coords.into(),
+        translation: pose.translation.vector.into(),
+    }
 }
 
 /// The grid holds both ends, and points outside of one of the images are counted. Both cameras of the example look along

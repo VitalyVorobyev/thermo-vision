@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import type { BudgetReport } from "../src/kernel/types/budget-report";
 import type { Manifest } from "../src/kernel/types/device-manifest";
@@ -352,4 +352,92 @@ test("the result comes first in a narrow window", async ({ page }) => {
   await compare(page);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([]);
+});
+
+test("the device in space has the movements and temperatures of the program", async ({ page }) => {
+  await page.goto("/");
+  await field(page, "board").fill("7.3");
+  await settled(page);
+  await page.getByRole("tab", { name: "In space" }).click();
+  const moved = page.getByRole("table", { name: "How the frames have moved" });
+  await expect(moved).toBeVisible();
+  const { state } = (await program<BudgetReport>(page, "budget")).budget;
+  const sized = (value: number) => {
+    const text = Math.abs(value).toFixed(2);
+    return text === "0.00" ? text : `${value < 0 ? "−" : "+"}${text}`;
+  };
+  const cells = (table: Locator, name: string) =>
+    table
+      .getByRole("row")
+      .filter({ has: page.getByRole("rowheader", { name, exact: true }) })
+      .getByRole("cell")
+      .allTextContents();
+  const motions = [
+    ...state.frames.map(({ frame, motion }) => [frame, motion] as const),
+    ...state.cameras.map(({ camera, drift }) => [`camera ${camera}`, drift.motion] as const),
+  ];
+  expect(motions.length).toBeGreaterThan(5);
+  for (const [name, motion] of motions) {
+    const [rx, ry, rz, tx, ty, tz] = motion.map((value) => value * 1e6) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    expect(await cells(moved, name)).toEqual([
+      ...[tx, ty, tz].map(sized),
+      Math.hypot(tx, ty, tz).toFixed(2),
+      ...[rx, ry, rz].map(sized),
+    ]);
+  }
+  for (const { node, reference_temperature, temperature } of state.nodes) {
+    expect(await cells(page.getByRole("table", { name: "Temperatures" }), node)).toEqual([
+      (reference_temperature - 273.15).toFixed(2),
+      (temperature - 273.15).toFixed(2),
+      sized(temperature - reference_temperature),
+    ]);
+  }
+  const { violations } = await new AxeBuilder({ page }).exclude("[role=separator]").analyze();
+  expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([]);
+});
+
+test("the points in space have the colours of the legend", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  await page.getByRole("tab", { name: "In space" }).click();
+  const scene = page.locator("canvas").first();
+  // All errors along z are negative here, and the largest one has the colour at the end of the legend.
+  const blue = async () => {
+    const picture = (await scene.screenshot()).toString("base64");
+    return page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
+      context.drawImage(bitmap, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const [red, green, blue] = [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!];
+        if (blue > 130 && blue < 165 && red < 20 && green > 50 && green < 90) count += 1;
+      }
+      return count;
+    }, picture);
+  };
+  await expect.poll(blue).toBeGreaterThan(100);
+});
+
+test("without 3D in the browser, the numbers stay", async ({ page }) => {
+  await page.addInitScript(() => {
+    const ask = Reflect.get(HTMLCanvasElement.prototype, "getContext") as (...options: unknown[]) => unknown;
+    Reflect.set(HTMLCanvasElement.prototype, "getContext", function (this: HTMLCanvasElement, ...options: unknown[]) {
+      return String(options[0]).startsWith("webgl") ? null : Reflect.apply(ask, this, options);
+    });
+  });
+  await page.goto("/");
+  await settled(page);
+  await page.getByRole("tab", { name: "In space" }).click();
+  await expect(page.getByRole("table", { name: "How the frames have moved" })).toBeVisible();
+  await expect(page.getByText("This part of the page cannot be drawn")).toBeVisible();
+  await expect(page.getByTestId("error")).toBeVisible();
 });
