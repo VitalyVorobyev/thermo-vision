@@ -77,3 +77,7 @@ pub(crate) const MODULUS: Rule = rule(
     1e13,
     "an elastic modulus is in pascal, from 1e3 to 1e13",
 );
+/// At 0.5 a material keeps its volume, and its stiffness against a change of volume has no number. Foams and
+/// lattices with negative ratios are not built into camera devices.
+pub(crate) const POISSON_RATIO: Rule =
+    rule(0.0, 0.4999, "a Poisson's ratio lies between 0 and 0.4999");

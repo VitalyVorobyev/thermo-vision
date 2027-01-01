@@ -43,7 +43,7 @@ The library contains records of five materials in the form of the [manifest](man
 - It covers every source for this material in the table above, with the error that the source states.
 - It is at least ±10 % for the conductivity of steel and silicon, ±8 % for the conductivity of aluminium and the expansion of steel, ±15 % for the heat capacity of steel, ±1 % for densities and
   about ±5 % for the rest.
-- There is no elastic modulus in the records. Only bonded layers need it, and it has to be added with its source.
+- There is no elastic modulus and no Poisson's ratio in the records. Only bonded layers and finite elements need them, and they have to be added with their source.
 - All values are meant for 0 to 50 °C, the glass expansion for −30 to 70 °C as in its data sheet. The expansion of aluminium changes by about 5 % over this interval and differs from the value at 20 °C by
   up to 3 %, according to the numbers of [Swyt (1994)](references.md#swyt-1994). This lies inside the range. We did not check this for the other values.
 

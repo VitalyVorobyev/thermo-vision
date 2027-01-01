@@ -1,5 +1,7 @@
 //! Heat transfer from a surface to still air and by radiation.
 
+use thermo_vision_device::Film;
+
 /// Stefan-Boltzmann constant in W/(m² K⁴), exact in the SI to the digits given.
 const STEFAN_BOLTZMANN: f64 = 5.670_374_419e-8;
 
@@ -13,17 +15,38 @@ pub(crate) const LARGEST_RAYLEIGH: f64 = 1e9;
 /// the derivatives of that flux with respect to the two temperatures.
 ///
 /// They agree only for a constant coefficient. The first describes the state, the others how the state
-/// reacts to a small change.
+/// reacts to a small change. Radiation is not included.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Coefficient {
-    pub(crate) secant: f64,
+pub struct Coefficient {
+    /// Describes the state.
+    pub secant: f64,
     /// Derivative with respect to the surface temperature.
-    pub(crate) tangent: f64,
+    pub tangent: f64,
     /// Derivative with respect to the ambient temperature, with the opposite sign.
-    pub(crate) ambient_tangent: f64,
+    pub ambient_tangent: f64,
 }
 
 impl Coefficient {
+    /// The coefficient of a film between a surface and the surroundings at the given temperatures in kelvin.
+    ///
+    /// The film must come from a valid [`Device`](thermo_vision_device::Device). Natural convection uses the formula of Churchill and
+    /// Chu for laminar flow along a wall, up to a Rayleigh number of 1e9, with the properties of air. Outside of these limits
+    /// the value is not reliable, which is not reported here; [`ThermalNetwork`](crate::ThermalNetwork) warns.
+    #[must_use]
+    pub fn of_film(film: &Film, surface: f64, ambient: f64) -> Self {
+        match film {
+            Film::Given { coefficient } => Self::constant(coefficient.value),
+            Film::Natural { height, factor } => {
+                let wall = natural_convection(*height, surface, ambient);
+                Self {
+                    secant: factor.value * wall.secant,
+                    tangent: factor.value * wall.tangent,
+                    ambient_tangent: factor.value * wall.ambient_tangent,
+                }
+            }
+        }
+    }
+
     pub(crate) fn constant(value: f64) -> Self {
         Self {
             secant: value,

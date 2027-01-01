@@ -85,6 +85,7 @@ fn chain(links: Vec<(Isometry3<f64>, LinkBody)>, materials: Materials) -> Device
             conductivity: None,
             expansion: Some(exact(expansion)),
             elastic_modulus: Some(exact(modulus)),
+            poisson_ratio: None,
         })
         .collect();
     manifest.parts = vec![Part {

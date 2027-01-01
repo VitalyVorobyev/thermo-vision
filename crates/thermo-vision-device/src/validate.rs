@@ -18,6 +18,7 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     let mut checker = Checker {
         violations: Vec::new(),
     };
+    checker.fields_of_version(manifest);
     checker.elements(manifest);
     if checker.violations.is_empty() {
         checker.regions(manifest);
@@ -50,6 +51,20 @@ struct Checker {
 }
 
 impl Checker {
+    /// A program that knows only the stated version would refuse a newer field, so the number would be wrong.
+    fn fields_of_version(&mut self, manifest: &Manifest) {
+        if manifest.version >= 2 {
+            return;
+        }
+        for (i, material) in manifest.materials.iter().enumerate() {
+            if material.poisson_ratio.is_some() {
+                let path = format!("materials[{i}].poisson_ratio");
+                let problem = Problem::NeedsVersion { needed: 2 };
+                self.report(path, Some(&material.id), problem);
+            }
+        }
+    }
+
     fn report(&mut self, path: String, id: Option<&str>, problem: Problem) {
         self.violations.push(Violation {
             path,

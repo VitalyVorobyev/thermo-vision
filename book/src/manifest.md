@@ -19,6 +19,8 @@ materials ◄── parts ◄──┬── thermal:   nodes, couplings, source
 
 All numbers are in SI units and temperatures in kelvin. The library refuses unknown fields: a misspelled name would otherwise be a value that silently has no effect.
 
+`version` is 2. Version 1 is still read, but it has no `poisson_ratio` in its materials.
+
 ## A value is more than a number
 
 ```json

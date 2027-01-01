@@ -6,10 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 6: FEM tier
 
-### TV-040 What the FEM tier needs from manifest and network
-
-Poisson's ratio as an optional property of a material: version 2 of the manifest, version 1 stays readable ([D-008](decisions/008-manifest-semantics.md)). Public in `graph`: the film coefficient with its slopes, and the check of loads, so that both tiers use the same laws.
-
 ### TV-041 Crate `thermo-vision-fem`
 
 Mesh map with its schema, the device placed in the mesh, settled state and response per load ([D-009](decisions/009-mesh-map.md)). Out of scope: change over time. Done when: conduction through a joint (T1), a fin (T2), a radiating body (T5), a plate that bends freely and a bimetal

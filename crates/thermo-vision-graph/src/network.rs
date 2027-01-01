@@ -47,6 +47,16 @@ impl Loads {
         }
     }
 
+    /// Checks that these are possible loads of a device.
+    ///
+    /// # Errors
+    ///
+    /// [`ThermalError::WrongNumberOfPowers`], [`ThermalError::InvalidPower`] and [`ThermalError::InvalidAmbient`].
+    pub fn check_for(&self, device: &Device) -> Result<(), ThermalError> {
+        let sources = device.manifest().thermal.sources.iter();
+        self.check(sources.map(|source| source.id.as_str()))
+    }
+
     /// Are these possible loads for the given sources?
     pub(crate) fn check<'a>(
         &self,
@@ -338,8 +348,7 @@ impl<'d> ThermalNetwork<'d> {
     }
 
     pub(crate) fn check(&self, loads: &Loads) -> Result<(), ThermalError> {
-        let sources = &self.device.manifest().thermal.sources;
-        loads.check(sources.iter().map(|source| source.id.as_str()))
+        loads.check_for(self.device)
     }
 
     fn couplings(&self) -> &'d [Coupling] {
@@ -369,18 +378,11 @@ impl<'d> ThermalNetwork<'d> {
                 ..
             } => {
                 let radiation = air::radiation(emissivity.value, node, ambient);
-                let (factor, film) = match film {
-                    Film::Given { coefficient } => (1.0, constant(coefficient.value)),
-                    Film::Natural { height, factor } => (
-                        factor.value,
-                        air::natural_convection(*height, node, ambient),
-                    ),
-                };
+                let film = Coefficient::of_film(film, node, ambient);
                 Coefficient {
-                    secant: area * (factor * film.secant + radiation.secant),
-                    tangent: area * (factor * film.tangent + radiation.tangent),
-                    ambient_tangent: area
-                        * (factor * film.ambient_tangent + radiation.ambient_tangent),
+                    secant: area * (film.secant + radiation.secant),
+                    tangent: area * (film.tangent + radiation.tangent),
+                    ambient_tangent: area * (film.ambient_tangent + radiation.ambient_tangent),
                 }
             }
         }

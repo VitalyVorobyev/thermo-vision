@@ -1,8 +1,8 @@
 //! Every quantity of a manifest, with its place and the limits that validation applies to it.
 
 use crate::rule::{
-    EXPANSION, FINITE, FOCAL_LENGTH, FRACTION, MODULUS, POSITIVE, PUPIL_MAGNIFICATION, PUPIL_PLACE,
-    Rule, SLOPE, TEMPERATURE,
+    EXPANSION, FINITE, FOCAL_LENGTH, FRACTION, MODULUS, POISSON_RATIO, POSITIVE,
+    PUPIL_MAGNIFICATION, PUPIL_PLACE, Rule, SLOPE, TEMPERATURE,
 };
 use crate::{
     Ambient, Camera, Coupling, Film, HeatSource, Lens, Manifest, Material, Node, NodeBody,
@@ -63,13 +63,14 @@ fn given<Q, O: IntoIterator<Item = Q>, const N: usize>(
 // The patterns name every field, so a new one cannot be forgotten here.
 
 quantities!(Material, material => {
-    let Material { id: _, density, specific_heat, conductivity, expansion, elastic_modulus } = material;
+    let Material { id: _, density, specific_heat, conductivity, expansion, elastic_modulus, poisson_ratio } = material;
     given([
         ("density", density, POSITIVE),
         ("specific_heat", specific_heat, POSITIVE),
         ("conductivity", conductivity, POSITIVE),
         ("expansion", expansion, EXPANSION),
         ("elastic_modulus", elastic_modulus, MODULUS),
+        ("poisson_ratio", poisson_ratio, POISSON_RATIO),
     ])
 });
 

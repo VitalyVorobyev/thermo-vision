@@ -5,6 +5,9 @@ file formats.
 
 ## [Unreleased]
 
+- The device manifest has version 2: a material can have `poisson_ratio`, which a calculation with finite elements needs. Version 1 is still read, but the new field is refused in it. The example has version 2, so older programs refuse it.
+- `Coefficient::of_film` gives the coefficient of a film with its slopes, and `Loads::check_for` checks loads for a device.
+
 ## [0.3.0] - 2027-01-01
 
 The error budget on a page in the browser, without an installation. It calculates with the same library as the program, on the computer of the reader.

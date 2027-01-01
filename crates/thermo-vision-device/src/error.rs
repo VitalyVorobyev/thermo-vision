@@ -93,6 +93,12 @@ pub enum Problem {
         /// What is required.
         rule: &'static str,
     },
+    /// The field does not exist in the version that the document states.
+    #[error("this field needs `version` {needed} of the document")]
+    NeedsVersion {
+        /// The first version with this field.
+        needed: u32,
+    },
     /// The range of a quantity does not fit its value or its distribution.
     #[error("{rule}")]
     BadRange {

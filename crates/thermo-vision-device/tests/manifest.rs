@@ -5,8 +5,8 @@
 
 use thermo_vision_device::{
     Camera, Coupling, Device, Distribution, DocumentError, Film, Frame, Joint, Layer, Link,
-    LinkBody, Manifest, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, Violation,
-    WeightedNode, material_library,
+    LinkBody, Manifest, Material, Mechanics, NodeBody, Pose, Problem, Quantity, Shape, VERSION,
+    Violation, WeightedNode, material_library,
 };
 
 const EXAMPLE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -163,21 +163,45 @@ fn a_missing_emissivity_is_an_error() {
 #[test]
 fn other_versions_are_refused_as_such() {
     // The unknown field must not hide the real reason.
-    let newer = EXAMPLE.replacen("\"version\": 1", "\"version\": 2, \"new\": 0", 1);
-    let zero = EXAMPLE.replacen("\"version\": 1", "\"version\": 0", 1);
-    let huge = EXAMPLE.replacen("\"version\": 1", "\"version\": 4294967297", 1);
-    for (text, found) in [(newer, 2), (zero, 0), (huge, 4_294_967_297)] {
-        let expected = DocumentError::UnsupportedVersion { found, newest: 1 };
+    let newer = EXAMPLE.replacen("\"version\": 2", "\"version\": 3, \"new\": 0", 1);
+    let zero = EXAMPLE.replacen("\"version\": 2", "\"version\": 0", 1);
+    let huge = EXAMPLE.replacen("\"version\": 2", "\"version\": 4294967297", 1);
+    for (text, found) in [(newer, 3), (zero, 0), (huge, 4_294_967_297)] {
+        let expected = DocumentError::UnsupportedVersion { found, newest: 2 };
         assert_eq!(Device::from_json(&text), Err(expected));
     }
     let mut manifest = example();
     manifest.version = 7;
     let expected = DocumentError::UnsupportedVersion {
         found: 7,
-        newest: 1,
+        newest: 2,
     };
     assert_eq!(Device::new(manifest), Err(expected));
     assert!(syntax_error("{}").1.contains("missing field `version`"));
+}
+
+/// The first version is the second one without Poisson's ratios. Its number stays when it is written again.
+#[test]
+fn the_first_version_is_still_read() {
+    let second = Device::from_json(EXAMPLE).unwrap();
+    assert_eq!(second.manifest().version, VERSION);
+    let text = EXAMPLE.replacen("\"version\": 2", "\"version\": 1", 1);
+    let first = Device::from_json(&text).unwrap();
+    assert!(first.to_json().contains("\"version\": 1"));
+    let mut manifest = first.into_manifest();
+
+    // A newer field in an old document would be refused by the programs that the number promises.
+    manifest.materials[0].poisson_ratio = manifest.materials[0].expansion.clone();
+    let Err(DocumentError::Invalid(violations)) = Device::new(manifest.clone()) else {
+        panic!("accepted");
+    };
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].path, "materials[0].poisson_ratio");
+    assert_eq!(violations[0].problem, Problem::NeedsVersion { needed: 2 });
+
+    manifest.version = 2;
+    manifest.materials[0].poisson_ratio = None;
+    assert_eq!(&manifest, second.manifest());
 }
 
 #[test]
@@ -212,7 +236,7 @@ fn a_list_does_not_replace_an_object() {
 
 #[test]
 fn an_optional_field_may_be_null() {
-    let text = EXAMPLE.replacen("\"version\": 1", "\"version\": 1.0", 1);
+    let text = EXAMPLE.replacen("\"version\": 2", "\"version\": 1.0", 1);
     assert!(Device::from_json(&text).is_err(), "a version is an integer");
     let mut document: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
     document["thermal"]["nodes"][6]["body"]["capacity"] = serde_json::Value::Null;
@@ -1387,6 +1411,7 @@ fn the_library_is_valid_and_complete() {
             expansion: Some(expansion),
             // No source was read for it.
             elastic_modulus: None,
+            poisson_ratio: None,
         } = material
         else {
             panic!("incomplete: {material:?}")

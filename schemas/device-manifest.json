@@ -613,7 +613,7 @@
               "type": "null"
             }
           ],
-          "description": "Elastic modulus in Pa. Only the layers of a bonded link need it."
+          "description": "Elastic modulus in Pa. Only the layers of a bonded link and finite elements need it."
         },
         "expansion": {
           "anyOf": [
@@ -629,6 +629,17 @@
         "id": {
           "description": "Unique name.",
           "type": "string"
+        },
+        "poisson_ratio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Poisson's ratio, from 0 to below 0.5. Only finite elements need it."
         },
         "specific_heat": {
           "anyOf": [
@@ -1123,8 +1134,8 @@
       "description": "The thermal network."
     },
     "version": {
-      "description": "Version of the document format.",
-      "maximum": 1,
+      "description": "Version of the document format. Version 2 added Poisson's ratio of materials; a document without one may say 1.",
+      "maximum": 2,
       "minimum": 1,
       "type": "integer"
     }

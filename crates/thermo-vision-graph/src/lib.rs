@@ -53,6 +53,7 @@ mod transient;
 mod tree;
 mod warning;
 
+pub use air::Coefficient;
 pub use network::{Loads, SteadyState, ThermalError, ThermalNetwork, Transient};
 pub use response::{
     Influence, LinearModel, LinearisationError, Prediction, PredictionOverTime, ResponseError,

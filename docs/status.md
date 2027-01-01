@@ -1,6 +1,6 @@
 # Status
 
-- **Code:** `thermo-vision-device` reads and validates the manifest, which has the optics of each camera, `schemas/` and `examples/stereo-rig.json` belong to it.
+- **Code:** `thermo-vision-device` reads and validates the manifest (version 2, also reads version 1), which has the optics of each camera, `schemas/` and `examples/stereo-rig.json` belong to it.
   `thermo-vision-graph` solves the thermal network, steady and over time, and warns where one temperature per node is too few. It turns temperature changes into motions of frames, and gives both as a
   `ThermalResponse` per load, settled and over time, with the error of the linearisation. `thermo-vision-optics` turns the motions and temperatures of one camera's sensor and lens into the drift of intrinsics, pose and focus, and does the same for all cameras of a `ThermalResponse`, per load, settled and over time.
   `thermo-vision-study` gives the bias and the epipolar error of points that two cameras measure. From a scenario (`examples/stereo-rig-warm-room.json`, `schemas/scenario.json`) it

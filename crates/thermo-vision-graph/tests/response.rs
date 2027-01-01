@@ -26,6 +26,7 @@ fn with_bar(device: &Device) -> Manifest {
         conductivity: None,
         expansion: Some(exact(20e-6)),
         elastic_modulus: None,
+        poisson_ratio: None,
     });
     manifest.parts.push(Part {
         id: "long_bar".into(),
