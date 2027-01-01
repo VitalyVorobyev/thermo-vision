@@ -11,7 +11,7 @@ use crate::{AssumedInput, BiasField, NonRepeatable, Scenario, StudyError};
 /// The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.
 ///
 /// It comes from the full model with the nominal values of the manifest, and ends at [`Budget::full`](crate::Budget::full)
-/// of the same scenario.
+/// of the same scenario. How uncertain it is because of their ranges, tells a [`WarmUpUncertainty`](crate::WarmUpUncertainty).
 ///
 /// ```
 /// use thermo_vision_device::Device;
@@ -41,6 +41,9 @@ pub struct WarmUp {
     pub steps: Vec<WarmUpStep>,
     /// The error when all temperatures have settled.
     pub settled: BiasField,
+    /// Position in the list of points of the one with the largest distance between measured and true position, over all times of the
+    /// history and the settled state. A table or a curve of the error over time should stay at this point.
+    pub worst_point: usize,
     /// The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number.
     pub non_repeatable: Option<NonRepeatable>,
     /// The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.
@@ -74,18 +77,23 @@ impl WarmUp {
     /// [`StudyError::NoHistory`] if the scenario has none, and those of [`Budget::new`](crate::Budget::new) except
     /// [`StudyError::Load`]. All nodes need a heat capacity.
     pub fn new(device: &Device, scenario: &Scenario) -> Result<Self, StudyError> {
+        Self::at(device, scenario, None)
+    }
+
+    /// The error over time for the volume of the scenario, or for one `point` in its frame, whether the cameras see it or not.
+    pub(crate) fn at(
+        device: &Device,
+        scenario: &Scenario,
+        point: Option<Point3<f64>>,
+    ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
         let (loads, history) = (scenario.loads_of(device)?, scenario.history_of(device)?);
         let model = question.model(device)?;
         let settled = model.full(&loads)?;
         let course = model.full_over_time(&history, times(scenario))?;
+        let response = model.response();
         Self::of_states(
-            device,
-            scenario,
-            &question,
-            model.response(),
-            settled,
-            course,
+            device, scenario, &question, response, settled, course, point,
         )
     }
 
@@ -122,7 +130,7 @@ impl WarmUp {
                 });
             }
         }
-        Self::of_states(device, scenario, &question, response, settled, course)
+        Self::of_states(device, scenario, &question, response, settled, course, None)
     }
 
     fn of_states(
@@ -132,10 +140,14 @@ impl WarmUp {
         response: &ThermalResponse,
         settled: Prediction,
         course: PredictionOverTime,
+        point: Option<Point3<f64>>,
     ) -> Result<Self, StudyError> {
         let rig = RigModel::new(device, response)?;
         let pair = question.pair(&rig)?;
-        let (points, unseen_points) = question.points(&pair)?;
+        let (points, unseen_points) = match point {
+            None => question.points(&pair)?,
+            Some(point) => (vec![point], 0),
+        };
 
         let drifts = drift(&rig, &settled.temperatures, &settled.motions)?;
         let settled_bias = BiasField::new(pair.bias(&drifts, &points)?);
@@ -153,6 +165,15 @@ impl WarmUp {
             });
         }
 
+        // The settled error can be zero everywhere, so the worst moment chooses the point.
+        let mut worst = &settled_bias;
+        for step in &steps {
+            if step.bias.worst.norm() > worst.worst.norm() {
+                worst = &step.bias;
+            }
+        }
+        let worst_point = worst.worst_point;
+
         let warnings = response.warnings.iter().cloned();
         let warnings = warnings.chain(settled.warnings).chain(course.warnings);
         Ok(Self {
@@ -160,6 +181,7 @@ impl WarmUp {
             unseen_points,
             steps,
             settled: settled_bias,
+            worst_point,
             non_repeatable: scenario.non_repeatable.clone(),
             assumed: assumed_inputs(device, Moment::OverTime),
             released_joints: response.released_joints.clone(),

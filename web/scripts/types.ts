@@ -14,7 +14,7 @@ const NAMES = [
   "device-manifest",
   "scenario",
   "budget-report",
-  "warm-up",
+  "warm-up-report",
   "response-report",
   "compensation-study",
   "refusal",

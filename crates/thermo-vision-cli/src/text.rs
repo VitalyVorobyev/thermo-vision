@@ -4,7 +4,8 @@ use thermo_vision_device::AMBIENT;
 use thermo_vision_fem::{MeshContents, MeshReport, RegionContents, SizeCheck};
 use thermo_vision_study::{
     AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, InputShare,
-    NonRepeatable, RemainingError, ResponseReport, Spread, UncertainBias, WarmUp,
+    NonRepeatable, RemainingError, ResponseReport, Sampling, Spread, UncertainBias,
+    UncertainNumber, WarmUpReport, WarmUpUncertainty,
 };
 
 use crate::Axis;
@@ -13,11 +14,21 @@ use crate::table::{micrometres, signed, table, time};
 /// Inputs with a smaller share of the variance are not worth a line.
 const SMALLEST_SHARE: f64 = 0.01;
 
+/// Over time, an input has many shares. One of them has to reach this for a line.
+const SMALLEST_SHARE_OVER_TIME: f64 = 0.05;
+
+/// Most times for which the shares are printed side by side.
+const MOST_COLUMNS: usize = 10;
+
 /// Sizes in the mesh may differ from the description by this part without a word.
 const OTHER_SIZE: f64 = 0.05;
 
 /// Below every table without an interval.
 const NOMINAL: &str = "\nFor the nominal values of the device. Their ranges, and so the uncertainty of these numbers, are not included.\n";
+
+/// The same for a warm-up on a mesh.
+const NOMINAL_ON_MESH: &str = "\nFor the nominal values of the device. A warm-up on a mesh has no interval: the ranges of the inputs, and so the uncertainty\n\
+                               of these numbers, are not included.\n";
 
 pub(crate) fn response(response: &ResponseReport) -> String {
     let mut text = String::from("Temperatures in the reference state, K\n\n");
@@ -171,41 +182,50 @@ pub(crate) fn budget(
     text
 }
 
-pub(crate) fn warm_up(name: &str, warm_up: &WarmUp, axis: Axis) -> String {
-    // The settled error can be zero everywhere, so the worst moment chooses the point.
-    let mut worst = &warm_up.settled;
-    for step in &warm_up.steps {
-        if step.bias.worst.norm() > worst.worst.norm() {
-            worst = &step.bias;
-        }
-    }
-    let point = worst.worst_point;
+pub(crate) fn warm_up(
+    name: &str,
+    WarmUpReport {
+        warm_up,
+        uncertainty,
+        ..
+    }: &WarmUpReport,
+    axis: Axis,
+    on_mesh: bool,
+) -> String {
+    let point = warm_up.worst_point;
     let at = |field: &BiasField| micrometres(field.bias[point].position[axis as usize]);
-    let mut rows: Vec<_> = warm_up
-        .steps
-        .iter()
-        .map(|step| {
-            vec![
-                time(step.time),
-                at(&step.bias),
-                at(&step.to_come),
-                signed(step.bias.largest_epipolar_error, 3),
-            ]
+    let steps = warm_up.steps.iter();
+    let steps = steps.map(|step| (time(step.time), &step.bias, at(&step.to_come)));
+    let settled = ("settled".to_owned(), &warm_up.settled, micrometres(0.0));
+    let rows = steps.chain([settled]).enumerate();
+    let rows: Vec<_> = rows
+        .map(|(row, (when, field, to_come))| {
+            let mut cells = vec![when, at(field)];
+            if let Some(uncertainty) = uncertainty {
+                let step = uncertainty.steps.get(row);
+                let bias = step.map_or(&uncertainty.settled, |step| &step.bias);
+                let [low, high] = bias.position[axis as usize].interval.map(micrometres);
+                cells.push(format!("{low} to {high}"));
+            }
+            cells.extend([to_come, signed(field.largest_epipolar_error, 3)]);
+            cells
         })
         .collect();
-    rows.push(vec![
-        "settled".to_owned(),
-        at(&warm_up.settled),
-        micrometres(0.0),
-        signed(warm_up.settled.largest_epipolar_error, 3),
-    ]);
+    let mut header = vec!["time", "error", "still to come", "epipolar, px"];
+    if uncertainty.is_some() {
+        header.insert(2, "95 % interval");
+    }
     let mut text = format!("{name}\n\n{}\n", heading(axis, &warm_up.points[point]));
-    text += &table(&["time", "error", "still to come", "epipolar, px"], &rows);
+    text += &table(&header, &rows);
     text += &format!(
         "\nEpipolar: the largest error in the volume of {}\n",
         counted(warm_up.points.len(), warm_up.unseen_points)
     );
-    text += NOMINAL;
+    text += &match uncertainty {
+        Some(found) => causes_over_time(found, &warm_up.assumed, axis),
+        None if on_mesh => NOMINAL_ON_MESH.to_owned(),
+        None => NOMINAL.to_owned(),
+    };
     text += &non_repeatable(warm_up.non_repeatable.as_ref());
     text += &assumptions(
         &warm_up.assumed,
@@ -420,10 +440,10 @@ fn causes(uncertainty: &BudgetUncertainty, assumed: &[AssumedInput], axis: Axis)
         "\nEpipolar error at this point: {} px, 95 % interval {low} to {high} px\n",
         signed(epipolar.nominal, 3)
     );
-    let samples = uncertainty.sampling.samples;
     text += &format!(
-        "\nThe interval comes from {samples} random devices, drawn from the ranges of the inputs. More of them\n\
-         could move its ends within {a} to {b} and {c} to {d} µm."
+        "\nThe interval comes from {}, drawn from the ranges of the inputs. More of them\n\
+         could move its ends within {a} to {b} and {c} to {d} µm.",
+        devices(&uncertainty.sampling)
     );
     if let Some(found) = &uncertainty.interpolation {
         let off = micrometres(found.largest_error.position[axis as usize]);
@@ -460,13 +480,136 @@ fn causes(uncertainty: &BudgetUncertainty, assumed: &[AssumedInput], axis: Axis)
             (false, _) => "",
         };
     }
-    if let Some(reason) = &uncertainty.first_failure {
-        let failed = uncertainty.failed;
-        text += &format!("\n{failed} of them have no result, the first because:\n  {reason}");
-    }
+    text += &failures(uncertainty.failed, uncertainty.first_failure.as_deref());
     text += "\nThe interval is only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that the\n\
              model does not have are not in it. All other numbers are for the nominal values of the device.\n";
     text
+}
+
+/// The largest error on the way, which inputs cause the width of the intervals at which time, and how the intervals were made.
+fn causes_over_time(
+    uncertainty: &WarmUpUncertainty,
+    assumed: &[AssumedInput],
+    axis: Axis,
+) -> String {
+    let along = |bias: &'_ UncertainBias| bias.position[axis as usize].clone();
+    let size = |value: f64| format!("{:.1}", value * 1e6);
+    let largest = along(&uncertainty.largest);
+    let [low, high] = largest.interval.map(size);
+    let mut text = format!(
+        "\nLargest error at these times and when settled, without its sign: {} µm, 95 % interval {low} to {high} µm.\n\
+         It can come at another time for another device.\n",
+        size(largest.nominal)
+    );
+
+    // Where the table shows an interval without a width, nobody asks for its causes.
+    let has_width = |number: &UncertainNumber| {
+        let [low, high] = number.interval.map(micrometres);
+        low != high
+    };
+    let steps = uncertainty.steps.iter();
+    let steps = steps.map(|step| (time(step.time), along(&step.bias)));
+    let steps: Vec<_> = steps.filter(|(_, number)| has_width(number)).collect();
+    let last = [
+        ("settled", along(&uncertainty.settled)),
+        ("largest", largest.clone()),
+    ];
+    let last = last.map(|(name, number)| (name.to_owned(), number));
+    let all: Vec<_> = (steps.iter().cloned())
+        .chain(last.into_iter().filter(|(_, number)| has_width(number)))
+        .collect();
+    let left_out = steps.len().saturating_sub(MOST_COLUMNS);
+    let mut columns = all.clone();
+    if left_out > 0 {
+        let chosen = (0..MOST_COLUMNS).map(|i| i * (steps.len() - 1) / (MOST_COLUMNS - 1));
+        let chosen: Vec<_> = chosen.map(|index| columns[index].clone()).collect();
+        columns.splice(..steps.len(), chosen);
+    }
+
+    let share = |number: &UncertainNumber, place: &str| {
+        let mut inputs = number.inputs.iter();
+        let input = inputs.find(|input| input.place == place);
+        input.map_or(0.0, |input| input.share)
+    };
+    let percent = |share: f64| format!("{:.0} %", share * 100.0);
+    let mut inputs: Vec<(&str, f64)> = Vec::new();
+    for place in largest.inputs.iter().map(|input| input.place.as_str()) {
+        // Also the times that have no column.
+        let shares = all.iter().map(|(_, number)| share(number, place));
+        let most = shares.fold(0.0, f64::max);
+        if most >= SMALLEST_SHARE_OVER_TIME {
+            inputs.push((place, most));
+        }
+    }
+    inputs.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let is_assumed = |place: &str| assumed.iter().any(|known| known.place == place);
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for (place, _) in &inputs {
+        let mut row = vec![(*place).to_owned()];
+        row.extend(
+            columns
+                .iter()
+                .map(|(_, number)| percent(share(number, place))),
+        );
+        row.push(if is_assumed(place) { "assumed" } else { "" }.to_owned());
+        rows.push(row);
+    }
+    if rows.is_empty() {
+        text += "\nNo uncertain input has an effect here.\n";
+    } else {
+        let mut row = vec!["all assumed values".to_owned()];
+        row.extend(columns.iter().map(|(_, number)| {
+            let guessed = number.inputs.iter();
+            let guessed = guessed.filter(|input| is_assumed(&input.place));
+            percent(guessed.map(|input| input.share).sum())
+        }));
+        rows.push(row);
+        let mut header = vec!["input"];
+        header.extend(columns.iter().map(|(name, _)| name.as_str()));
+        header.push("");
+        text += &format!(
+            "\nInputs whose ranges cause the intervals, by their share of the variance. Only those that reach {:.0} % at some time.\n\n{}",
+            SMALLEST_SHARE_OVER_TIME * 100.0,
+            table(&header, &rows)
+        );
+        if left_out > 0 {
+            text += &match left_out {
+                1 => "\n1 more time is in the JSON.\n".to_owned(),
+                _ => format!("\n{left_out} more times are in the JSON.\n"),
+            };
+        }
+    }
+    let differ = columns.iter().filter(|(_, number)| number.methods_differ);
+    let differ: Vec<_> = differ.map(|(name, _)| name.as_str()).collect();
+    if !differ.is_empty() {
+        text += &format!(
+            "\nIn these columns, the shares are only a guide: {}. The error is not linear within these ranges, or an important\n\
+             input is uniform or has two different sides. The intervals allow for that.\n",
+            differ.join(", ")
+        );
+    }
+
+    let [[a, b], [c, d]] = largest.interval_ends.map(|end| end.map(size));
+    text += &format!(
+        "\nThe intervals come from {}, drawn from the ranges of the inputs, each followed through the whole\n\
+         history. More of them could move the ends for the largest error within {a} to {b} and {c} to {d} µm.",
+        devices(&uncertainty.sampling)
+    );
+    text += &failures(uncertainty.failed, uncertainty.first_failure.as_deref());
+    text += "\nEach interval is about one time. Fewer devices stay inside of all intervals the whole time.\n\
+             The intervals are only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that\n\
+             the model does not have are not in them. All other numbers are for the nominal values of the device.\n";
+    text
+}
+
+fn devices(sampling: &Sampling) -> String {
+    format!("{} random devices", sampling.samples)
+}
+
+fn failures(failed: u32, first: Option<&str>) -> String {
+    first.map_or_else(String::new, |reason| {
+        format!("\n{failed} of them have no result, the first because:\n  {reason}")
+    })
 }
 
 /// How well the mesh fits the device. What fits is only counted.

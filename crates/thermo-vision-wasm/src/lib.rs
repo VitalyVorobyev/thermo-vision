@@ -14,13 +14,15 @@
 
 mod refusal;
 
+use std::num::NonZeroUsize;
+
 use js_sys::{Array, Float64Array};
 use serde::Serialize;
 use thermo_vision_device::Device;
 use thermo_vision_graph::{MechanicalError, ResponseError};
 use thermo_vision_study::{
     Budget, BudgetReport, BudgetUncertainty, CompensationPlan, CompensationStudy, ResponseReport,
-    Sampling, Scenario, StudyError, WarmUp,
+    Sampling, Scenario, StudyError, WarmUp, WarmUpReport, WarmUpUncertainty,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
@@ -83,15 +85,7 @@ pub fn budget(
     #[wasm_bindgen(unchecked_optional_param_type = "string")] sampling: &JsValue,
 ) -> Result<String, Refusal> {
     let (device, scenario) = read(device, scenario)?;
-    let sampling = optional(Argument::Sampling, sampling)?;
-    let sampling = sampling.map(|text| {
-        let sampling = Sampling::from_json(&text)?;
-        sampling.check()?;
-        Ok(sampling)
-    });
-    let sampling = sampling
-        .transpose()
-        .map_err(|error| Refusal::of_document(Argument::Sampling, &error))?;
+    let sampling = read_sampling(sampling)?;
     let budget = Budget::new(&device, &scenario)?;
     let uncertainty = sampling
         .map(|sampling| BudgetUncertainty::new(&device, &scenario, sampling))
@@ -99,7 +93,8 @@ pub fn budget(
     json(&BudgetReport::new(budget, uncertainty))
 }
 
-/// The error over time until the device has settled, for a scenario with a history.
+/// The error over time until the device has settled, for a scenario with a history. With a `sampling`, as for a budget, also its uncertainty. This
+/// takes seconds.
 ///
 /// # Errors
 ///
@@ -108,9 +103,16 @@ pub fn budget(
 pub fn warm_up(
     #[wasm_bindgen(unchecked_param_type = "string")] device: &JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] scenario: &JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string")] sampling: &JsValue,
 ) -> Result<String, Refusal> {
     let (device, scenario) = read(device, scenario)?;
-    json(&WarmUp::new(&device, &scenario)?)
+    let sampling = read_sampling(sampling)?;
+    let warm_up = WarmUp::new(&device, &scenario)?;
+    let uncertainty = sampling
+        // A browser gives no threads.
+        .map(|sampling| WarmUpUncertainty::new(&device, &scenario, sampling, NonZeroUsize::MIN))
+        .transpose()?;
+    json(&WarmUpReport::new(warm_up, uncertainty))
 }
 
 /// What a correction from thermometers can achieve. The `plan` has the form that it has in the result. This takes seconds, and with a large plan hours: call it in a worker.
@@ -150,6 +152,18 @@ fn read_scenario(text: &str, device: &Device) -> Result<Scenario, Refusal> {
         Ok(scenario)
     });
     scenario.map_err(|error| Refusal::of_document(Argument::Scenario, &error))
+}
+
+fn read_sampling(sampling: &JsValue) -> Result<Option<Sampling>, Refusal> {
+    let text = optional(Argument::Sampling, sampling)?;
+    let sampling = text.map(|text| {
+        let sampling = Sampling::from_json(&text)?;
+        sampling.check()?;
+        Ok(sampling)
+    });
+    sampling
+        .transpose()
+        .map_err(|error| Refusal::of_document(Argument::Sampling, &error))
 }
 
 // JavaScript passes anything, and the glue of `wasm-bindgen` would read a wrong type as an address or as other numbers.

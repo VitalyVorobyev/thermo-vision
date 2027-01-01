@@ -6,8 +6,8 @@ import warmRoom from "../../../examples/stereo-rig-warm-room.json";
 import deviceSchema from "../../../schemas/device-manifest.json";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
-import type { BiasField, WarmUp } from "../kernel/types/warm-up";
-import { assumedShare, overTime } from "./answer";
+import type { BiasField, WarmUpReport } from "../kernel/types/warm-up-report";
+import { assumedShare, overTime, someOf } from "./answer";
 import { USE, placesOf, planOf } from "./correction";
 import { read } from "./files";
 import { micrometres, signed, time } from "./format";
@@ -199,22 +199,55 @@ test("a device without two cameras has no scenario", () => {
   expect(calibrationScenario({ ...device, cameras: [] }, warm)).toBeNull();
 });
 
-test("the error over time is shown at the point of the worst moment", () => {
-  const field = (worst: number, worst_point: number, errors: number[]) =>
-    ({
-      worst: [0, 0, worst],
-      worst_point,
-      bias: errors.map((z) => ({ position: [0, 0, z], epipolar_error: 0 })),
-    }) as unknown as BiasField;
-  const step = (time: number, bias: BiasField) => ({ time, bias, to_come: field(0, 0, [0, 0]) });
-  const warmUp = {
+test("the error over time is shown at the point that the library names", () => {
+  const field = (errors: number[]) =>
+    ({ bias: errors.map((z) => ({ position: [0, 0, z], epipolar_error: 0 })) }) as unknown as BiasField;
+  const step = (time: number, errors: number[], toCome: number[]) => ({
+    time,
+    bias: field(errors),
+    to_come: field(toCome),
+  });
+  const warm_up = {
     points: [
       [1, 0, 0],
       [2, 0, 0],
     ],
-    steps: [step(0, field(1, 0, [1, 0])), step(1, field(5, 1, [2, 5])), step(2, field(3, 0, [3, 2]))],
-    settled: field(4, 0, [4, 1]),
-  } as unknown as WarmUp;
-  const shown = overTime(warmUp, "z");
-  expect([shown.point, shown.steps.map((at) => at.error), shown.settled]).toEqual([[2, 0, 0], [0, 5, 2], 1]);
+    worst_point: 1,
+    steps: [step(0, [1, 0], [3, 1]), step(1, [2, 5], [2, -4])],
+    settled: field([4, 1]),
+  };
+  const nominal = overTime({ warm_up, uncertainty: null } as unknown as WarmUpReport, "z");
+  expect(nominal.point).toEqual([2, 0, 0]);
+  expect(nominal.steps.map(({ time, error, toCome }) => [time, error, toCome])).toEqual([
+    [0, 0, 1],
+    [1, 5, -4],
+  ]);
+  expect([nominal.settled.error, nominal.largest, nominal.steps[0]!.interval]).toEqual([1, null, null]);
+
+  const uncertain = (nominal: number, interval: [number, number], share: number) => ({
+    position: [{}, {}, { nominal, interval, inputs: [{ place: "first", effect: 1, share }] }],
+  });
+  const uncertainty = {
+    steps: [
+      { time: 0, bias: uncertain(0, [0, 0], 0) },
+      { time: 1, bias: uncertain(5, [4, 7], 0.8) },
+    ],
+    settled: uncertain(1, [0.5, 2], 0.6),
+    largest: uncertain(5, [4.5, 7], 0.8),
+  };
+  const shown = overTime({ warm_up, uncertainty } as unknown as WarmUpReport, "z");
+  expect(shown.steps.map(({ interval, cause }) => [interval, cause])).toEqual([
+    [[0, 0], null],
+    [[4, 7], { place: "first", share: 0.8 }],
+  ]);
+  expect(shown.settled.interval).toEqual([0.5, 2]);
+  expect(shown.largest).toEqual({ error: 5, interval: [4.5, 7] });
+});
+
+test("a table has some of many times, with the first and the last", () => {
+  const times = (count: number) => Array.from({ length: count }, (_, index) => index);
+  expect(someOf(times(9))).toEqual(times(9));
+  expect(someOf(times(97))).toEqual([0, 2, 6, 14, 24, 38, 54, 74, 96]);
+  const ten = someOf(times(10));
+  expect([ten[0], ten.at(-1)]).toEqual([0, 9]);
 });

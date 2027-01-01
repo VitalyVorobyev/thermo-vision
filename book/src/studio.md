@@ -15,6 +15,9 @@ once. What was before decides if there is an error over time:
 | Was switched off | the error from the moment when the device is switched on, in the new room |
 | Was as calibrated | the error from the moment when the loads change |
 
+The curve has a band: at each time, the error of 95 % of the devices that fit the description lies in it. Why a smaller part of them stays in it the whole time, explains [this section](uncertainty.md#over-time). The band takes some seconds, so it appears after the curve. Point at the chart
+to read both, or open the table below it, which also names the input that causes most of the width at that time.
+
 ## Result
 
 The large number is the error along one axis at one point of the volume: the point where the error in space is largest when everything has settled. Below it is the interval

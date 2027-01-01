@@ -6,15 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 10: a small model made from the mesh
 
-### TV-055: An interval for a warm-up
-
-**Goal.** `warm-up` prints a 95 % interval for the error at each time, with the network. It shows what the small model has to deliver later.
-
-- Start from `BudgetUncertainty` and `propagate` in `thermo-vision-study` (the same samples, seed and rules for devices without a result) and from `WarmUp`. Heat capacities and densities become inputs that matter.
-- Report at each time: interval and the inputs with the largest share; the largest error on the way with its own interval, because its time differs from device to device.
-- Decide: point of the volume fixed by the nominal device, as in the budget. JSON schema, program, browser page (band around the curve), book (`uncertainty.md`, `scenario.md`).
-- **Done when** the interval after a long time is that of the budget, one input alone gives the interval of a closed form (one body, its heat capacity), and the cost for the stereo rig is stated.
-
 ### TV-056: Which small model (decision D-012 with a prototype)
 
 **Goal.** A decision record that says how the small model is made, backed by numbers from a throwaway prototype on the closed housing and the closed frame.

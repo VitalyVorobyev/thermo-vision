@@ -10,7 +10,7 @@ import type { BudgetReport } from "../src/kernel/types/budget-report";
 import type { CompensationStudy } from "../src/kernel/types/compensation-study";
 import type { Manifest } from "../src/kernel/types/device-manifest";
 import type { Scenario } from "../src/kernel/types/scenario";
-import type { WarmUp } from "../src/kernel/types/warm-up";
+import type { WarmUpReport } from "../src/kernel/types/warm-up-report";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const PROGRAM = process.env.PROGRAM ?? join(ROOT, "target/debug/thermo-vision");
@@ -116,18 +116,15 @@ test("the error over time is that of the program", async ({ page }) => {
   await page.getByRole("option", { name: "Was switched off" }).click();
   const time = page.getByRole("region", { name: "Error over time" });
   await expect(time).toHaveAttribute("aria-busy", "false");
-  const warmUp = await program<WarmUp>(page, "warm-up");
+  const { warm_up: warmUp } = await program<WarmUpReport>(page, "warm-up", "--samples", "0");
   // Heat capacities only matter here.
   const capacity = warmUp.assumed.find(({ place }) => place.endsWith(".capacity"))!;
   await page.getByText(`${warmUp.assumed.length} assumed values of the description can change this result.`).click();
   await expect(page.getByTitle(capacity.place, { exact: true })).toBeVisible();
-  const size = (values: number[]) => Math.hypot(...values);
-  const worst = [warmUp.settled, ...warmUp.steps.map((step) => step.bias)].reduce((a, b) =>
-    size(b.worst) > size(a.worst) ? b : a,
-  );
-  await expect(time).toContainText(`It settles at ${um(warmUp.settled.bias[worst.worst_point]!.position[2])} µm`);
+  const at = warmUp.worst_point;
+  await expect(time).toContainText(`It settles at ${um(warmUp.settled.bias[at]!.position[2])} µm`);
   // The line itself: its first point against its last one gives the scale, all others must fit.
-  const errors = warmUp.steps.map((step) => step.bias.bias[worst.worst_point]!.position[2]);
+  const errors = warmUp.steps.map((step) => step.bias.bias[at]!.position[2]);
   const path = await time
     .locator("svg path[d^='M']")
     .evaluateAll((paths) => paths.map((found) => found.getAttribute("d")!));
@@ -140,6 +137,64 @@ test("the error over time is that of the program", async ({ page }) => {
   for (const [index, error] of errors.entries()) {
     expect(Math.abs(points[index]! - points[0]! - scale * (error - errors[0]!))).toBeLessThan(0.3);
   }
+});
+
+test("the band over time is that of the program, and nothing waits for it", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("combobox", { name: "Before that, the device" }).click();
+  await page.getByRole("option", { name: "Was switched off" }).click();
+  const time = page.getByRole("region", { name: "Error over time" });
+  const band = time.locator("[data-series-band=error]");
+  const words = time.getByTestId("band");
+  await expect(time).toHaveAttribute("aria-busy", "false");
+  await expect(words).toContainText("follows");
+  const before = await time.textContent();
+  // While the old band is on its way, the new curve is there. Its band starts at once, and not after the old one.
+  await field(page, "Room").fill("29");
+  await expect(time).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => time.textContent()).not.toBe(before);
+  await expect(words).toContainText("follows");
+  await expect(band).toHaveCount(0);
+  await expect(words).toContainText("95 % of them", { timeout: 45_000 });
+
+  const { warm_up: warmUp, uncertainty } = await program<WarmUpReport>(page, "warm-up");
+  const along = <T>(bias: { position: T[] }) => bias.position[2]!;
+  const plain = (metres: number) => (metres * 1e6).toFixed(1);
+  const largest = along(uncertainty!.largest);
+  await expect(words).toContainText(`is ${plain(largest.nominal)} µm here`);
+  await expect(words).toContainText(
+    `${plain(largest.interval[0])} to ${plain(largest.interval[1])} µm for 95 % of them`,
+  );
+
+  // The upper edge from left to right, then the lower one back.
+  const edges = [...(await band.getAttribute("d"))!.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(([, , y]) => Number(y));
+  const intervals = uncertainty!.steps.map(({ bias }) => along(bias).interval);
+  const ends = [...intervals.map(([, high]) => high), ...intervals.map(([low]) => low).reverse()];
+  expect(edges).toHaveLength(ends.length);
+  const [top, bottom] = [ends.indexOf(Math.max(...ends)), ends.indexOf(Math.min(...ends))];
+  const scale = (edges[bottom]! - edges[top]!) / (ends[bottom]! - ends[top]!);
+  expect(scale).toBeLessThan(0);
+  for (const [index, end] of ends.entries()) {
+    expect(Math.abs(edges[index]! - edges[top]! - scale * (end - ends[top]!))).toBeLessThan(0.3);
+  }
+
+  await time.getByText("Some of these times as numbers").click();
+  const rows = page.getByRole("table", { name: "Error over time in numbers" }).getByRole("row");
+  const shown = (bias: NonNullable<typeof uncertainty>["settled"]) => {
+    const [low, high] = along(bias).interval;
+    return [
+      um(along(bias).nominal),
+      `${um(low)} to ${um(high)}`,
+      `${(along(bias).inputs[0]!.share * 100).toFixed(0)} %`,
+    ];
+  };
+  await expect(rows).toHaveCount(11);
+  for (const text of shown(uncertainty!.steps[0]!.bias)) await expect(rows.nth(1)).toContainText(text);
+  for (const text of shown(uncertainty!.steps[24]!.bias)) await expect(rows.nth(5)).toContainText(text);
+  await expect(rows.nth(5)).toContainText(um(warmUp.steps[24]!.to_come.bias[warmUp.worst_point]!.position[2]));
+  for (const text of shown(uncertainty!.settled)) await expect(rows.last()).toContainText(text);
+  const { violations } = await new AxeBuilder({ page }).include("section[aria-label='Error over time']").analyze();
+  expect(violations).toEqual([]);
 });
 
 test("a contradiction stands at its field, and the old result is dimmed", async ({ page }) => {
@@ -365,7 +420,7 @@ test("time counts from the change, and the warnings on the way are said", async 
     .find((found) => found.length === 4)!;
   expect(Math.abs(places[1]! - zero)).toBeLessThan(0.5);
   expect(places[3]! - zero).toBeGreaterThan(100);
-  const warmUp = await program<WarmUp>(page, "warm-up");
+  const { warm_up: warmUp } = await program<WarmUpReport>(page, "warm-up", "--samples", "0");
   const { budget } = await program<BudgetReport>(page, "budget");
   expect(warmUp.thermal_warnings.length).toBeGreaterThan(budget.thermal_warnings.length);
   await expect(time).toContainText(/Node bar_left_back has 86\.9 °C/);

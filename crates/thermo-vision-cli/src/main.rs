@@ -6,8 +6,10 @@
 use std::error::Error;
 use std::fmt::Display;
 use std::io::{self, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -16,6 +18,7 @@ use thermo_vision_fem::MeshReport;
 use thermo_vision_study::{
     Budget, BudgetReport, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
     KnownLoads, PropagationError, ResponseReport, Sampling, Scenario, StudyError, WarmUp,
+    WarmUpReport, WarmUpUncertainty,
 };
 
 use crate::mesh::{MeshFiles, OnMesh, Progress, WithMesh};
@@ -89,6 +92,10 @@ enum Command {
     WarmUp {
         #[command(flatten)]
         question: Question,
+        /// Number of random devices for the intervals that follow from the ranges of the inputs, at least 146; 0 leaves them out. On a mesh
+        /// there are none [default: 1000]
+        #[arg(long, value_parser = clap::value_parser!(u32).range(..=1_000_000))]
+        samples: Option<u32>,
         #[command(flatten)]
         mesh: MeshFiles,
     },
@@ -330,19 +337,31 @@ fn run(command: &Command) -> Result<String> {
                 Ok(text::budget(&scenario.name, &result, question.axis) + &mesh)
             }
         }
-        Command::WarmUp { question, mesh } => {
+        Command::WarmUp {
+            question,
+            samples,
+            mesh,
+        } => {
             let (device, scenario) = question.read()?;
             let (result, mesh) = if let Some(mesh) = mesh.read()? {
+                // Before the mesh is computed for minutes.
+                if samples.is_some_and(|samples| samples > 0) {
+                    return Err(
+                        "--samples: a warm-up on a mesh has no interval; leave the option out"
+                            .into(),
+                    );
+                }
                 let (warm_up, report) = question.named(mesh.warm_up(&device, &scenario))?;
-                (warm_up, Some(report))
+                (WarmUpReport::new(warm_up, None), Some(report))
             } else {
-                (question.named(WarmUp::new(&device, &scenario))?, None)
+                let samples = samples.unwrap_or(Sampling::default().samples);
+                (question.warm_up(&device, &scenario, samples)?, None)
             };
             if question.json {
                 to_json(&WithMesh { result, mesh })
             } else {
-                let mesh = mesh.as_ref().map(text::mesh).unwrap_or_default();
-                Ok(text::warm_up(&scenario.name, &result, question.axis) + &mesh)
+                let text = text::warm_up(&scenario.name, &result, question.axis, mesh.is_some());
+                Ok(text + &mesh.as_ref().map(text::mesh).unwrap_or_default())
             }
         }
         Command::Compensate { question, trial } => {
@@ -373,6 +392,15 @@ impl Question {
         Ok(BudgetReport::new(budget, uncertainty))
     }
 
+    fn warm_up(&self, device: &Device, scenario: &Scenario, samples: u32) -> Result<WarmUpReport> {
+        let warm_up = self.named(WarmUp::new(device, scenario))?;
+        let at_once = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+        let uncertainty = self.uncertainty(samples, |sampling| {
+            WarmUpUncertainty::new(device, scenario, sampling, at_once)
+        })?;
+        Ok(WarmUpReport::new(warm_up, uncertainty))
+    }
+
     /// The budget of the device on a mesh.
     fn budget_on(
         &self,
@@ -395,14 +423,11 @@ impl Question {
         Ok((BudgetReport::new(budget, uncertainty?), Some(report)))
     }
 
-    fn uncertainty(
+    fn uncertainty<U>(
         &self,
         samples: u32,
-        compute: impl FnOnce(
-            Sampling,
-        )
-            -> std::result::Result<BudgetUncertainty, PropagationError<StudyError>>,
-    ) -> Result<Option<BudgetUncertainty>> {
+        compute: impl FnOnce(Sampling) -> std::result::Result<U, PropagationError<StudyError>>,
+    ) -> Result<Option<U>> {
         if samples == 0 {
             return Ok(None);
         }
@@ -411,7 +436,7 @@ impl Question {
             ..Sampling::default()
         });
         let uncertainty = uncertainty.map_err(|error| {
-            format!("no uncertainty: {error}; `--samples 0` gives the budget without it")
+            format!("no uncertainty: {error}; `--samples 0` gives the result without it")
         });
         self.named(uncertainty).map(Some)
     }

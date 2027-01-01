@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fmt::Write;
+use std::num::NonZeroUsize;
 
 use nalgebra::{Isometry3, Point3};
 use thermo_vision_device::{Coupling, Device, Node, NodeBody};
@@ -12,7 +13,7 @@ use thermo_vision_study::{
     BiasField, Budget, BudgetUncertainty, CompensationPlan, CompensationStudy, Conditions,
     DriftEstimator, Event, Judgement, KnownLoads, LinearBias, MeasurementFrame, Placement, Run,
     Sampling, Scenario, StereoPair, Thermometers, UncertainBias, UncertainNumber, WarmUp,
-    random_device,
+    WarmUpUncertainty, random_device,
 };
 
 const DEVICE: &str = include_str!("../../../examples/stereo-rig.json");
@@ -279,7 +280,8 @@ fn results() -> Result<String, Box<dyn Error>> {
     lines.add_field("budget.full", &budget.full);
     lines.add_field("budget.linearisation_error", &budget.linearisation_error);
 
-    let warm_up = WarmUp::new(&device, &Scenario::from_json(SWITCHED_ON)?)?;
+    let switched_on = Scenario::from_json(SWITCHED_ON)?;
+    let warm_up = WarmUp::new(&device, &switched_on)?;
     lines.add_field("warm_up.settled", &warm_up.settled);
     for step in &warm_up.steps {
         lines.add_field("warm_up.bias", &step.bias);
@@ -322,6 +324,15 @@ fn results() -> Result<String, Box<dyn Error>> {
     for load in &uncertainty.loads {
         lines.add_uncertain_bias(&format!("uncertainty.{}", load.load), &load.bias);
     }
+
+    // Natively on four threads, in a browser on one.
+    let at_once = NonZeroUsize::new(4).ok_or("four is not zero")?;
+    let uncertainty = WarmUpUncertainty::new(&device, &switched_on, SAMPLING, at_once)?;
+    for step in &uncertainty.steps {
+        lines.add_uncertain_bias(&format!("warm_up({} s)", step.time), &step.bias);
+    }
+    lines.add_uncertain_bias("warm_up(settled)", &uncertainty.settled);
+    lines.add_uncertain_bias("warm_up(largest)", &uncertainty.largest);
     Ok(lines.0)
 }
 

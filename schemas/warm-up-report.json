@@ -80,6 +80,29 @@
       ],
       "type": "object"
     },
+    "InputShare": {
+      "description": "What the uncertainty of one input does to a number.",
+      "properties": {
+        "effect": {
+          "description": "Change of the number if the input grows by one standard deviation, with its sign.",
+          "type": "number"
+        },
+        "place": {
+          "description": "Place of the input in the manifest, for example `thermal.couplings[mount_left].coefficient`.",
+          "type": "string"
+        },
+        "share": {
+          "description": "Part of the variance of the number, from 0 to 1. The shares of all inputs add up to 1, or are all zero if no input has\nan effect.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "place",
+        "effect",
+        "share"
+      ],
+      "type": "object"
+    },
     "NonRepeatable": {
       "additionalProperties": false,
       "description": "What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several\nthermal cycles that end in the same state.",
@@ -131,6 +154,27 @@
           "type": "object"
         }
       ]
+    },
+    "Sampling": {
+      "additionalProperties": false,
+      "description": "How many random devices to compute, and which ones.",
+      "properties": {
+        "samples": {
+          "description": "Number of samples, from 146 to 1000000.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Start of the random numbers. The same seed gives the same result, bit by bit, on every platform.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "samples",
+        "seed"
+      ],
+      "type": "object"
     },
     "Source": {
       "additionalProperties": false,
@@ -199,6 +243,208 @@
       ],
       "type": "object"
     },
+    "UncertainBias": {
+      "description": "The error of a measured point with its uncertainty.",
+      "properties": {
+        "epipolar_error": {
+          "$ref": "#/$defs/UncertainNumber",
+          "description": "The [epipolar error](StereoBias::epipolar_error) in pixels."
+        },
+        "position": {
+          "description": "Measured minus true position along x, y and z, in metres.",
+          "items": {
+            "$ref": "#/$defs/UncertainNumber"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "position",
+        "epipolar_error"
+      ],
+      "type": "object"
+    },
+    "UncertainNumber": {
+      "description": "A number with its uncertainty, by two methods. All intervals hold the true value with 95 % probability, as far as the ranges of\nthe inputs and the model are right.",
+      "properties": {
+        "difference": {
+          "description": "The largest distance of an end of `Self::linear` from the same end in `Self::interval_ends`, divided by the width of the\nwider interval. Zero if the statistical error explains the difference.",
+          "type": "number"
+        },
+        "inputs": {
+          "description": "What each uncertain input contributes by linear propagation, the largest share first.",
+          "items": {
+            "$ref": "#/$defs/InputShare"
+          },
+          "type": "array"
+        },
+        "interval": {
+          "description": "Interval by the Monte Carlo method: 2.5 % of the samples lie below it and 2.5 % above.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "interval_ends": {
+          "description": "The statistical error of the two ends of `Self::interval`: with 95 % confidence, infinitely many samples would give a lower\nend inside the first pair and an upper end inside the second.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "linear": {
+          "description": "Interval by linear propagation. It lies symmetrically around the nominal number.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "median": {
+          "description": "Median of the samples.",
+          "type": "number"
+        },
+        "methods_differ": {
+          "description": "True if `Self::difference` exceeds 0.05. Either the numbers are not linear within the ranges of the inputs, or an\nimportant input is uniform or has two different sides. Use `Self::interval` then, and take the shares as a guide.\n\nFalse does not mean that the methods agree: with few samples, the statistical error can hide a difference. The spans in\n`Self::interval_ends` tell how large it can be.\n\nA twentieth of the width is a fifth of the standard deviation. For comparison, the test in section 8 of JCGM 101:2008\nallows, for one significant digit, between a twentieth and a half of it, depending on the digit.",
+          "type": "boolean"
+        },
+        "nominal": {
+          "description": "The number for the device as it is, with all quantities at their medians.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nominal",
+        "linear",
+        "median",
+        "interval",
+        "interval_ends",
+        "difference",
+        "methods_differ",
+        "inputs"
+      ],
+      "type": "object"
+    },
+    "UncertainStep": {
+      "description": "The error at one time of a warm-up, with its uncertainty.",
+      "properties": {
+        "bias": {
+          "$ref": "#/$defs/UncertainBias",
+          "description": "The error against the calibration."
+        },
+        "time": {
+          "description": "Time in seconds, on the clock of the history.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "time",
+        "bias"
+      ],
+      "type": "object"
+    },
+    "WarmUp": {
+      "description": "The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.\n\nIt comes from the full model with the nominal values of the manifest, and ends at `Budget::full`(crate::Budget::full)\nof the same scenario. How uncertain it is because of their ranges, tells a `WarmUpUncertainty`(crate::WarmUpUncertainty).",
+      "properties": {
+        "assumed": {
+          "description": "The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.",
+          "items": {
+            "$ref": "#/$defs/AssumedInput"
+          },
+          "type": "array"
+        },
+        "non_repeatable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonRepeatable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number."
+        },
+        "optical_warnings": {
+          "description": "Reasons to trust the drift of the two cameras less.",
+          "items": {
+            "$ref": "#/$defs/OpticsWarning"
+          },
+          "type": "array"
+        },
+        "points": {
+          "description": "The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of\nbiases have this order.",
+          "items": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "released_joints": {
+          "description": "Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "settled": {
+          "$ref": "#/$defs/BiasField",
+          "description": "The error when all temperatures have settled."
+        },
+        "steps": {
+          "description": "The error at each time of the history.",
+          "items": {
+            "$ref": "#/$defs/WarmUpStep"
+          },
+          "type": "array"
+        },
+        "thermal_warnings": {
+          "description": "Reasons to trust the temperatures and motions less, in any of the states.",
+          "items": {
+            "$ref": "#/$defs/Warning"
+          },
+          "type": "array"
+        },
+        "unseen_points": {
+          "description": "Number of points of the volume that are left out, because they are not in both images.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worst_point": {
+          "description": "Position in the list of points of the one with the largest distance between measured and true position, over all times of the\nhistory and the settled state. A table or a curve of the error over time should stay at this point.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "points",
+        "unseen_points",
+        "steps",
+        "settled",
+        "worst_point",
+        "non_repeatable",
+        "assumed",
+        "released_joints",
+        "thermal_warnings",
+        "optical_warnings"
+      ],
+      "type": "object"
+    },
     "WarmUpStep": {
       "description": "The error at one time of a warm-up.",
       "properties": {
@@ -219,6 +465,73 @@
         "time",
         "bias",
         "to_come"
+      ],
+      "type": "object"
+    },
+    "WarmUpUncertainty": {
+      "description": "How sure a `WarmUp` is at each time, and which inputs one would have to know better.\n\nThe numbers belong to one point, `WarmUp::worst_point` of the device as the manifest describes it. Its coordinates in the frame of\nthe scenario are the same for all samples and all times.\n\nA sample is another device, as for a `BudgetUncertainty`(crate::BudgetUncertainty), and goes through the whole history with the full\nmodel. All quantities with a range are inputs, also densities, specific heats and heat capacities.\n\nEach interval is about one time. The errors at two times belong to the same devices, so they are not independent. The part of the devices whose error stays\ninside of all intervals the whole time is less than 95 %. For the largest error on the way, use `Self::largest`.",
+      "properties": {
+        "failed": {
+          "description": "Number of samples that are missing in the results, because they are no valid device or have no result.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "largest": {
+          "$ref": "#/$defs/UncertainBias",
+          "description": "The largest error there among the times of the history and the settled state, for each number by itself: magnitudes without a\nsign. Each device has its largest error at its own time, so this is not the widest of the other intervals. A peak between two times is missed."
+        },
+        "non_repeatable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonRepeatable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any interval."
+        },
+        "point": {
+          "description": "The point, in the frame of the scenario in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "sampling": {
+          "$ref": "#/$defs/Sampling",
+          "description": "What the Monte Carlo method was asked for."
+        },
+        "settled": {
+          "$ref": "#/$defs/UncertainBias",
+          "description": "The error there when all temperatures have settled."
+        },
+        "steps": {
+          "description": "The error there at each time of the history.",
+          "items": {
+            "$ref": "#/$defs/UncertainStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "point",
+        "steps",
+        "settled",
+        "largest",
+        "non_repeatable",
+        "sampling",
+        "failed",
+        "first_failure"
       ],
       "type": "object"
     },
@@ -510,87 +823,28 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.\n\nIt comes from the full model with the nominal values of the manifest, and ends at `Budget::full`(crate::Budget::full)\nof the same scenario.",
+  "description": "A warm-up together with its uncertainty.",
   "properties": {
-    "assumed": {
-      "description": "The assumed values of the manifest on which this can depend. A few may have no effect here, none is missing.",
-      "items": {
-        "$ref": "#/$defs/AssumedInput"
-      },
-      "type": "array"
-    },
-    "non_repeatable": {
+    "uncertainty": {
       "anyOf": [
         {
-          "$ref": "#/$defs/NonRepeatable"
+          "$ref": "#/$defs/WarmUpUncertainty"
         },
         {
           "type": "null"
         }
       ],
-      "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number."
+      "description": "`None` if it was not asked for, or if there is none because the device was computed on a mesh."
     },
-    "optical_warnings": {
-      "description": "Reasons to trust the drift of the two cameras less.",
-      "items": {
-        "$ref": "#/$defs/OpticsWarning"
-      },
-      "type": "array"
-    },
-    "points": {
-      "description": "The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of\nbiases have this order.",
-      "items": {
-        "items": {
-          "type": "number"
-        },
-        "maxItems": 3,
-        "minItems": 3,
-        "type": "array"
-      },
-      "type": "array"
-    },
-    "released_joints": {
-      "description": "Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.",
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
-    "settled": {
-      "$ref": "#/$defs/BiasField",
-      "description": "The error when all temperatures have settled."
-    },
-    "steps": {
-      "description": "The error at each time of the history.",
-      "items": {
-        "$ref": "#/$defs/WarmUpStep"
-      },
-      "type": "array"
-    },
-    "thermal_warnings": {
-      "description": "Reasons to trust the temperatures and motions less, in any of the states.",
-      "items": {
-        "$ref": "#/$defs/Warning"
-      },
-      "type": "array"
-    },
-    "unseen_points": {
-      "description": "Number of points of the volume that are left out, because they are not in both images.",
-      "minimum": 0,
-      "type": "integer"
+    "warm_up": {
+      "$ref": "#/$defs/WarmUp",
+      "description": "For the nominal device."
     }
   },
   "required": [
-    "points",
-    "unseen_points",
-    "steps",
-    "settled",
-    "non_repeatable",
-    "assumed",
-    "released_joints",
-    "thermal_warnings",
-    "optical_warnings"
+    "warm_up",
+    "uncertainty"
   ],
-  "title": "WarmUp",
+  "title": "WarmUpReport",
   "type": "object"
 }

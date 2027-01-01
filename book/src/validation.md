@@ -52,6 +52,8 @@ What the library computes so far, temperatures, motions, the drift of cameras, t
 | Percentage points of the normal distribution, down to a probability of 10⁻³⁰⁰ | below 10⁻¹⁵ relative |
 | Shares of the inputs of the [camera on a bracket](uncertainty.md#propagating-uncertain-inputs) against their formula | below 10⁻⁷ |
 | Sums of normal inputs: interval by Monte Carlo with 10 000 samples against the exact one | up to 1.5 standard errors |
+| Interval of the error over time, for one body with an uncertain heat capacity or an uncertain way to the surroundings, with 20 000 samples, against the closed form at the ends of the range | 1 % of the width, 3 standard errors are 1.5 % |
+| The same for the largest error on the way, when it has another sign in another device | below half a standard error |
 | Stated statistical error of the interval ends | holds the true end in 98.2 % of 600 cases, expected 98.1 % |
 
 For the example device, the linear approximation of the error at the [worst point of a volume](scenario.md#the-example) is 0.1 µm of 299 µm off for a room 10 K warmer, and 69 µm of 481 µm with all heat sources off. This is no numerical error, but the price of adding up causes.

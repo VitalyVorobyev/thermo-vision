@@ -95,6 +95,26 @@ pub struct UncertainBias {
     pub epipolar_error: UncertainNumber,
 }
 
+/// The numbers of a bias in the order that [`UncertainBias::of_four`] expects.
+pub(crate) fn four_numbers(bias: &StereoBias) -> [f64; 4] {
+    let [x, y, z] = bias.position.into();
+    [x, y, z, bias.epipolar_error]
+}
+
+impl UncertainBias {
+    /// From the next ones of the numbers that were computed from [`four_numbers`].
+    pub(crate) fn of_four(numbers: &mut impl Iterator<Item = UncertainNumber>) -> Self {
+        let mut next = || {
+            let number = numbers.next();
+            number.expect("each bias has given four numbers")
+        };
+        Self {
+            position: [next(), next(), next()],
+            epipolar_error: next(),
+        }
+    }
+}
+
 /// What one load contributes to the error, with its uncertainty.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -254,10 +274,7 @@ impl BudgetUncertainty {
         let numbers = |device: &Device| -> Result<_, StudyError> {
             let budget = at(device, Some(point))?;
             let mut numbers = Vec::with_capacity(4 * (1 + loads.len()));
-            let mut add = |bias: &StereoBias| {
-                numbers.extend(bias.position.iter());
-                numbers.push(bias.epipolar_error);
-            };
+            let mut add = |bias: &StereoBias| numbers.extend(four_numbers(bias));
             budget.full.bias.iter().for_each(&mut add);
             for id in &loads {
                 // The order of the loads in a budget depends on their size, which differs between samples.
@@ -270,14 +287,7 @@ impl BudgetUncertainty {
         let uncertainty = propagate(device, sampling, numbers)?;
 
         let mut numbers = uncertainty.numbers.into_iter();
-        let mut next = || {
-            let number = numbers.next();
-            number.expect("the full model and each load have four numbers")
-        };
-        let mut bias = || UncertainBias {
-            position: [next(), next(), next()],
-            epipolar_error: next(),
-        };
+        let mut bias = || UncertainBias::of_four(&mut numbers);
         Ok(Self {
             point,
             full: bias(),
