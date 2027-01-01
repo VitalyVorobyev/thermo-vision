@@ -1,6 +1,10 @@
 import { defineConfig } from "@playwright/test";
 
-// The built page in a browser. The tests compare it with the program, which `PROGRAM` names.
+const PORT = process.env.PORT ?? "5181";
+// A page that is already served, with a slash at its end. Without it, the built one is.
+const served = process.env.PAGE;
+
+// The tests compare the page with the program, which `PROGRAM` names.
 export default defineConfig({
   testDir: "tests",
   fullyParallel: true,
@@ -8,10 +12,18 @@ export default defineConfig({
   timeout: 60_000,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:5181",
+    baseURL: served ?? `http://localhost:${PORT}/`,
     viewport: { width: 1500, height: 950 },
     locale: "en-US",
     acceptDownloads: true,
   },
-  webServer: { command: "bun run preview", url: "http://localhost:5181", reuseExistingServer: false },
+  ...(served
+    ? {}
+    : {
+        webServer: {
+          command: `bun run preview --port ${PORT}`,
+          url: `http://localhost:${PORT}`,
+          reuseExistingServer: false,
+        },
+      }),
 });
