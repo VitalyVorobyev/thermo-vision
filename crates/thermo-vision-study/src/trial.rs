@@ -19,8 +19,9 @@ pub struct Conditions {
     pub power: [f64; 2],
     /// How long a run is watched, in seconds.
     pub duration: f64,
-    /// How many states of a run are looked at, at least 2. The first is the settled one before the event, the last is at the end. The state
-    /// `i`, counted from 0, is at the part `(i / (states - 1))²` of the duration, so that the fast beginning gets more of them.
+    /// How many states of a run are looked at, at least 2. The first is the settled one before the event. The state `i`, counted from 0, is at a
+    /// random time between the parts `((i - 1) / (states - 1))²` and `(i / (states - 1))²` of the duration, so that the fast beginning gets more of
+    /// them. Every run has times of its own: otherwise a fit would only have to be right at the times at which it is judged.
     pub states: u32,
 }
 
@@ -88,6 +89,8 @@ impl Run {
     ) -> Result<Vec<Self>, CompensationError> {
         conditions.check()?;
         let mut generator = Generator::new(seed);
+        // A stream of its own for the times, so that the loads do not depend on the number of states.
+        let mut moments = Generator::new(!seed);
         let mut runs = Vec::new();
         for event in events {
             let switched = match event {
@@ -116,6 +119,7 @@ impl Run {
                     switched,
                     conditions,
                     &mut generator,
+                    &mut moments,
                 ));
             }
         }
@@ -128,6 +132,7 @@ impl Run {
         switched: Option<usize>,
         conditions: &Conditions,
         generator: &mut Generator,
+        moments: &mut Generator,
     ) -> Self {
         let mut within = |[low, high]: [f64; 2]| low + (high - low) * generator.probability();
         let mut after = Loads::reference(device);
@@ -156,7 +161,8 @@ impl Run {
         };
         let last = conditions.states - 1;
         let times = (0..=last).map(|i| {
-            let part = f64::from(i) / f64::from(last);
+            let earlier = if i == 0 { 0.0 } else { moments.probability() };
+            let part = (f64::from(i) - earlier) / f64::from(last);
             conditions.duration * part * part
         });
         Self {
