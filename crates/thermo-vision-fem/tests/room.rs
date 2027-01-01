@@ -100,6 +100,30 @@ fn one_temperature_as_in_the_network() {
     }
 }
 
+/// Evidence A: radiation alone, `T⁴ = T_a⁴ + P / (ε σ A)`, in a body that conducts very well.
+#[test]
+fn a_body_that_only_radiates() {
+    let (device, map, mesh) = cube(1e7, 2.0, &in_region("cube"));
+    let mut manifest = device.into_manifest();
+    let Coupling::Surface { film, .. } = &mut manifest.thermal.couplings[0] else {
+        unreachable!()
+    };
+    // The smallest coefficient that a manifest accepts.
+    *film = serde_json::from_value(given(1e-30)).unwrap();
+    let device = Device::new(manifest).unwrap();
+    let meshed = MeshedDevice::new(&device, &map, &mesh).unwrap();
+    let model = MeshedModel::new(&meshed, "rig").unwrap();
+    for power in [-1.0, 0.5, 2.0, 20.0] {
+        let found = model.full(&loads(ROOM, power)).unwrap().prediction;
+        let radiated = power / (0.9 * 5.670_374_419e-8 * 6.0 * SIDE * SIDE);
+        let expected = (ROOM.powi(4) + radiated).powf(0.25);
+        let off = found.temperatures[0] - expected;
+        println!("{power} W: {expected:.3} K, mesh {off:+.1e} K");
+        // The body has not quite one temperature: P / (k L) is up to 7e-5 K.
+        assert!(off.abs() < 1e-4, "{off}");
+    }
+}
+
 /// The response is the derivative of the full model for temperatures and motions, also where a surface is far from one temperature: with
 /// 20 K between two faces of a cube of plastic, the coefficient of the whole surface changes with its mean temperature, and this turns the
 /// faces at its sides. A central difference has an error of its own, which falls with the square of the step.

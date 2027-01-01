@@ -6,19 +6,20 @@ the measurement, by how much and how certain that is, and what a compensation co
 A phase is done when its gate runs as a test in this repository and the book describes the model. Open work is in
 [`backlog.md`](backlog.md); it holds tasks for the current phase and the preparation of the next.
 
-## Now: phase 6, FEM tier
+## Now: phase 7, CAD and agent-assisted setup
 
-A device that is no tree, such as a plate on two posts, or a part with a temperature field that few nodes cannot describe, gets its `ThermalResponse` from finite elements. Everything after the response stays as it is: drift, budget,
-interval, correction. The user gives a mesh and a [mesh map](decisions/009-mesh-map.md) in addition to the same manifest. Solver and file reader are thermo-fem's; the crate `thermo-vision-fem` connects the two. Native only, not in the browser.
-
-**Gate** (A, F): the closed forms of phase 1 through the mesh; both tiers agree on a device that is a tree; a stated rigid-fit
-residual on one that is not.
-
-## Phase 7, CAD and agent-assisted setup
-
-STEP to meshes with stable face ids; an agent proposes a manifest and marks every guess as `assumed`; the user confirms it.
+An engineer has a STEP file and a parts list, not a manifest. Today a mesh needs a name for each face, given by hand in Gmsh. After this phase, a STEP assembly is meshed
+once by a fixed recipe, the mesh map finds faces by what they are (shared by two parts, near a point), and an agent proposes manifest and map. It marks every guess as `assumed`; the user
+confirms or replaces it. Gmsh stays a separate program that the user runs. Native only.
 
 **Gate**: a public STEP assembly goes through the chain; no assumed value reaches a result without being listed.
+
+## Later, not ordered
+
+- The warm-up on a mesh: thermo-fem solves transient conduction, and a history of a scenario exists.
+- Elastic values in the material library, each with a source.
+- Intervals on a mesh in less time: devices in parallel, one factorization for all whose elastic values are equal.
+- Correlated inputs, such as one conductance for both feet, and tolerances of dimensions.
 
 ## Out of scope
 
