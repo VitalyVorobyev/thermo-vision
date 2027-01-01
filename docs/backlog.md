@@ -6,10 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 5: browser studio
 
-### TV-027 Release 0.2.0
-
-The README describes `compensate`, and 0.1.0 does not have it.
-
 ### TV-029 The page
 
 `web/`: React, Vite, `@vitavision/ui`, `workbench`, `forms`, `charts`; types generated from the schemas. Opens with the example; files can be dropped. Loads as inputs with their ranges; the budget as a signed chart of causes with the total, the
