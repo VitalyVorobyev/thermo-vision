@@ -182,6 +182,8 @@ fn all_events_together() {
     let mut plan = plan();
     plan.conditions.room = [300.0; 2];
     plan.conditions.power = [1.0; 2];
+    // So long that every state after the event has settled, whatever its time is.
+    plan.conditions.duration = 1e14;
     plan.seed = 3;
     let study = CompensationStudy::new(&exact(manifest), &scenario(WARM_ROOM), &plan).unwrap();
     let source = "board".to_owned();
@@ -195,7 +197,7 @@ fn all_events_together() {
     let expected = warm_up
         .median
         .zip_map(&switch.median, |a, b| ((a * a + b * b) / 2.0).sqrt());
-    near(study.all_events.before.median, expected, 1e-12);
+    near(study.all_events.before.median, expected, 1e-9);
 }
 
 /// New runs, among them a warm-up and a step of the room temperature, on devices that differ from the nominal one: the correction helps, a fit to

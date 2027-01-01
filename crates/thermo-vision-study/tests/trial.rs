@@ -86,6 +86,7 @@ fn runs_within_the_conditions() {
     let part = |loads: &Loads, source: usize| loads.source_powers[source] / reference[source];
     let is_on = |loads: &Loads, source: usize| (0.7..=1.3).contains(&part(loads, source));
     let mut turned_on = 0;
+    let mut places = Vec::new();
     for run in &runs {
         let [before, after] = run.history.as_slice() else {
             panic!("two entries")
@@ -126,13 +127,25 @@ fn runs_within_the_conditions() {
             }
         }
         assert_eq!(run.times.len(), 12);
-        assert_eq!((run.times[0], run.times[11]), (0.0, 14_400.0));
-        assert!((run.times[5] - 14_400.0 * 25.0 / 121.0).abs() < 1e-9);
+        // Each section of the time has one state, at a place of its own in each run.
+        assert_eq!(run.times[0], 0.0);
+        for (i, time) in run.times.iter().enumerate().skip(1) {
+            let [start, end] = [i - 1, i].map(|i| 14_400.0 * (i * i) as f64 / 121.0);
+            assert!((start..=end).contains(time), "{i}: {time}");
+            let place = ((time / 14_400.0).sqrt() * 11.0).fract();
+            places.push(place);
+        }
         // Each source has a power of its own.
         let on = if is_on(before, 0) { before } else { after };
         assert_ne!(part(on, 0), part(after, 1));
         assert_ne!(part(on, 0), part(after, 2));
     }
+    // Everywhere in the sections. Five standard deviations of the mean of even numbers from 0 to 1.
+    let mean = places.iter().sum::<f64>() / places.len() as f64;
+    assert!(
+        (mean - 0.5).abs() < 5.0 / (12.0 * places.len() as f64).sqrt(),
+        "{mean}"
+    );
     // Of 120: five standard deviations of a fair coin are 27.
     assert!((33..88).contains(&turned_on), "{turned_on}");
     // The whole range is used.
@@ -258,6 +271,51 @@ fn the_judgement_by_hand() {
     assert!(close(wrong.remaining(), rms(both)), "{wrong:?}");
 }
 
+/// The error that is left does not depend on how many states of the new runs are looked at. It did if all runs had the same times: between these,
+/// the error was nearly twice as large, since the fit did not know of it.
+#[test]
+fn a_denser_look() {
+    let nominal = device();
+    let events = Event::all(&nominal);
+    let conditions = Conditions {
+        states: 8,
+        ..conditions()
+    };
+    let mut squares = [0.0; 2];
+    for seed in [1, 2, 3, 4, 5, 6] {
+        let Ok(device) = random_device(&nominal, seed) else {
+            continue;
+        };
+        let model = LinearModel::new(&device, "rig", &[]).unwrap();
+        let rig = RigModel::new(&device, model.response()).unwrap();
+        let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+        let thermometers = Thermometers::new(
+            &rig,
+            &["bar_right_front", "camera_left", "camera_right", "board"],
+        )
+        .unwrap();
+        let observe = |runs: &[Run]| -> Vec<ObservedState> {
+            let states = runs.iter().map(|run| run.observe(&model, &thermometers));
+            states.collect::<Result<Vec<_>, _>>().unwrap().concat()
+        };
+        let draw = |seed| Run::draw(&nominal, &events, &conditions, 2, seed).unwrap();
+        let estimator = DriftEstimator::fit(&observe(&draw(100 + seed)), NOISE).unwrap();
+        let new = draw(200 + seed);
+        let mut dense = new.clone();
+        for run in &mut dense {
+            run.times = (0..60)
+                .map(|i| 14_400.0 * (f64::from(i) / 59.0).powi(2))
+                .collect();
+        }
+        for (squares, runs) in squares.iter_mut().zip([new, dense]) {
+            let judged = Judgement::new(&pair, &estimator, &observe(&runs), &corners(), NOISE);
+            *squares += judged.unwrap().after.norm_squared();
+        }
+    }
+    let ratio = (squares[1] / squares[0]).sqrt();
+    assert!((0.85..1.18).contains(&ratio), "{ratio}");
+}
+
 /// The tables in the book: depth error in micrometres for devices drawn from the ranges of the example, each with runs of its own.
 #[test]
 fn the_tables_in_the_book() {
@@ -354,104 +412,104 @@ fn the_tables_in_the_book() {
     // Four thermometers, for each kind of new run: a fit to warm-ups of the device against the model, and a fit to different runs
     // against warm-ups.
     for event in 1..=events.len() {
-        assert!(better(8, 7, event) >= 29);
+        assert!(better(8, 7, event) >= 27);
     }
     let counts: Vec<_> = (1..=events.len())
         .map(|event| better(9, 8, event))
         .collect();
     assert!(
-        counts[0] < 15 && counts[1..].iter().all(|&count| count >= 22),
+        (10..=20).contains(&counts[0]) && counts[1..].iter().all(|&count| count >= 22),
         "{counts:?}"
     );
     let expected: [&[[f64; 2]]; 10] = [
         &[
-            [183.5, 267.2],
-            [132.1, 243.2],
-            [109.1, 251.4],
-            [109.5, 242.4],
-            [145.8, 235.2],
-            [143.9, 301.5],
+            [199.3, 283.3],
+            [110.2, 204.7],
+            [122.9, 206.7],
+            [145.8, 247.2],
+            [108.8, 280.2],
+            [115.9, 243.0],
         ],
         &[
-            [44.3, 81.8],
-            [40.4, 62.3],
-            [26.0, 71.9],
-            [27.7, 74.2],
-            [30.7, 63.0],
-            [78.7, 129.1],
-            [36.9, 100.4],
+            [48.1, 68.5],
+            [40.7, 67.6],
+            [27.5, 53.1],
+            [28.7, 50.1],
+            [33.6, 64.4],
+            [67.6, 120.5],
+            [34.3, 65.1],
         ],
         &[
-            [27.3, 38.3],
-            [22.1, 40.1],
-            [24.6, 53.2],
-            [21.6, 44.4],
-            [19.1, 51.5],
-            [69.9, 129.4],
-            [36.9, 68.4],
+            [27.2, 40.0],
+            [22.1, 41.4],
+            [21.4, 37.8],
+            [16.5, 36.9],
+            [22.5, 47.6],
+            [57.0, 118.8],
+            [28.7, 62.3],
         ],
         &[
-            [35.5, 51.1],
-            [24.2, 74.7],
-            [22.5, 41.7],
-            [24.1, 53.5],
-            [24.2, 49.8],
-            [70.5, 120.9],
-            [34.3, 64.5],
+            [42.4, 60.8],
+            [25.4, 47.1],
+            [20.2, 37.1],
+            [20.4, 39.2],
+            [25.5, 56.2],
+            [60.9, 114.6],
+            [35.0, 62.2],
         ],
         &[
-            [35.2, 48.4],
-            [34.5, 50.8],
-            [21.0, 45.5],
-            [16.2, 48.1],
-            [19.2, 59.7],
-            [29.4, 53.6],
-            [36.4, 72.1],
+            [33.0, 48.9],
+            [34.7, 59.9],
+            [20.3, 43.4],
+            [18.3, 41.2],
+            [26.1, 42.3],
+            [28.4, 67.3],
+            [27.7, 82.3],
         ],
         &[
-            [13.9, 24.0],
-            [15.0, 23.5],
-            [10.8, 21.2],
-            [4.5, 13.1],
-            [12.9, 20.9],
-            [13.0, 35.3],
-            [14.8, 43.0],
+            [14.6, 21.2],
+            [15.3, 23.4],
+            [8.5, 18.8],
+            [5.9, 24.8],
+            [12.1, 27.7],
+            [14.7, 68.7],
+            [13.8, 36.3],
         ],
         &[
-            [11.8, 19.4],
-            [16.1, 27.5],
-            [10.3, 17.1],
-            [8.0, 13.7],
-            [9.9, 16.2],
-            [21.2, 41.0],
-            [11.2, 20.1],
+            [11.7, 20.3],
+            [16.4, 28.5],
+            [7.0, 19.5],
+            [4.9, 15.7],
+            [11.1, 24.0],
+            [13.6, 48.8],
+            [12.2, 32.6],
         ],
         &[
-            [24.6, 45.1],
-            [29.0, 49.2],
-            [15.2, 45.9],
-            [15.4, 43.4],
-            [14.2, 51.8],
-            [20.5, 41.6],
-            [14.2, 65.2],
+            [23.9, 39.9],
+            [31.7, 52.8],
+            [15.3, 48.7],
+            [16.0, 33.6],
+            [19.1, 42.8],
+            [16.0, 58.5],
+            [16.4, 36.2],
         ],
         &[
-            [2.3, 2.8],
-            [2.6, 3.9],
-            [1.7, 3.6],
-            [1.4, 2.6],
-            [4.1, 7.9],
-            [2.3, 4.7],
-            [2.6, 5.3],
+            [3.1, 3.8],
+            [2.9, 5.2],
+            [1.7, 4.2],
+            [1.7, 3.1],
+            [4.7, 8.9],
+            [2.9, 9.3],
+            [2.4, 4.9],
         ],
         &[
-            [1.9, 2.2],
-            [2.8, 3.5],
-            [1.2, 1.6],
-            [1.1, 1.6],
-            [3.0, 4.5],
-            [1.5, 2.3],
-            [1.5, 2.3],
+            [2.2, 2.8],
+            [3.3, 4.6],
+            [1.2, 1.8],
+            [1.2, 1.5],
+            [4.0, 5.4],
+            [1.7, 2.4],
+            [1.6, 2.3],
         ],
     ];
     for (row, expected) in expected.into_iter().enumerate() {

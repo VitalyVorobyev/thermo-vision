@@ -19,8 +19,9 @@ pub struct Conditions {
     pub power: [f64; 2],
     /// How long a run is watched, in seconds.
     pub duration: f64,
-    /// How many states of a run are looked at, at least 2. The first is the settled one before the event, the last is at the end. The state
-    /// `i`, counted from 0, is at the part `(i / (states - 1))²` of the duration, so that the fast beginning gets more of them.
+    /// How many states of a run are looked at, at least 2. The first is the settled one before the event. The state `i`, counted from 0, is at a
+    /// random time between the parts `((i - 1) / (states - 1))²` and `(i / (states - 1))²` of the duration, so that the fast beginning gets more of
+    /// them. Every run has times of its own: otherwise a fit would only have to be right at the times at which it is judged.
     pub states: u32,
 }
 
@@ -156,7 +157,8 @@ impl Run {
         };
         let last = conditions.states - 1;
         let times = (0..=last).map(|i| {
-            let part = f64::from(i) / f64::from(last);
+            let earlier = if i == 0 { 0.0 } else { within([0.0, 1.0]) };
+            let part = (f64::from(i) - earlier) / f64::from(last);
             conditions.duration * part * part
         });
         Self {
