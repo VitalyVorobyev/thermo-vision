@@ -43,9 +43,22 @@ The library contains records of five materials in the form of the [manifest](man
 - It covers every source for this material in the table above, with the error that the source states.
 - It is at least ±10 % for the conductivity of steel and silicon, ±8 % for the conductivity of aluminium and the expansion of steel, ±15 % for the heat capacity of steel, ±1 % for densities and
   about ±5 % for the rest.
-- There is no elastic modulus and no Poisson's ratio in the records. Only bonded layers and finite elements need them, and they have to be added with their source.
+- The elastic values have the sources of the next table.
 - All values are meant for 0 to 50 °C, the glass expansion for −30 to 70 °C as in its data sheet. The expansion of aluminium changes by about 5 % over this interval and differs from the value at 20 °C by
   up to 3 %, according to the numbers of [Swyt (1994)](references.md#swyt-1994). This lies inside the range. We did not check this for the other values.
+
+| Elastic values | Modulus, GPa | Poisson's ratio | From |
+|---|---|---|---|
+| Aluminium 6061-T6 | 70.4 | 0.341 | fit of [NIST](references.md#nist-materials); ratio of the alloy by [Datta & Ledbetter (1982)](references.md#datta-1982), who give 71.5 GPa. Their alloy was probably in temper F; that the ratio also holds for T6 is our assumption |
+| Stainless 304 | 199.6 | 0.290 | [Ledbetter et al. (1980)](references.md#ledbetter-1980): 20 samples bought at random, standard deviations 0.9 % and 0.004 |
+| Ti-6Al-4V | 114 | 0.29 | [Rehmer et al. (2023)](references.md#rehmer-2023): 111 to 117 GPa for four conventional samples, depending on their structure |
+| N-BK7 | 82 | 0.206 | data sheet |
+| Silicon | 164 | 0.24 | computed here from the constants of the crystal that [Folkner et al. (2024)](references.md#folkner-2024) quote |
+
+**Elastic ranges.** ±5 % for metals and glass, a little more for titanium. Its ratio follows from $\nu = E/2G - 1$, so the 3 % by which the shear modulus $G$ can be wrong become 0.04. Silicon is a crystal: its modulus is 130 GPa along the edge of its cube and 188 GPa along the diagonal, and its ratio lies between 0.06 and 0.36. The
+value is the median over all directions, and the range has them all. Whoever knows the direction can do much better.
+
+In a device of one metal that nothing outside holds, the modulus cancels out, also if the temperatures differ. Here it is one number for the whole device: half the modulus gives the same [closed frame](mesh.md) to the last digit (*computed here*). Only the ratio of the moduli of joined materials counts. Poisson's ratio remains, but it does little: 0.341 instead of 0.33 changes the error of the closed frame by 0.1 %.
 
 Handbooks quoted by Swyt give up to 5 ppm/K for silicon. The range of the record follows the measurements of [Swenson (1983)](references.md#swenson-1983) instead.
 

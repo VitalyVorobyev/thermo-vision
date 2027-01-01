@@ -37,7 +37,6 @@ If nobody knows, assume and go on.
 ## 3. Write
 
 - **Parts** have the volume from the list. Copy materials from `crates/thermo-vision-device/data/materials.json` with their sources.
-  It has no elastic values, which a mesh needs: take those of the examples, they are marked as assumed.
 - **Stand-ins:** a hollow case drawn as a block is too stiff and conducts too well. Give it a material of its own, compute once with a tenth of its elastic
   modulus and report the difference.
 - **Couplings** have the areas from the list, a `contact` for each pair that touches, a `surface` for each part that faces the room. Inner walls of a closed

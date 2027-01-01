@@ -33,12 +33,19 @@
         "valid": [273.15, 323.15]
       },
       "elastic_modulus": {
-        "value": 69000000000.0,
-        "range": [67000000000.0, 71000000000.0],
+        "value": 70400000000.0,
+        "range": [66900000000.0, 73900000000.0],
         "distribution": "normal",
-        "source": { "kind": "assumed", "reference": "usual value of aluminium alloys" }
+        "source": { "kind": "literature", "reference": "nist-materials, fit at 293 K" },
+        "valid": [273.15, 323.15]
       },
-      "poisson_ratio": { "value": 0.33, "range": [0.32, 0.34], "distribution": "normal", "source": { "kind": "assumed", "reference": "usual value of aluminium alloys" } }
+      "poisson_ratio": {
+        "value": 0.341,
+        "range": [0.324, 0.358],
+        "distribution": "normal",
+        "source": { "kind": "literature", "reference": "datta-1982, Table 3" },
+        "valid": [273.15, 323.15]
+      }
     },
     {
       "id": "silicon",

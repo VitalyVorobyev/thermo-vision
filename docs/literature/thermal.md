@@ -176,6 +176,24 @@ Measurement Method, Adapted to Typical Composite Materials Used in the PCB Indus
 - Few laminate data sheets state the direction of k. For one filled laminate the sheet gives 2.0 (z) and 3.5 (xy) W/mK, the
   measurement 1.6-1.7 and 2.5-2.6 (Table 4): the data sheet is about 20-40 % high (percentage derived here).
 
+**ledbetter-1980.** H. M. Ledbetter, N. V. Frederick, M. W. Austin, "Elastic-constant variability in stainless-steel 304", J. Appl. Phys. 51(1), 305-309.
+DOI 10.1063/1.327371. Access: partial (abstract, Table V, in NBSIR 79-1609, printed p. 177-192).
+- Table V (p. 192), 20 samples, ultrasound, presumably at room temperature (not stated in what was read): E = 199.6 GPa (sd 1.7), G = 77.4 (sd 0.9), nu = 0.290 (sd 0.004).
+
+**datta-1982.** S. K. Datta, H. M. Ledbetter, "Elastic constants of fiber-reinforced boron-aluminum", in NBSIR 82-1667. Access: partial (abstract, sections 1-3, Table 3).
+- Table 3 (printed p. 471), "aluminum alloy": E = 71.5 GPa, G = 26.7, nu = 0.341, density 2.702. Ultrasound on a bulk specimen, below 1 % (p. 453).
+- The matrix of the composite is 6061 in temper F (section 2); that the specimen is the same is inferred.
+
+**rehmer-2023.** B. Rehmer et al., Sci. Data 10, 474. DOI 10.1038/s41597-023-02387-6; data DOI 10.5281/zenodo.14617243. Access: partial (text; the sheets of Ti-6Al-4V at 24 to 100 C).
+- At 24 C, conventional: lamellar E 117, 116, G 45, 45; equiaxed E 111, 111, G 43, 43 GPa. Additive (DED-LB): 115, 116; 45, 45. About 4 % less at 100 C.
+- Stated uncertainty at room temperature: E 1 %, G 3 %. nu = E/2G - 1 = 0.29 to 0.30 (ours).
+
+**folkner-2024.** D. A. Folkner et al., J. Appl. Phys. 136, 221101. DOI 10.1063/5.0238723, arXiv:2409.09551. Access: partial (Table I).
+- Table I quotes measured values of silicon at 300 K: c11 165.6, c12 63.9, c44 79.5 GPa; E 130.0 <100>, 169.0 <110>, 187.7 <111>.
+- Ours from these c: over random directions E 130-164-188 and nu 0.063-0.236-0.362 (least, median, largest); polycrystal (Hill) 162.6 GPa and 0.223.
+
+**Not accessible to a script**: DTIC (AD0735966, 6061-T6) and EverySpec (MIL-HDBK-5J) refuse automated requests; hopcroft-2010 (silicon) was not read.
+
 ### 1.5 Uncertainty, sensitivity, error budgets
 
 **jcgm-100**, **jcgm-101.** Guide to the expression of uncertainty in measurement; Supplement 1 (Monte Carlo).
@@ -295,16 +313,16 @@ brackets); S = swyt-1994 Table 1 (range over handbooks) unless noted. A dash mea
 
 | Material | rho, kg/m3 | k | cp | CTE | E | Spread to assume (judgement) |
 |---|---|---|---|---|---|---|
-| Al 6061-T6 | 2700 L | 167 L; 154 N (0.5 %) | 896 L; 943 N (5 %) | 22.6 N (4 %); 22.0-23.4 S | 70.4 N | k 8 %, CTE 5 % |
+| Al 6061-T6 | 2700 L | 167 L; 154 N (0.5 %) | 896 L; 943 N (5 %) | 22.6 N (4 %); 22.0-23.4 S | 70.4 N; 71.5 datta-1982 | k 8 %, CTE 5 % |
 | Al 7075-T6 | 2800 L | 130 L | 841 L | - | - | k 10 % |
 | Al, alloy unknown | 2700-2800 L | 130-237 L | 841-905 L | 22.4-25 S | - | k 30 %, CTE 6 % |
 | Carbon steel | 7830 L | 54-64 L | 434-465 L | 10.7-15.2 S | - | CTE 10 %; unknown grade 35 % |
-| Stainless 304 | 8000 L | 13.8 L; 15.1 N (2 %) | 400 L; 471 N (5 %) | 15.4 N (5 %); 10.6-17.8 S | 199.5 N | k 10 %, cp 15 %, CTE 8 % |
+| Stainless 304 | 8000 L | 13.8 L; 15.1 N (2 %) | 400 L; 471 N (5 %) | 15.4 N (5 %); 10.6-17.8 S | 199.5 N; 199.6 ledbetter-1980 | k 10 %, cp 15 %, CTE 8 % |
 | Invar 36 | 8030 hale-1999 | 13.8 N (2 %); 11 hale-1999 | 460 hale-1999 | 0.13-2.0 S; 0.94 N; 1.56 rae-2024 | 151.9 N | **CTE 0-2, may be negative** |
-| Ti-6Al-4V | 4430 L | 7.1 L; 7.36 N (2 %) | 580 L | 7.71 N (1.5 %) | - | 5 % |
+| Ti-6Al-4V | 4430 L | 7.1 L; 7.36 N (2 %) | 580 L | 7.71 N (1.5 %) | 111-117 rehmer-2023 | 5 % |
 | FR-4 / G-10 | 1800 L | through 0.25-0.60; in plane 0.85 N | 977 N; about 1600 L | warp 11.8, through 42.7 N (1.5 %) | - | **k 2x, cp 1.6x** |
 | N-BK7 | 2510 | 1.114 | 858 | 7.1 (-30/70 C) | 82 | data sheet; CTE of glasses 4-16 |
-| Silicon | 2330 L | 153 L | 705 L | 2.6-5 S (2.6 +-5 % for reference data) | - | small |
+| Silicon | 2330 L | 153 L | 705 L | 2.6-5 S (2.6 +-5 % for reference data) | 130-188 by direction, folkner-2024 | small; E and nu by direction |
 | Epoxy, cast | 1200 L | 0.22 L | - | 45-65 (secondary) | - | CTE 30 % |
 | Polycarbonate | 1200 L | 0.29 L | 1250 L | 59.4 rae-2024 | - | CTE 10 %; glass-filled about 21 (secondary) |
 | ABS | 1060 L | 0.14-0.31 L | - | 72-108 (secondary) | - | CTE 25 % |
@@ -315,7 +333,7 @@ brackets); S = swyt-1994 Table 1 (range over handbooks) unless noted. A dash mea
 - "Secondary" values come from search extracts of supplier tables; replace them before use in the library.
 - FR-4 through-thickness: 0.25 (*Electronics Cooling* 1998), 0.29 (L), 0.30-0.79 depending on method
   (lechleiter-jannot), 0.60 normal (N, G-10 CR).
-- E of steel, Ti, glass-filled plastics and silicon needs a source (hopcroft-2010 for silicon, not read).
+- E of carbon steel and glass-filled plastics needs a source.
 
 ### 3.2 Boundary values
 

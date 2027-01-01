@@ -1409,14 +1409,20 @@ fn the_library_is_valid_and_complete() {
             specific_heat: Some(specific_heat),
             conductivity: Some(conductivity),
             expansion: Some(expansion),
-            // No source was read for it.
-            elastic_modulus: None,
-            poisson_ratio: None,
+            elastic_modulus: Some(elastic_modulus),
+            poisson_ratio: Some(poisson_ratio),
         } = material
         else {
             panic!("incomplete: {material:?}")
         };
-        for quantity in [density, specific_heat, conductivity, expansion] {
+        for quantity in [
+            density,
+            specific_heat,
+            conductivity,
+            expansion,
+            elastic_modulus,
+            poisson_ratio,
+        ] {
             assert!(quantity.range[0] < quantity.range[1], "{id}: {quantity:?}");
             assert!(quantity.valid.is_some(), "{id}: {quantity:?}");
         }
@@ -1432,6 +1438,8 @@ fn library_sources_are_in_the_bibliography() {
             material.specific_heat,
             material.conductivity,
             material.expansion,
+            material.elastic_modulus,
+            material.poisson_ratio,
         ]
         .into_iter()
         .flatten()

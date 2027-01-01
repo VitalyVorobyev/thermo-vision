@@ -6,13 +6,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 8: a mesh answers all questions
 
-### TV-049: Elastic values with sources
-
-**Goal.** `materials.json` has elastic modulus and Poisson's ratio for its records where a source gives them, and the examples use them instead of guesses.
-
-- Skill `literature`: a number only from a source that was read, with its place. Ranges cover all sources found, as for the other values. A record without a source for a value leaves it out.
-- The results of the examples hardly change, because a body of one metal at one temperature does not care about its modulus. Explain each number that moves.
-
 ### TV-050: An interval on a mesh in less than a minute
 
 **Goal.** `budget --mesh` for the closed frame with its interval below one minute on a laptop, with the same numbers as today to the last digit.
