@@ -1,0 +1,503 @@
+{
+  "$defs": {
+    "CameraChange": {
+      "description": "The drift of a camera.",
+      "properties": {
+        "camera": {
+          "description": "Id of the camera.",
+          "type": "string"
+        },
+        "drift": {
+          "$ref": "#/$defs/CameraDrift",
+          "description": "The whole drift."
+        },
+        "relative_focal_length": {
+          "description": "Relative change of `fx` and `fy`.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "camera",
+        "relative_focal_length",
+        "drift"
+      ],
+      "type": "object"
+    },
+    "CameraDrift": {
+      "description": "How the calibration of a camera has become wrong. To first order, all of it is linear in the\n`CameraChange`: the drifts of single causes add up.\n\nThe coefficients of the distortion do not change.",
+      "properties": {
+        "defocus": {
+          "description": "How far the sensor has moved away from the lens, compared with the sharp image of the plane that was sharp in\nthe reference state, in metres. That plane keeps its distance from the entrance pupil.",
+          "type": "number"
+        },
+        "focal_length": {
+          "description": "Change of `fx` and of `fy` in pixels.",
+          "type": "number"
+        },
+        "focus": {
+          "description": "Change of the reciprocal of the distance from the entrance pupil to the sharp plane, in 1/m. The distance itself is\nfar from linear when it is long; `CameraModel::sharp_distance` gives it.",
+          "type": "number"
+        },
+        "motion": {
+          "description": "Small motion of the projection frame relative to the datum, `[rx, ry, rz, tx, ty, tz]`. Its origin is the\nentrance pupil. A rotation of the sensor about the optical axis counts as rotation of this frame.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        },
+        "principal_point": {
+          "description": "Change of `cx` and `cy` in pixels.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "tilt": {
+          "description": "Tilt of the image plane about x and y in radians, as the tilted-sensor model of a calibration has it\n(OpenCV's `τx`, `τy`). The sensor itself is tilted by this times the pupil magnification.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "focal_length",
+        "principal_point",
+        "tilt",
+        "motion",
+        "focus",
+        "defocus"
+      ],
+      "type": "object"
+    },
+    "FrameMotion": {
+      "description": "The motion of a frame.",
+      "properties": {
+        "frame": {
+          "description": "Id of the frame.",
+          "type": "string"
+        },
+        "motion": {
+          "description": "`[rx, ry, rz, tx, ty, tz]` against the datum.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        }
+      },
+      "required": [
+        "frame",
+        "motion"
+      ],
+      "type": "object"
+    },
+    "LoadResponse": {
+      "description": "What one unit of a load does.",
+      "properties": {
+        "cameras": {
+          "description": "Of every camera.",
+          "items": {
+            "$ref": "#/$defs/CameraChange"
+          },
+          "type": "array"
+        },
+        "frames": {
+          "description": "Of every frame.",
+          "items": {
+            "$ref": "#/$defs/FrameMotion"
+          },
+          "type": "array"
+        },
+        "load": {
+          "description": "`ambient` or the id of a heat source.",
+          "type": "string"
+        },
+        "per": {
+          "description": "The unit of the load, by which all changes are divided: `K` for the ambient, `W` for a heat source.",
+          "type": "string"
+        },
+        "temperature_changes": {
+          "description": "Of every node.",
+          "items": {
+            "$ref": "#/$defs/NodeChange"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "load",
+        "per",
+        "temperature_changes",
+        "frames",
+        "cameras"
+      ],
+      "type": "object"
+    },
+    "NodeChange": {
+      "description": "How much warmer a node gets per unit of a load.",
+      "properties": {
+        "change": {
+          "description": "In kelvin per unit of the load.",
+          "type": "number"
+        },
+        "node": {
+          "description": "Id of the node.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "change"
+      ],
+      "type": "object"
+    },
+    "NodeTemperature": {
+      "description": "The temperature of a node.",
+      "properties": {
+        "node": {
+          "description": "Id of the node.",
+          "type": "string"
+        },
+        "temperature": {
+          "description": "In kelvin.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "node",
+        "temperature"
+      ],
+      "type": "object"
+    },
+    "OpticsWarning": {
+      "description": "A reason to trust the drift of a camera less.",
+      "oneOf": [
+        {
+          "description": "A heat source belongs to a node that gives the lens its temperature. The glass next to it is then warmer on\none side or at its edge. Such a gradient can change the focal length much more than a uniform change of\ntemperature, and is not in the model.",
+          "properties": {
+            "camera": {
+              "description": "Id of the camera.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "heated_lens",
+              "type": "string"
+            },
+            "source": {
+              "description": "Id of the heat source.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "camera",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ResponseState": {
+      "description": "The response at one time after a sudden change, or settled.",
+      "properties": {
+        "loads": {
+          "description": "The ambient, then each heat source.",
+          "items": {
+            "$ref": "#/$defs/LoadResponse"
+          },
+          "type": "array"
+        },
+        "time": {
+          "description": "Seconds after the change. `None` is the settled state.",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "time",
+        "loads"
+      ],
+      "type": "object"
+    },
+    "Warning": {
+      "description": "A reason to trust a result less. The numbers are still those of the model.",
+      "oneOf": [
+        {
+          "description": "The temperature varies across the part: `NodeCheck::across` is too large.",
+          "properties": {
+            "biot": {
+              "description": "The Biot number.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "thick_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "biot"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The temperature varies along the part: `NodeCheck::along` is too large.",
+          "properties": {
+            "kind": {
+              "const": "long_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "ratio": {
+              "description": "The ratio of conductances.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The two checks need a conductivity that the material does not have.",
+          "properties": {
+            "kind": {
+              "const": "not_checked",
+              "type": "string"
+            },
+            "material": {
+              "description": "Id of the material.",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "material"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A value is used at a temperature for which it is not meant.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling that uses the value.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "outside_validity",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Name of the value.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Temperature of the node in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which the value is meant.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "quantity",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the\nexpansion coefficient or elastic modulus of a link that follows it.",
+          "properties": {
+            "kind": {
+              "const": "node_outside_validity",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Its temperature in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which all of these values are meant. If they have none in common, the first\nnumber is the larger one.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air at a wall is colder or warmer than the data on air are meant for.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unusual_air",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "temperature"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air along a wall is turbulent, where the correlation for natural convection does not hold.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "turbulent_air",
+              "type": "string"
+            },
+            "rayleigh": {
+              "description": "The Rayleigh number. The correlation holds up to 10⁹.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "rayleigh"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No node stands for a part, so the heat that it stores is not in a warm-up.",
+          "properties": {
+            "capacity": {
+              "description": "Its heat capacity in J/K, if the material has the values for it.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "part_without_node",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "capacity"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The response of a device per load with the name of every number, to be read by people and other programs. A `RigModel` has the same for\ncalculations. Numbers are in SI units, with the focal length and the principal point in pixels.",
+  "properties": {
+    "datum": {
+      "description": "The frame against which the motions are measured.",
+      "type": "string"
+    },
+    "optical_warnings": {
+      "description": "Where the model of a camera is weak.",
+      "items": {
+        "$ref": "#/$defs/OpticsWarning"
+      },
+      "type": "array"
+    },
+    "reference_temperatures": {
+      "description": "Of every node, in the reference state.",
+      "items": {
+        "$ref": "#/$defs/NodeTemperature"
+      },
+      "type": "array"
+    },
+    "released_joints": {
+      "description": "Ids of the joints that carry no load by assumption.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "states": {
+      "description": "Settled, and then at each time that was asked for.",
+      "items": {
+        "$ref": "#/$defs/ResponseState"
+      },
+      "type": "array"
+    },
+    "thermal_warnings": {
+      "description": "Where the thermal model is weak.",
+      "items": {
+        "$ref": "#/$defs/Warning"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "datum",
+    "reference_temperatures",
+    "states",
+    "released_joints",
+    "thermal_warnings",
+    "optical_warnings"
+  ],
+  "title": "ResponseReport",
+  "type": "object"
+}

@@ -31,6 +31,7 @@ thermo-vision-device = { path = "crates/thermo-vision-device" }
 thermo-vision-graph = { path = "crates/thermo-vision-graph" }
 thermo-vision-optics = { path = "crates/thermo-vision-optics" }
 thermo-vision-study = { path = "crates/thermo-vision-study" }
+thermo-vision-wasm = { path = "crates/thermo-vision-wasm" }
 thiserror = "2"
 js-sys = "0.3"
 vision-calibration-core = "1.9"

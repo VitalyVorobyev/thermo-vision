@@ -101,6 +101,7 @@ pub enum OpticsError {
 
 /// A reason to trust the drift of a camera less.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum OpticsWarning {

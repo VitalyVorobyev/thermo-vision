@@ -22,13 +22,13 @@ A crate is created when a task needs it, not before. Arrows of dependency point 
 | `study` | `Scenario` (the question, a JSON document), error of a stereo measurement (`StereoPair`), `Budget`, `WarmUp`, `propagate` (uncertainty of any numbers from a device), `BudgetUncertainty`, `DriftEstimator` (drift from thermometers), `Judgement` (how good it is under new conditions), `Placement` (which thermometers), `KnownLoads` (loads as further inputs, with slow copies), `CompensationStudy` (all of it for a scenario, over random devices) | yes |
 | `cli` | the program `thermo-vision`; prints, calculates nothing | yes |
 | `wasm` | the library for browsers: JSON text in, the JSON of the program out, errors with their place in the document; calculates nothing | yes |
-| `web/` | React studio | no |
+| `web/` | the page: shows the JSON of `wasm`, calculates nothing ([design](studio.md)) | yes |
 | `fem` | thermo-fem fields → `ThermalResponse` | no |
 | `tools/cad-prep` | STEP → GLB and `.msh` with shared face ids | no |
 | `xtask` | repository tasks | yes |
 
 `device`, `graph`, `optics` and `study` compile to wasm and do no I/O. The files are read by the CLI or the host page. What both print are types of `study` (`ResponseReport`, `BudgetReport`, `WarmUp`,
-`CompensationStudy`); the gate `browser` compares them.
+`CompensationStudy`); the gate `browser` compares them, and the gate `web` compares the page with the program in a real browser.
 
 Places: `crates/thermo-vision-<name>/`, generated JSON Schemas in `schemas/`, example devices in `examples/`.
 

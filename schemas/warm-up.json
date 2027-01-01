@@ -1,0 +1,486 @@
+{
+  "$defs": {
+    "BiasField": {
+      "description": "The error at all points of a budget.",
+      "properties": {
+        "bias": {
+          "description": "The error at each point.",
+          "items": {
+            "$ref": "#/$defs/StereoBias"
+          },
+          "type": "array"
+        },
+        "largest_epipolar_error": {
+          "description": "The epipolar error with the largest magnitude, with its sign, in pixels. It may belong to another point.",
+          "type": "number"
+        },
+        "rms": {
+          "description": "Root mean square over the points, per axis, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "worst": {
+          "description": "Measured minus true position there, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "worst_point": {
+          "description": "Position in the list of the point with the largest distance between measured and true position; the first of\nseveral that are equal but for rounding.",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bias",
+        "worst_point",
+        "worst",
+        "rms",
+        "largest_epipolar_error"
+      ],
+      "type": "object"
+    },
+    "NonRepeatable": {
+      "additionalProperties": false,
+      "description": "What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several\nthermal cycles that end in the same state.",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Source",
+          "description": "Where the numbers come from."
+        },
+        "standard_deviation": {
+          "description": "Standard deviation of the measured position after a cycle, along the axes `[x, y, z]` of the frame, in metres.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "standard_deviation",
+        "source"
+      ],
+      "type": "object"
+    },
+    "OpticsWarning": {
+      "description": "A reason to trust the drift of a camera less.",
+      "oneOf": [
+        {
+          "description": "A heat source belongs to a node that gives the lens its temperature. The glass next to it is then warmer on\none side or at its edge. Such a gradient can change the focal length much more than a uniform change of\ntemperature, and is not in the model.",
+          "properties": {
+            "camera": {
+              "description": "Id of the camera.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "heated_lens",
+              "type": "string"
+            },
+            "source": {
+              "description": "Id of the heat source.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "camera",
+            "source"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Origin of a value.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SourceKind",
+          "description": "What supports the value."
+        },
+        "reference": {
+          "description": "Publication, part number, date or reason. May be empty only for an assumed value.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "SourceKind": {
+      "description": "What supports a value.",
+      "oneOf": [
+        {
+          "const": "measured",
+          "description": "A measurement on this device or this part.",
+          "type": "string"
+        },
+        {
+          "const": "datasheet",
+          "description": "The data sheet of a supplier.",
+          "type": "string"
+        },
+        {
+          "const": "literature",
+          "description": "A publication or a handbook.",
+          "type": "string"
+        },
+        {
+          "const": "assumed",
+          "description": "A guess. Results that depend on it say so.",
+          "type": "string"
+        }
+      ]
+    },
+    "StereoBias": {
+      "description": "The error of one measured point.",
+      "properties": {
+        "epipolar_error": {
+          "description": "What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the\ncalibration expects it, given the image in the first. For parallel cameras side by side, with the second one on\nthe right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.",
+          "type": "number"
+        },
+        "position": {
+          "description": "Measured minus true position in metres, in the axes of the measurement frame.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "position",
+        "epipolar_error"
+      ],
+      "type": "object"
+    },
+    "WarmUpStep": {
+      "description": "The error at one time of a warm-up.",
+      "properties": {
+        "bias": {
+          "$ref": "#/$defs/BiasField",
+          "description": "The error against the calibration."
+        },
+        "time": {
+          "description": "Time in seconds, on the clock of the history.",
+          "type": "number"
+        },
+        "to_come": {
+          "$ref": "#/$defs/BiasField",
+          "description": "The settled error minus the one at this time: by how much a measured position still changes."
+        }
+      },
+      "required": [
+        "time",
+        "bias",
+        "to_come"
+      ],
+      "type": "object"
+    },
+    "Warning": {
+      "description": "A reason to trust a result less. The numbers are still those of the model.",
+      "oneOf": [
+        {
+          "description": "The temperature varies across the part: `NodeCheck::across` is too large.",
+          "properties": {
+            "biot": {
+              "description": "The Biot number.",
+              "type": "number"
+            },
+            "kind": {
+              "const": "thick_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "biot"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The temperature varies along the part: `NodeCheck::along` is too large.",
+          "properties": {
+            "kind": {
+              "const": "long_node",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "ratio": {
+              "description": "The ratio of conductances.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "ratio"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The two checks need a conductivity that the material does not have.",
+          "properties": {
+            "kind": {
+              "const": "not_checked",
+              "type": "string"
+            },
+            "material": {
+              "description": "Id of the material.",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "material"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A value is used at a temperature for which it is not meant.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling that uses the value.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "outside_validity",
+              "type": "string"
+            },
+            "quantity": {
+              "description": "Name of the value.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Temperature of the node in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which the value is meant.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "quantity",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A node has a temperature for which a value that depends on it is not meant: its heat capacity, or the\nexpansion coefficient or elastic modulus of a link that follows it.",
+          "properties": {
+            "kind": {
+              "const": "node_outside_validity",
+              "type": "string"
+            },
+            "node": {
+              "description": "Id of the node.",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Its temperature in kelvin.",
+              "type": "number"
+            },
+            "valid": {
+              "description": "The temperatures for which all of these values are meant. If they have none in common, the first\nnumber is the larger one.",
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "node",
+            "temperature",
+            "valid"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air at a wall is colder or warmer than the data on air are meant for.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "unusual_air",
+              "type": "string"
+            },
+            "temperature": {
+              "description": "Mean of surface and ambient temperature in kelvin. The data are used from 200 to 400 K.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "temperature"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The air along a wall is turbulent, where the correlation for natural convection does not hold.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "turbulent_air",
+              "type": "string"
+            },
+            "rayleigh": {
+              "description": "The Rayleigh number. The correlation holds up to 10⁹.",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling",
+            "rayleigh"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No node stands for a part, so the heat that it stores is not in a warm-up.",
+          "properties": {
+            "capacity": {
+              "description": "Its heat capacity in J/K, if the material has the values for it.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "part_without_node",
+              "type": "string"
+            },
+            "part": {
+              "description": "Id of the part.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "part",
+            "capacity"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The error of a stereo measurement while the device goes from one state to another, for example after it is switched on.\n\nIt comes from the full model with the nominal values of the manifest, and ends at `Budget::full`(crate::Budget::full)\nof the same scenario.",
+  "properties": {
+    "non_repeatable": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NonRepeatable"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The part that does not repeat, from the scenario. `None` means unknown, not zero. It is not in any other number."
+    },
+    "optical_warnings": {
+      "description": "Reasons to trust the drift of the two cameras less.",
+      "items": {
+        "$ref": "#/$defs/OpticsWarning"
+      },
+      "type": "array"
+    },
+    "points": {
+      "description": "The points of the volume that both calibrated cameras see, in the frame of the scenario in metres. All lists of\nbiases have this order.",
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 3,
+        "minItems": 3,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "released_joints": {
+      "description": "Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "settled": {
+      "$ref": "#/$defs/BiasField",
+      "description": "The error when all temperatures have settled."
+    },
+    "steps": {
+      "description": "The error at each time of the history.",
+      "items": {
+        "$ref": "#/$defs/WarmUpStep"
+      },
+      "type": "array"
+    },
+    "thermal_warnings": {
+      "description": "Reasons to trust the temperatures and motions less, in any of the states.",
+      "items": {
+        "$ref": "#/$defs/Warning"
+      },
+      "type": "array"
+    },
+    "unseen_points": {
+      "description": "Number of points of the volume that are left out, because they are not in both images.",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "points",
+    "unseen_points",
+    "steps",
+    "settled",
+    "non_repeatable",
+    "released_joints",
+    "thermal_warnings",
+    "optical_warnings"
+  ],
+  "title": "WarmUp",
+  "type": "object"
+}

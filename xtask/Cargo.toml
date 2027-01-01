@@ -15,6 +15,7 @@ schemars = { workspace = true }
 serde_json = { workspace = true }
 thermo-vision-device = { workspace = true, features = ["schemars"] }
 thermo-vision-study = { workspace = true, features = ["schemars"] }
+thermo-vision-wasm = { workspace = true, features = ["schemars"] }
 
 [lints]
 workspace = true

@@ -9,9 +9,14 @@ authors.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# JSON Schema of the results.
+schemars = ["dep:schemars"]
+
 [dependencies]
 etendue-optics = { workspace = true }
 nalgebra = { workspace = true, features = ["serde-serialize"] }
+schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 thermo-vision-device = { workspace = true }
 thermo-vision-graph = { workspace = true }

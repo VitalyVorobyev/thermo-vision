@@ -114,9 +114,11 @@ pub enum StudyError {
 
 /// The error of one measured point.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct StereoBias {
     /// Measured minus true position in metres, in the axes of the measurement frame.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub position: Vector3<f64>,
     /// What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
     /// calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
@@ -159,6 +161,7 @@ impl Mul<f64> for StereoBias {
 /// The motions are those against the measurement frame. In the frame of the first camera, they are the motion of the
 /// second camera relative to the first. A camera rotates about its centre of projection, the entrance pupil.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LinearBias<T> {
     /// All parts together.

@@ -14,6 +14,7 @@ const MOST_COPIES: usize = 10;
 /// device. The thermometers follow the loads only after some time. So each load can come with slow copies of itself, as if it had a large
 /// thermal mass: `τ · dy/dt = load − y`. A fit to them learns a linear thermal network without knowing its parts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct KnownLoads {
     /// Standard deviation of the temperature of the room in kelvin, above zero.

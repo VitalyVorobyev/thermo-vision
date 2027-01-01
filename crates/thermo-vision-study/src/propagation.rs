@@ -30,6 +30,7 @@ const CLEAR: f64 = 0.05;
 
 /// How many random devices to compute, and which ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Sampling {
     /// Number of samples, from 146 to 1000000.
@@ -92,6 +93,7 @@ pub struct Uncertainty {
 /// A number with its uncertainty, by two methods. All intervals hold the true value with 95 % probability, as far as the ranges of
 /// the inputs and the model are right.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct UncertainNumber {
     /// The number for the device as it is, with all quantities at their medians.
@@ -123,6 +125,7 @@ pub struct UncertainNumber {
 
 /// What the uncertainty of one input does to a number.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct InputShare {
     /// Place of the input in the manifest, for example `thermal.couplings[mount_left].coefficient`.

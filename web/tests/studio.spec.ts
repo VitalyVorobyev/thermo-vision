@@ -1,0 +1,355 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import AxeBuilder from "@axe-core/playwright";
+import { type Page, expect, test } from "@playwright/test";
+
+import type { BudgetReport } from "../src/kernel/types/budget-report";
+import type { Manifest } from "../src/kernel/types/device-manifest";
+import type { Scenario } from "../src/kernel/types/scenario";
+import type { WarmUp } from "../src/kernel/types/warm-up";
+
+const ROOT = resolve(import.meta.dirname, "../..");
+const PROGRAM = process.env.PROGRAM ?? join(ROOT, "target/debug/thermo-vision");
+const example = (name: string) => join(ROOT, "examples", name);
+
+/** The result of the program for the two documents that the page saves. */
+async function program<T>(page: Page, ...command: string[]): Promise<T> {
+  const folder = mkdtempSync(join(tmpdir(), "studio-"));
+  const files: string[] = [];
+  for (const name of ["device", "scenario"]) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Save ${name}` }).click();
+    const file = join(folder, `${name}.json`);
+    await (await download).saveAs(file);
+    files.push(file);
+  }
+  const [name = "", ...options] = command;
+  const text = execFileSync(PROGRAM, [name, ...files, ...options, "--json"], { encoding: "utf8", maxBuffer: 1 << 28 });
+  return JSON.parse(text) as T;
+}
+
+/** As on the page: micrometres with a sign. */
+function um(metres: number): string {
+  const text = Math.abs(metres * 1e6).toFixed(1);
+  return text === "0.0" ? text : `${metres < 0 ? "−" : "+"}${text}`;
+}
+
+const open = (page: Page, name: string, content: unknown) =>
+  page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name,
+      mimeType: "application/json",
+      buffer: Buffer.from(typeof content === "string" ? content : JSON.stringify(content)),
+    });
+const manifest = () => JSON.parse(readFileSync(example("stereo-rig.json"), "utf8")) as Manifest;
+
+const settled = (page: Page) => expect(page.getByTestId("interval")).toContainText("95 % of the devices");
+const field = (page: Page, name: string) => page.getByRole("spinbutton", { name: `${name}, value` });
+
+async function compare(page: Page) {
+  await settled(page);
+  const { budget, uncertainty } = await program<BudgetReport>(page, "budget");
+  const at = budget.full.worst_point;
+  for (const [index, axis] of ["x", "y", "z"].entries()) {
+    await page.getByRole("radio", { name: axis, exact: true }).check({ force: true });
+    await expect(page.getByTestId("error")).toHaveText(`${um(budget.full.bias[at]!.position[index]!)} µm`);
+    const [low, high] = uncertainty!.full.position[index]!.interval;
+    await expect(page.getByTestId("interval")).toContainText(`${um(low)} to ${um(high)} µm`);
+    const rows = page.getByRole("table", { name: "Error by cause" }).getByRole("row");
+    for (const [place, { load, bias }] of budget.loads.entries()) {
+      const row = rows.filter({
+        has: page.getByRole("rowheader", { name: load === "ambient" ? /^room/ : new RegExp(`^${load}`) }),
+      });
+      await expect(row).toContainText(um(bias.total.bias[at]!.position[index]!));
+      const ends = uncertainty!.loads[place]!.bias.position[index]!.interval;
+      for (const end of ends) await expect(row).toContainText(um(end));
+      for (const part of [bias.rotation, bias.translation, bias.focal_length, bias.principal_point, bias.tilt]) {
+        const value = um(part.bias[at]!.position[index]!);
+        if (value !== "0.0") await expect(row).toContainText(value);
+      }
+    }
+    const sum = budget.loads.reduce((total, { bias }) => total + bias.total.bias[at]!.position[index]!, 0);
+    const together = rows.filter({ has: page.getByRole("rowheader", { name: /^all together/ }) });
+    await expect(together).toContainText(um(sum));
+    const difference = budget.full.bias[at]!.position[index]! - sum;
+    await expect(page.getByText("The full calculation differs")).toContainText(`their sum by ${um(difference)} µm`);
+    const first = uncertainty!.full.position[index]!.inputs[0]!;
+    const share = page.getByRole("region", { name: "What to measure first" }).getByRole("listitem").first();
+    if (first.share < 0.01) await expect(share).toHaveCount(0);
+    else await expect(share).toContainText(`${(first.share * 100).toFixed(0)} %`);
+  }
+  const limits = page.getByRole("region", { name: "Limits" });
+  const rms = budget.full.rms.map((value) => (value * 1e6).toFixed(1)).join(", ");
+  await expect(limits).toContainText(`${rms} µm along x, y, z, from ${budget.points.length} points`);
+  await expect(limits).toContainText(`${Math.abs(budget.full.largest_epipolar_error).toFixed(3)} px`);
+}
+
+test("the page shows the numbers of the program, and follows a change without a button", async ({ page }) => {
+  await page.goto("/");
+  await compare(page);
+  const first = await page.getByTestId("error").textContent();
+  await field(page, "Room").fill("27.5");
+  await expect(page.getByTestId("error")).not.toHaveText(first!);
+  await field(page, "board").fill("7.3");
+  await field(page, "camera_right").fill("1.9");
+  await compare(page);
+});
+
+test("the error over time is that of the program", async ({ page }) => {
+  await page.goto("/");
+  await field(page, "Room").fill("29");
+  await page.getByRole("combobox", { name: "Before that, the device" }).click();
+  await page.getByRole("option", { name: "Was switched off" }).click();
+  const time = page.getByRole("region", { name: "Error over time" });
+  await expect(time).toHaveAttribute("aria-busy", "false");
+  const warmUp = await program<WarmUp>(page, "warm-up");
+  const size = (values: number[]) => Math.hypot(...values);
+  const worst = [warmUp.settled, ...warmUp.steps.map((step) => step.bias)].reduce((a, b) =>
+    size(b.worst) > size(a.worst) ? b : a,
+  );
+  await expect(time).toContainText(`It settles at ${um(warmUp.settled.bias[worst.worst_point]!.position[2])} µm`);
+  // The line itself: its first point against its last one gives the scale, all others must fit.
+  const errors = warmUp.steps.map((step) => step.bias.bias[worst.worst_point]!.position[2]);
+  const path = await time
+    .locator("svg path[d^='M']")
+    .evaluateAll((paths) => paths.map((found) => found.getAttribute("d")!));
+  const points = path
+    .map((d) => [...d.matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map(([, , y]) => Number(y)))
+    .find((found) => found.length === errors.length)!;
+  const scale = (points.at(-1)! - points[0]!) / (errors.at(-1)! - errors[0]!);
+  // Up is more.
+  expect(scale).toBeLessThan(0);
+  for (const [index, error] of errors.entries()) {
+    expect(Math.abs(points[index]! - points[0]! - scale * (error - errors[0]!))).toBeLessThan(0.3);
+  }
+});
+
+test("a contradiction stands at its field, and the old result is dimmed", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  await page.getByRole("button", { name: /aluminium_6061_t6: expansion/ }).click();
+  const value = page.locator('[data-field="expansion"]').getByLabel("value");
+  const before = await value.inputValue();
+  await value.fill("0.00005");
+  await expect(page.locator('[data-field="expansion"]').getByRole("alert")).toContainText("inside its range");
+  await expect(page.getByRole("treeitem", { name: /aluminium_6061_t6/ })).toContainText("1 fault");
+  await expect(page.getByRole("region", { name: "Error", exact: true })).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("interval")).toHaveText("");
+  await value.fill(before);
+  await compare(page);
+});
+
+test("files", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  const error = await page.getByTestId("error").textContent();
+
+  await open(page, "broken.json", "{");
+  await expect(page.getByText(/broken\.json was not opened: it is not JSON/)).toBeVisible();
+  const device = JSON.parse(readFileSync(example("stereo-rig.json"), "utf8")) as Record<string, unknown>;
+  await open(page, "more.json", JSON.stringify({ ...device, more: 1 }));
+  await expect(page.getByText(/more\.json was not opened: .*more/)).toBeVisible();
+  await expect(page.getByTestId("error")).toHaveText(error!);
+
+  await open(page, "on.json", readFileSync(example("stereo-rig-switched-on.json"), "utf8"));
+  await expect(page.getByRole("region", { name: "Error over time" })).toBeVisible();
+  await expect(page.getByTestId("error")).toHaveText("0.0 µm");
+
+  // Another device, to which the loads do not belong.
+  const other = JSON.stringify(device).replaceAll('"board"', '"lamp"');
+  await open(page, "other.json", other);
+  await page.getByRole("button", { name: "Start with the loads of the calibration" }).click();
+  await settled(page);
+  await expect(field(page, "lamp")).toBeVisible();
+  await compare(page);
+});
+
+test("nothing leaves the page, and it is accessible in both themes", async ({ page }) => {
+  const others: string[] = [];
+  const faults: string[] = [];
+  page.on("request", (request) => {
+    if (!/^(http:\/\/localhost:5181\/|blob:|data:)/.test(request.url())) others.push(request.url());
+  });
+  page.on("pageerror", (error) => faults.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") faults.push(message.text());
+  });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    await settled(page);
+    await page.getByRole("button", { name: /left, lens: focal length slope/ }).click();
+    // The dividers between the panels have no content that a landmark should hold.
+    const { violations } = await new AxeBuilder({ page }).exclude("[role=separator]").analyze();
+    expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([]);
+  }
+  expect([others, faults]).toEqual([[], []]);
+});
+
+test("the bars can be seen", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  const chart = page.getByRole("table", { name: "Error by cause" }).locator("xpath=..");
+  const widths = await chart.locator("[data-segment] > div").evaluateAll((bars) =>
+    bars.map((bar) => {
+      const { width, height } = bar.getBoundingClientRect();
+      return getComputedStyle(bar).backgroundColor === "rgba(0, 0, 0, 0)" || height < 4 ? 0 : width;
+    }),
+  );
+  expect(Math.max(...widths)).toBeGreaterThan(50);
+});
+
+test("a scenario that was never checked does not get onto the page", async ({ page }) => {
+  await page.goto("/");
+  const device = manifest();
+  device.materials![0]!.expansion!.value = 1;
+  await open(page, "bad.json", device);
+  await expect(page.getByText("The description of the device contradicts itself")).toBeVisible();
+  for (const loads of [null, { sources: 5 }, { ambient_temperature: "hot" }]) {
+    await open(page, "loads.json", { loads });
+    await expect(page.getByText(/loads\.json was not opened/).first()).toBeVisible();
+  }
+  // Parsing would silently take the last of the two.
+  await open(page, "good.json", manifest());
+  const text = JSON.stringify(JSON.parse(readFileSync(example("stereo-rig-warm-room.json"), "utf8")));
+  await open(page, "again.json", text.replace('"loads":{', '"loads":{"ambient_temperature":290,'));
+  await expect(page.getByText(/again\.json was not opened: .*ambient_temperature/)).toBeVisible();
+  await expect(field(page, "Room")).toHaveValue("33");
+});
+
+test("another kind of a coupling keeps its name, and an optional value can be removed", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  const element = async (group: string, name: string) => {
+    const row = page.getByRole("treeitem", { name, exact: true });
+    // A click on the group opens it.
+    if (!(await row.isVisible())) await page.getByRole("treeitem", { name: group, exact: true }).click();
+    await row.click();
+  };
+  await element("Couplings", "board_screws");
+  const form = page.getByRole("complementary", { name: "Device" });
+  const kind = async (name: string) => {
+    await form.getByRole("combobox").first().click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await kind("contact");
+  await expect(page.getByRole("treeitem", { name: /board_screws/ })).toContainText("fault");
+  await expect(form.getByText(/^assumed/).first()).toBeVisible();
+  await kind("conductance");
+  const quantity = page.locator('[data-field="conductance"]');
+  await quantity.getByLabel("value").fill("1");
+  await quantity.getByLabel("95 % from").fill("0.5");
+  await quantity.getByLabel("to", { exact: true }).fill("2");
+  await quantity
+    .getByText(/^assumed/)
+    .first()
+    .click();
+  await quantity.getByRole("textbox", { name: /source/ }).fill("a guess");
+  await settled(page);
+
+  await element("Materials", "silicon");
+  await form.getByRole("switch", { name: /elastic modulus/i }).click();
+  await expect(page.getByTestId("interval")).toHaveText("");
+  await page
+    .locator('[data-field="elastic_modulus"]')
+    .getByText(/^assumed/)
+    .first()
+    .click();
+  await page.getByRole("button", { name: /^Remove/ }).click();
+  await compare(page);
+});
+
+test("a fault in a list is said at the list, and a click leads to it", async ({ page }) => {
+  await page.goto("/");
+  const device = manifest();
+  const at = device.mechanics!.links.findIndex(({ body }) => body.kind === "solid" && body.mean.length > 1);
+  const { body } = device.mechanics!.links[at]!;
+  if (body.kind === "solid") body.mean[1]!.node = "nowhere";
+  device.cameras![0]!.sensor.image_size[0] = 0;
+  await open(page, "bad.json", device);
+  for (const path of [`mechanics.links[${at}].body.mean[1].node`, "cameras[0].sensor.image_size[0]"]) {
+    await page.getByRole("button", { name: path }).click();
+    const message = page.getByRole("complementary", { name: "Device" }).getByRole("alert").first();
+    await expect(message).toContainText("entry");
+    await expect(message).toBeInViewport();
+  }
+});
+
+test("time counts from the change, and the warnings on the way are said", async ({ page }) => {
+  await page.goto("/");
+  const scenario = JSON.parse(readFileSync(example("stereo-rig-switched-on.json"), "utf8")) as Scenario;
+  const loads = { ...scenario.history!.before[0]!.loads, ambient_temperature: 360 };
+  scenario.history = { before: [0, 1800].map((time) => ({ time, loads })), times: [600, 1800, 3600, 9000] };
+  await open(page, "history.json", scenario);
+  const time = page.getByRole("region", { name: "Error over time" });
+  await expect(time).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByLabel("Watched for")).toHaveValue("2");
+  // The second of the four looks is at the change.
+  const zero = Number(await time.locator("svg text", { hasText: /^0 s$/ }).getAttribute("x"));
+  const lines = await time.locator("svg path[d^='M']").evaluateAll((paths) => paths.map((d) => d.getAttribute("d")!));
+  const places = lines
+    .map((d) => [...d.matchAll(/[ML]\s*(-?[\d.]+)[ ,]/g)].map(([, x]) => Number(x)))
+    .find((found) => found.length === 4)!;
+  expect(Math.abs(places[1]! - zero)).toBeLessThan(0.5);
+  expect(places[3]! - zero).toBeGreaterThan(100);
+  const warmUp = await program<WarmUp>(page, "warm-up");
+  const { budget } = await program<BudgetReport>(page, "budget");
+  expect(warmUp.thermal_warnings.length).toBeGreaterThan(budget.thermal_warnings.length);
+  await expect(time).toContainText(/Node bar_left_back has 86\.9 °C/);
+});
+
+test("refused typing is said, with the value that the result has", async ({ page }) => {
+  await page.goto("/");
+  await settled(page);
+  await field(page, "Room").fill("2000");
+  const room = page.getByRole("group", { name: "Room", exact: true });
+  await expect(room.getByRole("alert")).toContainText("The value stays at 33 °C");
+  await expect(field(page, "Room")).toHaveAttribute("aria-invalid", "true");
+  await field(page, "Room").fill("30");
+  await expect(room.getByRole("alert")).toHaveCount(0);
+  await compare(page);
+});
+
+test("a refused time is forgotten with its field", async ({ page }) => {
+  await page.goto("/");
+  const before = async (name: string) => {
+    await page.getByRole("combobox", { name: "Before that, the device" }).click();
+    await page.getByRole("option", { name }).click();
+  };
+  await before("Was switched off");
+  await page.getByLabel("Watched for").fill("5000");
+  await expect(page.getByText("A number from 0.1 to 1000 h is needed.")).toBeVisible();
+  await before("Only the settled error");
+  await before("Was as calibrated");
+  await expect(page.getByLabel("Watched for")).toHaveValue("4");
+  await expect(page.getByText("A number from 0.1 to 1000 h is needed.")).toHaveCount(0);
+
+  // Looks that are all before the change.
+  const scenario = JSON.parse(readFileSync(example("stereo-rig-switched-on.json"), "utf8")) as Scenario;
+  const { loads } = scenario.history!.before[0]!;
+  scenario.history = { before: [0, 7200].map((time) => ({ time, loads })), times: [600, 3600] };
+  await open(page, "early.json", scenario);
+  await expect(page.getByText("The file has no look after the change")).toBeVisible();
+  await expect(page.getByLabel("Watched for")).toHaveValue("");
+});
+
+test("the result comes first in a narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/");
+  await settled(page);
+  await expect(page.getByTestId("error")).toBeInViewport();
+  const { scroll, width } = await page.evaluate(() => ({
+    scroll: window.document.documentElement.scrollWidth,
+    width: window.innerWidth,
+  }));
+  expect(scroll).toBeLessThanOrEqual(width);
+  await field(page, "Room").fill("29");
+  await compare(page);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(({ id, nodes }) => [id, nodes.map((node) => node.html)])).toEqual([]);
+});

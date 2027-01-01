@@ -30,6 +30,7 @@ pub struct NodeCheck {
 
 /// A reason to trust a result less. The numbers are still those of the model.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Warning {

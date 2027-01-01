@@ -29,6 +29,7 @@ const MOST_STATES_TO_FIT: u32 = 10_000;
 
 /// How a correction from thermometers shall be tried out on the computer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CompensationPlan {
     /// Ids of the nodes where a thermometer can sit, at least one and each of them once.
@@ -149,11 +150,13 @@ impl CompensationPlan {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct CompensationStudy {
     /// What was asked for.
     pub plan: CompensationPlan,
     /// The points of the volume that both calibrated cameras see, in the frame of the scenario in metres.
+    #[cfg_attr(feature = "schemars", schemars(with = "Vec<[f64; 3]>"))]
     pub points: Vec<Point3<f64>>,
     /// Number of points of the volume that are left out, because they are not in both images.
     pub unseen_points: usize,
@@ -187,6 +190,7 @@ pub struct CompensationStudy {
 
 /// A load of the scenario that is outside of the range of all runs, for the nominal device.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct BeyondRuns {
     /// Id of the load: `ambient` or a heat source.
@@ -199,6 +203,7 @@ pub struct BeyondRuns {
 
 /// The error in a run that begins with this event.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct EventError {
     /// The event.
@@ -209,6 +214,7 @@ pub struct EventError {
 
 /// The error of a measured position before and after a correction, over the drawn devices.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct RemainingError {
     /// Without a correction.
@@ -222,11 +228,14 @@ pub struct RemainingError {
 
 /// How an error differs between devices. For each device it is the root of the mean square over states and points, along x, y and z in metres.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct Spread {
     /// Half of the devices are better.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub median: Vector3<f64>,
     /// One device in ten is worse. Each axis is taken for itself.
+    #[cfg_attr(feature = "schemars", schemars(with = "[f64; 3]"))]
     pub one_in_ten: Vector3<f64>,
 }
 

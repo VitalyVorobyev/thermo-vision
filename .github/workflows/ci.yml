@@ -39,6 +39,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo +1.93 check --workspace --all-targets --all-features --locked
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: web/package.json
+      - run: bun install --frozen-lockfile && bunx playwright install --with-deps chromium
+        working-directory: web
+      - run: scripts/gates.sh web
+
   book:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,7 +70,7 @@ jobs:
   passed:
     name: CI passed
     if: always()
-    needs: [rust, msrv, book]
+    needs: [rust, msrv, web, book]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ join(needs.*.result, ',') }}" = "success,success,success"
+      - run: test "${{ join(needs.*.result, ',') }}" = "success,success,success,success"

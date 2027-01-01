@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "@vitavision/ui/fonts.css";
+@import "@vitavision/ui/styles.css";
+@import "@vitavision/forms/styles.css";
+@import "@vitavision/charts/styles.css";
+@import "@vitavision/workbench/styles.css";
+
+@source "./";
+
+html,
+body,
+#root {
+  height: 100%;
+}

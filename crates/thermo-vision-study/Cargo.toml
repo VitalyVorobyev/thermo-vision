@@ -10,8 +10,8 @@ repository.workspace = true
 publish = false
 
 [features]
-# JSON Schema of the scenario types.
-schemars = ["dep:schemars", "thermo-vision-device/schemars"]
+# JSON Schema of the scenario and of the results.
+schemars = ["dep:schemars", "thermo-vision-device/schemars", "thermo-vision-graph/schemars", "thermo-vision-optics/schemars"]
 
 [dependencies]
 libm = { workspace = true }
