@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "Contact": {
+      "description": "Where two regions touch.",
+      "properties": {
+        "area": {
+          "description": "Area in m².",
+          "type": "number"
+        },
+        "centre": {
+          "description": "Centre of the area.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "regions": {
+          "description": "Names of the regions.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "regions",
+        "area",
+        "centre"
+      ],
+      "type": "object"
+    },
+    "FaceContents": {
+      "description": "One surface of a region.",
+      "properties": {
+        "area": {
+          "description": "Area in m².",
+          "type": "number"
+        },
+        "centre": {
+          "description": "Centre of the area, which the rule `Nearest`(crate::SurfaceRule::Nearest) looks for.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "description": "Its name in the mesh.",
+          "type": "string"
+        },
+        "normal": {
+          "description": "Unit vector out of the region, `None` if the surface is not flat.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "touches": {
+          "description": "The region on the other side, `None` if all or a part of the surface is towards the air or several regions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "area",
+        "centre",
+        "normal",
+        "touches"
+      ],
+      "type": "object"
+    },
+    "RegionContents": {
+      "description": "One region of a mesh.",
+      "properties": {
+        "air_area": {
+          "description": "Area towards the air in m².",
+          "type": "number"
+        },
+        "faces": {
+          "description": "The surfaces of the mesh that lie on this region as a whole.",
+          "items": {
+            "$ref": "#/$defs/FaceContents"
+          },
+          "type": "array"
+        },
+        "high": {
+          "description": "Largest coordinates.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "inside": {
+          "description": "A point inside, away from the surface: about the centre of the tetrahedron with the largest sphere in it.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "low": {
+          "description": "Smallest coordinates.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "description": "Its name in the mesh.",
+          "type": "string"
+        },
+        "volume": {
+          "description": "Volume in m³.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "volume",
+        "low",
+        "high",
+        "inside",
+        "air_area",
+        "faces"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The regions of a mesh, their faces, and where they touch: what one has to know to write a `MeshMap`(crate::MeshMap).\n\nLengths are in metres, and coordinates are those of the mesh.",
+  "properties": {
+    "contacts": {
+      "description": "Pairs of regions that share faces.",
+      "items": {
+        "$ref": "#/$defs/Contact"
+      },
+      "type": "array"
+    },
+    "elements": {
+      "description": "Number of tetrahedra.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "nodes": {
+      "description": "Number of nodes.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regions": {
+      "description": "The regions in the order of the mesh.",
+      "items": {
+        "$ref": "#/$defs/RegionContents"
+      },
+      "type": "array"
+    },
+    "spread": {
+      "description": "Surfaces of the mesh that no single region has as a whole. They are not in the lists of the regions.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "nodes",
+    "elements",
+    "regions",
+    "contacts",
+    "spread"
+  ],
+  "title": "MeshContents",
+  "type": "object"
+}

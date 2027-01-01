@@ -1,14 +1,14 @@
 //! The device on a mesh.
 
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use clap::Args;
 use serde::Serialize;
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
-use thermo_vision_fem::{MeshMap, MeshReport, MeshedDevice, MeshedModel};
+use thermo_vision_fem::{MeshContents, MeshMap, MeshReport, MeshedDevice, MeshedModel};
 use thermo_vision_graph::{Prediction, ThermalResponse};
 use thermo_vision_optics::OpticsError;
 use thermo_vision_study::{Budget, Scenario, StudyError};
@@ -54,6 +54,12 @@ impl MeshFiles {
             mesh: in_file(mesh, thermo_fem_io::read_msh(mesh))?,
         }))
     }
+}
+
+/// What is in a mesh, before there is a map for it.
+pub(crate) fn contents(path: &Path) -> Result<MeshContents> {
+    let mesh = in_file(path, thermo_fem_io::read_msh(path))?;
+    in_file(path, MeshContents::new(&mesh))
 }
 
 impl OnMesh {

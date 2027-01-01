@@ -263,7 +263,7 @@ fn taken(kind: &'static str, name: &str) -> FemError {
     }
 }
 
-type Triangle = [usize; 6];
+pub(crate) type Triangle = [usize; 6];
 
 /// The same for both sides of a face: its corners in ascending order.
 fn key(triangle: &Triangle) -> [usize; 3] {
@@ -272,7 +272,7 @@ fn key(triangle: &Triangle) -> [usize; 3] {
     corners
 }
 
-fn quadratic(triangles: &Triangles) -> &[Triangle] {
+pub(crate) fn quadratic(triangles: &Triangles) -> &[Triangle] {
     match triangles {
         Triangles::Tri6(all) => all,
         Triangles::Tri3(_) => &[],
@@ -318,10 +318,10 @@ fn region_at(
 }
 
 /// Every face of every region with the region on its other side, `None` for the air.
-struct Sides(BTreeMap<[usize; 3], (Triangle, [Option<usize>; 2])>);
+pub(crate) struct Sides(BTreeMap<[usize; 3], (Triangle, [Option<usize>; 2])>);
 
 impl Sides {
-    fn new(data: &MeshData) -> Self {
+    pub(crate) fn new(data: &MeshData) -> Self {
         let mut sides = BTreeMap::new();
         for (region, (_, elements)) in data.regions.iter().enumerate() {
             for &element in elements {
@@ -347,6 +347,21 @@ impl Sides {
         faces.map(|(&key, &(face, _))| (key, face)).collect()
     }
 
+    /// The outer faces of each region, and those between each pair that touches, lower index first.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn by_region(&self) -> BTreeMap<(usize, Option<usize>), Vec<Triangle>> {
+        let mut all: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (face, sides) in self.0.values() {
+            let pair = match *sides {
+                [Some(a), Some(b)] if a != b => (a.min(b), Some(a.max(b))),
+                [Some(region), None] => (region, None),
+                _ => continue,
+            };
+            all.entry(pair).or_default().push(*face);
+        }
+        all
+    }
+
     fn touches(&self, triangle: &Triangle, region: usize) -> bool {
         let sides = self.0.get(&key(triangle));
         sides.is_some_and(|(_, sides)| sides.contains(&Some(region)) && sides[0] != sides[1])
@@ -367,7 +382,13 @@ fn nearest_surface<'a>(
         (all && !triangles.is_empty()).then_some((name, triangles))
     });
     let mut near: Vec<_> = on_region
-        .map(|(name, triangles)| ((centre(data, triangles) - at).norm(), name, triangles))
+        .map(|(name, triangles)| {
+            (
+                (centre(&data.nodes, triangles) - at).norm(),
+                name,
+                triangles,
+            )
+        })
         .collect();
     near.sort_by(|one, other| one.0.total_cmp(&other.0));
     match near[..] {
@@ -387,10 +408,10 @@ fn nearest_surface<'a>(
 }
 
 /// The centre of the area of some triangles, taken as flat.
-fn centre(data: &MeshData, triangles: &[Triangle]) -> Point3<f64> {
+pub(crate) fn centre(nodes: &[[f64; 3]], triangles: &[Triangle]) -> Point3<f64> {
     let (mut moment, mut total) = (Vector3::zeros(), 0.0);
-    for nodes in triangles {
-        let [a, b, c] = [0, 1, 2].map(|i| Vector3::from(data.nodes[nodes[i]]));
+    for triangle in triangles {
+        let [a, b, c] = [0, 1, 2].map(|i| Vector3::from(nodes[triangle[i]]));
         let area = 0.5 * (b - a).cross(&(c - a)).norm();
         moment += area * (a + b + c) / 3.0;
         total += area;
