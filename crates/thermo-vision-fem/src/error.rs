@@ -49,6 +49,48 @@ pub enum FemError {
         /// The name that was not found.
         name: String,
     },
+    /// A rule gives a name that the mesh or another rule already has.
+    #[error("the mesh already has a {kind} `{name}`")]
+    NameTaken {
+        /// `region` or `surface`.
+        kind: &'static str,
+        /// The name.
+        name: String,
+    },
+    /// A point does not lie inside of exactly one region.
+    #[error(
+        "region `{region}`: the point {at:?} m lies in {found} regions of the mesh, and must be inside of one"
+    )]
+    NoRegionAt {
+        /// The name that the region would get.
+        region: String,
+        /// The point.
+        at: [f64; 3],
+        /// Number of regions around it.
+        found: usize,
+    },
+    /// Two rules give a name to the same region.
+    #[error("`{}` and `{}` are the same region of the mesh", regions[0], regions[1])]
+    SameRegion {
+        /// The two names.
+        regions: [String; 2],
+    },
+    /// A rule for a surface names a frame that the device does not have.
+    #[error("surface `{surface}`: the device has no frame `{frame}`")]
+    NoSuchFrame {
+        /// The name that the surface would get.
+        surface: String,
+        /// Id of the frame.
+        frame: String,
+    },
+    /// A rule does not find a surface.
+    #[error("surface `{surface}`: {what}")]
+    NoSurface {
+        /// The name that it would get.
+        surface: String,
+        /// Why.
+        what: String,
+    },
     /// An element of the device has its place on another part than in the description.
     #[error(
         "{element} `{id}` belongs to the part `{part}`, but `{name}` in the mesh does not, or not everywhere"

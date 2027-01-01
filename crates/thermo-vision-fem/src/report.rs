@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::{MeshedDevice, MeshedModel, MeshedState, SizeCheck};
+use crate::{AstrayFrame, MeshedDevice, MeshedModel, MeshedState, SizeCheck};
 
 /// How well a mesh fits the description of a device, to be read by people and other programs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -15,6 +15,8 @@ pub struct MeshReport {
     pub sizes: Vec<SizeCheck>,
     /// Pairs of parts that share faces without a coupling there, so that heat meets no resistance.
     pub seamless: Vec<[String; 2]>,
+    /// Frames that lie outside of their part and nearer to another one, as if two regions were exchanged.
+    pub astray: Vec<AstrayFrame>,
     /// The faces with which the frames move.
     pub frames: Vec<FrameFace>,
 }
@@ -56,6 +58,7 @@ impl MeshReport {
             elements: meshed.mesh.element_regions().len(),
             sizes: meshed.sizes().to_vec(),
             seamless: meshed.seamless().to_vec(),
+            astray: meshed.astray().to_vec(),
             frames: frames.enumerate().map(face).collect(),
         }
     }

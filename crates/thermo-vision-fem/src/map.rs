@@ -5,13 +5,15 @@ use thermo_vision_device::{
     Coupling, Device, DocumentError, Material, Problem, Violation, read_document,
 };
 
+use crate::Groups;
+
 /// The newest version of a [`MeshMap`] that this crate reads, and the one to write.
 pub const MESH_MAP_VERSION: u32 = 1;
 
 /// Where the elements of a device are in a mesh.
 ///
 /// The map contains no physical value: these are all in the description of the device. Regions and surfaces are
-/// given by their names in the mesh. What has no place must be listed in `left_out`.
+/// given by their names, either those of the mesh or those that `groups` gives them. What has no place must be listed in `left_out`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -21,6 +23,9 @@ pub struct MeshMap {
     pub version: u32,
     /// Id of the frame whose axes are those of the mesh, and whose origin is the origin of the mesh.
     pub mesh_frame: String,
+    /// Names for places that the mesh does not name itself.
+    #[serde(default, skip_serializing_if = "Groups::is_empty")]
+    pub groups: Groups,
     /// The region of each part.
     pub parts: Vec<PartPlace>,
     /// The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the

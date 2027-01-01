@@ -136,27 +136,40 @@ fn changed_map(name: &str, change: impl FnOnce(&str) -> String) -> String {
     path.to_str().expect("the path is UTF-8").to_owned()
 }
 
-/// Left and right exchanged everywhere: each name fits, and the error gets the wrong sign. Only the places of the frames tell.
+/// The points for left and right are exchanged. Everything fits, and the error gets the wrong sign. Only the places of the frames tell.
 #[test]
 fn a_mirrored_map() {
     let map = changed_map("mirrored.json", |map| {
-        let names = ["post", "foot", "head", "mount", "housing", "sensor", "rim"];
-        names.iter().fold(map.to_owned(), |map, name| {
-            let [left, right] = ["left", "right"].map(|side| format!("\"{name} {side}"));
-            map.replace(&left, "\"?")
-                .replace(&right, &left)
-                .replace("\"?", &right)
-        })
+        map.replace("\"at\": [-0.", "\"at\": [+0.")
+            .replace("\"at\": [0.", "\"at\": [-0.")
+            .replace("\"at\": [+0.", "\"at\": [0.")
     });
     let arguments = ["check", FRAME, "--mesh", ON_MESH[1], "--mesh-map", &map];
     let text = printed(&arguments);
-    assert_eq!(text.matches("Warning: frame `").count(), 4, "{text}");
+    // Of ten frames on posts and housings, four have a face.
+    assert_eq!(text.matches("Is it the right face?").count(), 4, "{text}");
+    assert_eq!(text.matches("exchanged?").count(), 10, "{text}");
     assert!(
-        text.contains("frame `lens_left` is 160.0 mm from the centre of its face"),
+        text.contains("frame `lens_left` is 145.3 mm from the centre of its face"),
         "{text}"
     );
     let good = printed(&with(&["check", FRAME], &ON_MESH));
     assert!(!good.contains("Warning"), "{good}");
+}
+
+/// The posts have no frame with a face.
+#[test]
+fn exchanged_posts() {
+    let map = changed_map("exchanged.json", |map| {
+        map.replace("[-0.14, 0, 0.04]", "[+]")
+            .replace("[0.14, 0, 0.04]", "[-0.14, 0, 0.04]")
+            .replace("[+]", "[0.14, 0, 0.04]")
+    });
+    let text = printed(&["check", FRAME, "--mesh", ON_MESH[1], "--mesh-map", &map]);
+    assert_eq!(text.matches("Warning").count(), 4, "{text}");
+    let expected =
+        "frame `foot_left` belongs to the part `post_left`, 270.0 mm away in the mesh, but `";
+    assert!(text.contains(expected), "{text}");
 }
 
 /// The scenario needs the lens, so the check of both together says it.

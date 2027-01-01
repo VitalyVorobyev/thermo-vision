@@ -1,6 +1,44 @@
 {
   "version": 1,
   "mesh_frame": "rig",
+  "groups": {
+    "regions": [
+      { "name": "base", "at": [0, 0, 0.005] },
+      { "name": "post left", "at": [-0.14, 0, 0.04] },
+      { "name": "post right", "at": [0.14, 0, 0.04] },
+      { "name": "beam", "at": [0, 0, 0.075] },
+      { "name": "housing left", "at": [-0.08, 0, 0.083] },
+      { "name": "housing right", "at": [0.08, 0, 0.083] }
+    ],
+    "surfaces": [
+      { "name": "foot left", "is": { "kind": "between", "regions": ["base", "post left"] } },
+      { "name": "foot right", "is": { "kind": "between", "regions": ["base", "post right"] } },
+      { "name": "head left", "is": { "kind": "between", "regions": ["post left", "beam"] } },
+      { "name": "head right", "is": { "kind": "between", "regions": ["post right", "beam"] } },
+      { "name": "mount left", "is": { "kind": "between", "regions": ["beam", "housing left"] } },
+      { "name": "mount right", "is": { "kind": "between", "regions": ["beam", "housing right"] } },
+      { "name": "base back", "is": { "kind": "nearest", "region": "base", "to": { "point": [0, 0, 0] } } },
+      {
+        "name": "sensor left",
+        "is": { "kind": "nearest", "region": "housing left", "to": { "frame": "sensor_left" } }
+      },
+      { "name": "rim left", "is": { "kind": "nearest", "region": "housing left", "to": { "frame": "lens_left" } } },
+      {
+        "name": "sensor right",
+        "is": { "kind": "nearest", "region": "housing right", "to": { "frame": "sensor_right" } }
+      },
+      {
+        "name": "rim right",
+        "is": { "kind": "nearest", "region": "housing right", "to": { "frame": "lens_right" } }
+      },
+      { "name": "base air", "is": { "kind": "outside", "region": "base", "without": ["base back"] } },
+      { "name": "post left air", "is": { "kind": "outside", "region": "post left" } },
+      { "name": "post right air", "is": { "kind": "outside", "region": "post right" } },
+      { "name": "beam air", "is": { "kind": "outside", "region": "beam" } },
+      { "name": "housing left air", "is": { "kind": "outside", "region": "housing left" } },
+      { "name": "housing right air", "is": { "kind": "outside", "region": "housing right" } }
+    ]
+  },
   "parts": [
     { "part": "base", "region": "base" },
     { "part": "post_left", "region": "post left" },

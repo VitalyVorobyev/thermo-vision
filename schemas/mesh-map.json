@@ -38,6 +38,29 @@
       ],
       "type": "object"
     },
+    "Groups": {
+      "additionalProperties": false,
+      "description": "New names for places in a mesh. The rest of the map uses them like the names that the mesh has itself.\n\nA mesh of a CAD file has one group for each solid and each face, with names that mean nothing and change with the file. These\nrules find a group by its position, or by what it touches. Coordinates are those of the mesh, in metres.",
+      "properties": {
+        "regions": {
+          "default": [],
+          "description": "Regions that get another name.",
+          "items": {
+            "$ref": "#/$defs/RegionAt"
+          },
+          "type": "array"
+        },
+        "surfaces": {
+          "default": [],
+          "description": "Surfaces, in this order: a rule can use the names of those before it.",
+          "items": {
+            "$ref": "#/$defs/NamedSurface"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "LeftOut": {
       "additionalProperties": false,
       "description": "Elements of a device that are not in the mesh. They have no effect, and results do not contain them.",
@@ -75,6 +98,25 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "NamedSurface": {
+      "additionalProperties": false,
+      "description": "A surface with a new name.",
+      "properties": {
+        "is": {
+          "$ref": "#/$defs/SurfaceRule",
+          "description": "Which faces belong to it."
+        },
+        "name": {
+          "description": "The new name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "is"
+      ],
       "type": "object"
     },
     "NodePlace": {
@@ -158,6 +200,30 @@
         }
       ]
     },
+    "RegionAt": {
+      "additionalProperties": false,
+      "description": "The region around a point.",
+      "properties": {
+        "at": {
+          "description": "A point inside the region, not close to its surface: curved faces count as flat between the corners of the elements.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "name": {
+          "description": "Its new name, which replaces the old one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "at"
+      ],
+      "type": "object"
+    },
     "SourcePlace": {
       "additionalProperties": false,
       "description": "Where a heat source releases its power, evenly over the volume or the area.",
@@ -176,11 +242,127 @@
         "place"
       ],
       "type": "object"
+    },
+    "SurfaceRule": {
+      "description": "Which faces belong to a surface.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Where two regions touch.",
+          "properties": {
+            "kind": {
+              "const": "between",
+              "type": "string"
+            },
+            "regions": {
+              "description": "Names of the two regions.",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "regions"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The surface of a region towards the air, all around.",
+          "properties": {
+            "kind": {
+              "const": "outside",
+              "type": "string"
+            },
+            "region": {
+              "description": "Name of the region.",
+              "type": "string"
+            },
+            "without": {
+              "default": [],
+              "description": "Names of surfaces that do not belong to it, for example one with another film. Each must have a face\ntowards the air on this region.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "region"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Of the surfaces that the mesh itself has on a region, the one whose centre is nearest to a place. The centre of a ring lies in its hole.\nTwo that are nearly as near, within 1 % of the distance, are an error.",
+          "properties": {
+            "kind": {
+              "const": "nearest",
+              "type": "string"
+            },
+            "region": {
+              "description": "Name of the region.",
+              "type": "string"
+            },
+            "to": {
+              "$ref": "#/$defs/Target",
+              "description": "The place."
+            }
+          },
+          "required": [
+            "kind",
+            "region",
+            "to"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Target": {
+      "description": "A place in the mesh.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Coordinates in the mesh.",
+          "properties": {
+            "point": {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            }
+          },
+          "required": [
+            "point"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The origin of a frame of the device. Its pose is in the description, so there is no second number that can be wrong.",
+          "properties": {
+            "frame": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "frame"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Where the elements of a device are in a mesh.\n\nThe map contains no physical value: these are all in the description of the device. Regions and surfaces are\ngiven by their names in the mesh. What has no place must be listed in `left_out`.",
+  "description": "Where the elements of a device are in a mesh.\n\nThe map contains no physical value: these are all in the description of the device. Regions and surfaces are\ngiven by their names, either those of the mesh or those that `groups` gives them. What has no place must be listed in `left_out`.",
   "properties": {
     "couplings": {
       "description": "The surface of each coupling, except for conduction inside a part, which the mesh replaces. A coupling with the\nsurroundings needs a surface on the outside, one between two nodes a surface between two regions.",
@@ -195,6 +377,10 @@
         "$ref": "#/$defs/FramePlace"
       },
       "type": "array"
+    },
+    "groups": {
+      "$ref": "#/$defs/Groups",
+      "description": "Names for places that the mesh does not name itself."
     },
     "left_out": {
       "$ref": "#/$defs/LeftOut",

@@ -1,15 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use nalgebra::Point3;
 use serde::Serialize;
 use thermo_fem::element::quadrature::TET_14;
 use thermo_fem::element::{ReferenceElement, TET4_FACES, Tet10, map_volume};
 use thermo_fem::material::{Conductivity, Elasticity, Expansion, MaterialError};
-use thermo_fem::mesh::{Elements, Mesh, MeshData, Region, Surface, Triangles};
+use thermo_fem::mesh::{Elements, Mesh, Region, Surface};
 use thermo_fem::surface::SurfaceView;
 use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Material, NodeBody, Quantity};
+use thermo_vision_graph::MechanicalTree;
 
+use crate::astray::astray;
+use crate::groups::{data_of, named};
 use crate::map::material_of;
-use crate::{FemError, MeshMap, Place};
+use crate::{AstrayFrame, FemError, MeshMap, Place};
 
 /// Names of the three nodes that hold the mesh. No mesh file gives such names by accident.
 pub(crate) const HOLDS: [&str; 3] = [
@@ -38,6 +42,7 @@ pub struct MeshedDevice<'d> {
     pub(crate) parts: Vec<(&'d str, &'d Material, Vec<usize>)>,
     sizes: Vec<SizeCheck>,
     seamless: Vec<[String; 2]>,
+    astray: Vec<AstrayFrame>,
 }
 
 /// Material of a region.
@@ -131,6 +136,24 @@ impl<'d> MeshedDevice<'d> {
     pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
         map.check(device)?;
         let manifest = device.manifest();
+        let poses = if manifest.mechanics.is_some() {
+            MechanicalTree::new(device)?.poses(&map.mesh_frame)?
+        } else {
+            Vec::new()
+        };
+        let frames = manifest.mechanics.iter().flat_map(|m| &m.frames);
+        let origins: Vec<(&str, Point3<f64>)> = frames
+            .zip(poses)
+            .map(|(frame, pose)| (frame.id.as_str(), pose.translation.vector.into()))
+            .collect();
+        let with_names;
+        let mesh = if map.groups.is_empty() {
+            mesh
+        } else {
+            let origin = |id: &str| origins.iter().find(|(known, _)| *known == id);
+            with_names = named(mesh, &map.groups, &|id| Some(origin(id)?.1))?;
+            &with_names
+        };
         let (couplings, joints): (Vec<_>, Vec<_>) = map
             .couplings
             .iter()
@@ -167,6 +190,7 @@ impl<'d> MeshedDevice<'d> {
         }
 
         check_parts(device, map, mesh)?;
+        let astray = astray(device, map, mesh, &origins);
         no_common_faces(mesh, couplings.iter().chain(&joints))?;
 
         let names: Vec<&str> = joints.iter().map(|(_, surface)| *surface).collect();
@@ -188,6 +212,7 @@ impl<'d> MeshedDevice<'d> {
             parts: Vec::new(),
             sizes: Vec::new(),
             seamless: Vec::new(),
+            astray,
             mesh,
         };
         meshed.parts(map)?;
@@ -235,6 +260,12 @@ impl<'d> MeshedDevice<'d> {
     #[must_use]
     pub fn seamless(&self) -> &[[String; 2]] {
         &self.seamless
+    }
+
+    /// Frames that lie outside of their part and nearer to another one. The regions of these parts may be exchanged.
+    #[must_use]
+    pub fn astray(&self) -> &[AstrayFrame] {
+        &self.astray
     }
 
     fn parts(&mut self, map: &MeshMap) -> Result<(), FemError> {
@@ -617,37 +648,11 @@ fn region_mean(mesh: &Mesh, region: &Region) -> Mean {
 
 /// The mesh with three named nodes, far apart, that can hold it without a force.
 fn held(mesh: &Mesh) -> Result<Mesh, FemError> {
-    let Elements::Tet10(elements) = mesh.elements() else {
-        return Err(FemError::LinearElements);
-    };
-    let surfaces = mesh.surfaces().iter().map(|surface| {
-        let triangle = |facet: &thermo_fem::mesh::Facet| {
-            let mut nodes = [0; 6];
-            let mut of_face = mesh.face_nodes(facet.face);
-            nodes.fill_with(|| of_face.next().expect("a quadratic face has six nodes"));
-            nodes
-        };
-        let triangles = surface.facets().iter().map(triangle).collect();
-        (surface.name().to_owned(), Triangles::Tri6(triangles))
-    });
-    let sets = mesh.node_sets().iter();
+    let mut data = data_of(mesh)?;
     let holds = HOLDS.into_iter().zip(three_nodes(mesh.nodes()));
-    Ok(Mesh::new(MeshData {
-        nodes: mesh.nodes().to_vec(),
-        node_tags: mesh.node_tags().to_vec(),
-        elements: Elements::Tet10(elements.clone()),
-        element_tags: mesh.element_tags().to_vec(),
-        regions: mesh
-            .regions()
-            .iter()
-            .map(|region| (region.name().to_owned(), region.elements().to_vec()))
-            .collect(),
-        surfaces: surfaces.collect(),
-        node_sets: sets
-            .map(|set| (set.name().to_owned(), set.nodes().to_vec()))
-            .chain(holds.map(|(name, node)| (name.to_owned(), vec![node])))
-            .collect(),
-    })?)
+    data.node_sets
+        .extend(holds.map(|(name, node)| (name.to_owned(), vec![node])));
+    Ok(Mesh::new(data)?)
 }
 
 /// Three nodes that span a large triangle.

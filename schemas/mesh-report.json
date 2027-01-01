@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "AstrayFrame": {
+      "description": "A frame that lies outside of its part and nearer to another one.",
+      "properties": {
+        "distance": {
+          "description": "Distance in metres from that part in the mesh.",
+          "type": "number"
+        },
+        "frame": {
+          "description": "Id of the frame.",
+          "type": "string"
+        },
+        "nearest": {
+          "description": "Id of the nearest part.",
+          "type": "string"
+        },
+        "nearest_distance": {
+          "description": "Distance in metres from the nearest part. Zero inside of it.",
+          "type": "number"
+        },
+        "part": {
+          "description": "Id of the part that it belongs to.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "frame",
+        "part",
+        "distance",
+        "nearest",
+        "nearest_distance"
+      ],
+      "type": "object"
+    },
     "FrameFace": {
       "description": "How well a frame follows from the motion of its face.",
       "properties": {
@@ -63,6 +96,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "How well a mesh fits the description of a device, to be read by people and other programs.",
   "properties": {
+    "astray": {
+      "description": "Frames that lie outside of their part and nearer to another one, as if two regions were exchanged.",
+      "items": {
+        "$ref": "#/$defs/AstrayFrame"
+      },
+      "type": "array"
+    },
     "elements": {
       "description": "Number of tetrahedra.",
       "minimum": 0,
@@ -105,6 +145,7 @@
     "elements",
     "sizes",
     "seamless",
+    "astray",
     "frames"
   ],
   "title": "MeshReport",
