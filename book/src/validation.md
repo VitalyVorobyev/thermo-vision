@@ -34,6 +34,7 @@ What the library computes so far, temperatures, motions, the drift of cameras, t
 | Body that only radiates | below 10⁻¹⁴ relative, for its temperature and for its response |
 | Warm-up of one and of two bodies | 0.2 mK of 25 K |
 | Cooling by radiation alone | 0.5 mK of 204 K |
+| Two plates with a cavity between them, [on a mesh](mesh.md#what-supports-it): settled; between plates of nearly one temperature over time | 0.2 mK of 1260 K; 1.2 mK of 24 K |
 | Energy balance of the example device | 2 · 10⁻¹³ W of 30 W |
 | Sum of loads in a linear network | 1.3 · 10⁻¹² K of 418 K |
 | Free expansion, linear gradient | below 10⁻¹⁸ of motions from 10⁻⁵ to 10⁻³ (rad or m) |

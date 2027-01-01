@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "mesh_frame": "rig",
+  "groups": {
+    "surfaces": [
+      { "name": "rim", "is": { "kind": "between", "regions": ["lid", "tray"] } },
+      { "name": "spacer feet", "is": { "kind": "between", "regions": ["lid", "spacers"] } },
+      { "name": "spacer heads", "is": { "kind": "between", "regions": ["spacers", "board"] } },
+      { "name": "mount left", "is": { "kind": "between", "regions": ["tray", "camera left"] } },
+      { "name": "mount right", "is": { "kind": "between", "regions": ["tray", "camera right"] } },
+      { "name": "sensor left", "is": { "kind": "nearest", "region": "camera left", "to": { "frame": "sensor_left" } } },
+      { "name": "bore left", "is": { "kind": "nearest", "region": "camera left", "to": { "frame": "lens_left" } } },
+      { "name": "sensor right", "is": { "kind": "nearest", "region": "camera right", "to": { "frame": "sensor_right" } } },
+      { "name": "bore right", "is": { "kind": "nearest", "region": "camera right", "to": { "frame": "lens_right" } } },
+      { "name": "front inside", "is": { "kind": "within", "region": "tray", "low": [-0.088, -0.033, -0.0001], "high": [0.088, 0.033, 0.0001] } },
+      { "name": "front air", "is": { "kind": "within", "region": "tray", "low": [-0.091, -0.036, 0.0029], "high": [0.091, 0.036, 0.0031] } },
+      { "name": "openings", "is": { "kind": "within", "region": "tray", "low": [-0.068, -0.008, 0.0002], "high": [0.068, 0.008, 0.0028] } },
+      { "name": "top front inside", "is": { "kind": "within", "region": "tray", "low": [-0.088, -0.0321, -0.0412], "high": [0.088, -0.0319, 0.0] } },
+      { "name": "bottom front inside", "is": { "kind": "within", "region": "tray", "low": [-0.088, 0.0319, -0.0412], "high": [0.088, 0.0321, 0.0] } },
+      { "name": "left front inside", "is": { "kind": "within", "region": "tray", "low": [-0.0871, -0.033, -0.0412], "high": [-0.0869, 0.033, 0.0] } },
+      { "name": "right front inside", "is": { "kind": "within", "region": "tray", "low": [0.0869, -0.033, -0.0412], "high": [0.0871, 0.033, 0.0] } },
+      { "name": "top back inside", "is": { "kind": "within", "region": "tray", "low": [-0.088, -0.0321, -0.057], "high": [0.088, -0.0319, -0.0412] } },
+      {
+        "name": "bottom back inside",
+        "is": { "kind": "within", "region": "tray", "low": [-0.088, 0.0319, -0.057], "high": [0.088, 0.0321, -0.0412] }
+      },
+      {
+        "name": "left back inside",
+        "is": { "kind": "within", "region": "tray", "low": [-0.0871, -0.033, -0.057], "high": [-0.0869, 0.033, -0.0412] }
+      },
+      { "name": "right back inside", "is": { "kind": "within", "region": "tray", "low": [0.0869, -0.033, -0.057], "high": [0.0871, 0.033, -0.0412] } },
+      { "name": "tray in front", "is": { "kind": "within", "region": "tray", "low": [-0.091, -0.036, -0.0412], "high": [0.091, 0.036, 0.0031] } },
+      { "name": "tray behind", "is": { "kind": "within", "region": "tray", "low": [-0.091, -0.036, -0.0571], "high": [0.091, 0.036, -0.0412] } },
+      {
+        "name": "sides front air",
+        "is": {
+          "kind": "outside",
+          "region": "tray",
+          "without": [
+            "tray behind",
+            "front air",
+            "front inside",
+            "openings",
+            "top front inside",
+            "bottom front inside",
+            "left front inside",
+            "right front inside"
+          ]
+        }
+      },
+      {
+        "name": "sides back air",
+        "is": {
+          "kind": "outside",
+          "region": "tray",
+          "without": ["tray in front", "top back inside", "bottom back inside", "left back inside", "right back inside"]
+        }
+      },
+      { "name": "lid inside", "is": { "kind": "within", "region": "lid", "low": [-0.088, -0.033, -0.0571], "high": [0.088, 0.033, -0.0569] } },
+      { "name": "lid air", "is": { "kind": "outside", "region": "lid", "without": ["lid inside"] } },
+      { "name": "board back", "is": { "kind": "within", "region": "board", "low": [-0.075, -0.025, -0.0421], "high": [0.075, 0.025, -0.0419] } },
+      { "name": "board front", "is": { "kind": "outside", "region": "board", "without": ["board back"] } },
+      { "name": "spacers inside", "is": { "kind": "outside", "region": "spacers" } },
+      {
+        "name": "behind lens left",
+        "is": { "kind": "within", "region": "camera left", "low": [-0.0671, -0.0071, -0.0188], "high": [-0.0529, 0.0071, 0.0] }
+      },
+      { "name": "housing left inside", "is": { "kind": "outside", "region": "camera left", "without": ["behind lens left"] } },
+      {
+        "name": "behind lens right",
+        "is": { "kind": "within", "region": "camera right", "low": [0.0529, -0.0071, -0.0188], "high": [0.0671, 0.0071, 0.0] }
+      },
+      { "name": "housing right inside", "is": { "kind": "outside", "region": "camera right", "without": ["behind lens right"] } }
+    ]
+  },
+  "parts": [
+    { "part": "tray", "region": "tray" },
+    { "part": "lid", "region": "lid" },
+    { "part": "board", "region": "board" },
+    { "part": "spacers", "region": "spacers" },
+    { "part": "housing_left", "region": "camera left" },
+    { "part": "housing_right", "region": "camera right" }
+  ],
+  "couplings": [
+    { "coupling": "rim", "surface": "rim" },
+    { "coupling": "spacer_feet", "surface": "spacer feet" },
+    { "coupling": "spacer_heads", "surface": "spacer heads" },
+    { "coupling": "mount_left", "surface": "mount left" },
+    { "coupling": "mount_right", "surface": "mount right" },
+    { "coupling": "front_air", "surface": "front air" },
+    { "coupling": "sides_front_air", "surface": "sides front air" },
+    { "coupling": "sides_back_air", "surface": "sides back air" },
+    { "coupling": "lid_air", "surface": "lid air" },
+    { "coupling": "front_inside", "surface": "front inside" },
+    { "coupling": "lid_inside", "surface": "lid inside" },
+    { "coupling": "top_front_inside", "surface": "top front inside" },
+    { "coupling": "top_back_inside", "surface": "top back inside" },
+    { "coupling": "bottom_front_inside", "surface": "bottom front inside" },
+    { "coupling": "bottom_back_inside", "surface": "bottom back inside" },
+    { "coupling": "left_front_inside", "surface": "left front inside" },
+    { "coupling": "left_back_inside", "surface": "left back inside" },
+    { "coupling": "right_front_inside", "surface": "right front inside" },
+    { "coupling": "right_back_inside", "surface": "right back inside" },
+    { "coupling": "board_front", "surface": "board front" },
+    { "coupling": "board_back", "surface": "board back" },
+    { "coupling": "spacers_inside", "surface": "spacers inside" },
+    { "coupling": "housing_left_inside", "surface": "housing left inside" },
+    { "coupling": "housing_right_inside", "surface": "housing right inside" }
+  ],
+  "sources": [
+    { "source": "electronics", "place": { "kind": "region", "name": "board" } },
+    { "source": "camera_left", "place": { "kind": "surface", "name": "sensor left" } },
+    { "source": "camera_right", "place": { "kind": "surface", "name": "sensor right" } }
+  ],
+  "nodes": [
+    { "node": "lid", "place": { "kind": "region", "name": "lid" } },
+    { "node": "sides_back", "place": { "kind": "surface", "name": "sides back air" } },
+    { "node": "sides_front", "place": { "kind": "surface", "name": "sides front air" } },
+    { "node": "front", "place": { "kind": "surface", "name": "front air" } },
+    { "node": "board", "place": { "kind": "region", "name": "board" } },
+    { "node": "spacers", "place": { "kind": "region", "name": "spacers" } },
+    { "node": "housing_left", "place": { "kind": "region", "name": "camera left" } },
+    { "node": "housing_right", "place": { "kind": "region", "name": "camera right" } }
+  ],
+  "frames": [
+    { "frame": "sensor_left", "surface": "sensor left" },
+    { "frame": "lens_left", "surface": "bore left" },
+    { "frame": "sensor_right", "surface": "sensor right" },
+    { "frame": "lens_right", "surface": "bore right" }
+  ],
+  "left_out": {
+    "nodes": ["board_corners", "spacer_heads", "spacer_feet"],
+    "frames": ["rig", "seat_left", "seat_right", "housing_left", "housing_right"]
+  }
+}

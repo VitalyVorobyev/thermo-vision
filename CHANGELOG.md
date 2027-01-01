@@ -6,6 +6,7 @@ file formats.
 ## [Unreleased]
 
 - A device can have cavities: closed spaces such as the inside of a housing, whose walls give heat to the air between them and radiate to each other. A node has the new kind `cavity` with its `volume`, and a `surface` names it in `to`. Pieces of one flat wall share a name in `wall`. The [chapter on heat](https://vitalyvorobyev.github.io/thermo-vision/heat.html#cavities) has the model and its limits. Every study computes them, with the thermal network and [on a mesh](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#how-it-is-solved).
+- New example `closed-housing*`: a warm board on spacers in a closed housing with air inside, [computed with and without its cavity](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#try-it-a-board-in-a-closed-housing).
 - The device manifest has version 3. Versions 1 and 2 are still read, but the new fields are refused in them.
 - New in the library: `NodeBody::Cavity`, the fields `to` and `wall` of `Coupling::Surface`, `cavity_exchange`, and the problems `NotACavity`, `IsCavity`, `FewWalls`, `WallWithoutCavity` and `VolumeTooLarge`. Also `air_capacity`, and for a mesh `FemError::CavityWallLeftOut`, `FemError::CavityNotCooled` and `FemError::CourseStops`. A `match` on `NodeBody` or a `Coupling::Surface` that is written out needs the new names.
 - `response --times` no longer refuses a device whose heat capacities are very different, and `ResponseError::CapacitiesTooDifferent` is gone. All results of a device without a cavity stay the same up to rounding.

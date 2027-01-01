@@ -59,7 +59,7 @@ fn the_example_of_a_compensation() {
 
 #[test]
 fn the_example_on_a_mesh() {
-    assert_eq!(shown_commands(MESH_CHAPTER), 4);
+    assert_eq!(shown_commands(MESH_CHAPTER), 5);
 }
 
 const FRAME: &str = "examples/closed-frame.json";
@@ -172,6 +172,41 @@ fn a_warm_up_on_a_mesh() {
             "{error}"
         );
     }
+}
+
+/// A device with a cavity goes through `check` and `warm-up` on its mesh. The book shows its budget.
+#[test]
+fn a_closed_housing_on_a_mesh() {
+    let text = include_str!("../../../examples/closed-housing-full-power.json");
+    let mut scenario: Value = serde_json::from_str(text).unwrap();
+    scenario["history"]["times"] = serde_json::json!([0.0, 1.0]);
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("closed-housing-start.json");
+    std::fs::write(&path, scenario.to_string()).unwrap();
+    let files = ["examples/closed-housing.json", path.to_str().unwrap()];
+    let on_mesh = [
+        "--mesh",
+        "examples/closed-housing.msh",
+        "--mesh-map",
+        "examples/closed-housing-map.json",
+    ];
+
+    let text = printed(&[&["check"], &files[..1], &on_mesh].concat());
+    assert!(
+        text.contains("All volumes and areas are within 5 % of the description."),
+        "{text}"
+    );
+    assert!(!text.contains("Warning"), "{text}");
+
+    let text = printed(&[&["warm-up"], &files[..], &on_mesh, &["--json"]].concat());
+    let report: Value = serde_json::from_str(&text).unwrap();
+    let depth = |bias: &Value| bias["worst"][2].as_f64().unwrap();
+    // It was calibrated in the state in which it starts.
+    let steps = &report["steps"];
+    assert!(depth(&steps[0]["bias"]).abs() < 1e-9);
+    // The board gets longer before the housing does, and turns the cameras the other way than in the end.
+    let (soon, settled) = (depth(&steps[1]["bias"]), depth(&report["settled"]));
+    println!("after 1 s {soon:e} m, settled {settled:e} m");
+    assert!(soon > 1e-7 && settled < -5e-5, "{soon:e} {settled:e}");
 }
 
 /// Every value of a material in the examples on a mesh has a source.

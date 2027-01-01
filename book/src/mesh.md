@@ -347,7 +347,83 @@ Each makes about one half. Without the mesh, the plate has one temperature and e
 **How fine must the mesh be?** This one has 29 454 nodes. From 41 000 to 126 000 nodes, the error goes steadily from −1.51 to −1.60 mm and still changes a little. The coarse mesh is nearer to the end of this row than it deserves. Take its result as good to several per cent, far less than the interval
 (*computed here*).
 
-**What is missing?** The holes of the box: air can pass through three slots in a wall and a hole in the cover. And the air inside: it would carry a part of the heat from the plate and the cameras to the walls, and radiation another part. A [cavity](heat.md#cavities) describes both, but this example has none. Here everything inside gives heat only through its contacts, so the plate is too warm. The polycarbonate of the window is not there either, neither for the heat nor for the light.
+**What is missing?** The holes of the box: air can pass through three slots in a wall and a hole in the cover. And the air inside: it would carry a part of the heat from the plate and the cameras to the walls, and radiation another part. A [cavity](heat.md#cavities) describes both, but this example has none; the [next one](#try-it-a-board-in-a-closed-housing) does. Here everything inside gives heat only through its contacts, so the plate is too warm. The polycarbonate of the window is not there either, neither for the heat nor for the light.
+
+## Try it: a board in a closed housing
+
+Many cameras are built like this: a warm circuit board on spacers in a closed housing. Our example is a tray of aluminium, 180 mm × 70 mm × 60 mm with walls of 3 mm. A lid closes its back and carries the board on four
+steel spacers, 15 mm away from the lid. Two camera blocks sit behind the front wall, 120 mm apart. `examples/closed-housing.geo` is the drawing, and Gmsh makes the mesh from it:
+
+```text
+gmsh -3 examples/closed-housing.geo -o examples/closed-housing.msh
+```
+
+The cameras look through two openings in the front wall. Each block closes its opening from inside, so the air inside stays there. Lenses and windows are not in the model: no heat passes through the openings, and no glass bends the light.
+
+The description has one [cavity](manifest.md#cavities) with 15 surfaces: front wall, lid, both sides of the board, spacers, cameras and the four side walls. Each side wall has a warmer and a colder end and therefore two nodes, so its two surfaces share a
+`wall`. At calibration the electronics on the board took 2 W. Now they take 6 W:
+
+```console
+$ thermo-vision budget examples/closed-housing.json examples/closed-housing-full-power.json \
+  --mesh examples/closed-housing.msh --mesh-map examples/closed-housing-map.json --samples 0
+Closed housing with its electronics at 6 W instead of 2 W
+
+Error along z in µm, measured minus true, at the point with the largest error, (0.090, 0.100, 0.600) m
+
+  load            change  rotation  translation  focal length  principal point  tilt    sum
+  electronics    +4.00 W     +63.2        -87.4         -35.5             -0.2   0.0  -59.8
+  ambient         0.00 K       0.0          0.0           0.0              0.0   0.0    0.0
+  camera_left     0.00 W       0.0          0.0           0.0              0.0   0.0    0.0
+  camera_right    0.00 W       0.0          0.0           0.0              0.0   0.0    0.0
+  linear total               +63.2        -87.4         -35.5             -0.2   0.0  -59.8
+  full model                                                                          -61.0
+  linear − full                                                                        +1.2
+...
+```
+
+**What does the cavity change?** The same device with other assumptions about the inside. The error is the largest one along z, and the network has the same description without the mesh (*computed here*):
+
+| Inside of the housing | Board above the room | Error on the mesh | Error with the network |
+|---|---|---|---|
+| One cavity, as in the example | 41.4 K | −61 µm | −143 µm |
+| Two cavities, closed by the board | 40.4 K | −43 µm | −96 µm |
+| No exchange inside | 139.9 K | +770 µm | +209 µm |
+| Inner surfaces face the room | 24.7 K | +151 µm | +50 µm |
+
+To repeat this, change the description. For the second row, replace the node `inside` by one cavity behind the board, with 165 cm³, and one in front of it, with 416 cm³. The surfaces `lid_inside`, `board_back`, `spacers_inside` and the four that end in `_back_inside` face the first one, the other inner surfaces the second one, and no surface needs a
+`wall` any more. For the third row, remove the node, its surfaces, and their places in the map. For the fourth, remove the node and every `to` and `wall`.
+
+**Why do they differ?** With a cavity, only about 1.5 of the 6 W leave the board through the spacers. The air and the radiation take the rest to all walls, so lid and front wall get equally warm. The housing gets longer as a whole, and the larger distance between the cameras makes most of the error, which is negative. Without any exchange, all 6 W go through the spacers into the lid. The board
+then has 163 °C, which says more about the model than about the device. The lid gets warmer than the front wall, and the housing bends. Surfaces that face the room send the heat past the walls: the housing gets 3 K warmer than the room instead of 13 K, so it hardly gets longer, and the
+board stays too cold. Both mistakes even change the sign of the error.
+
+**The board pushes.** When it gets longer, it pushes the spacers apart and bends the lid, and the housing with it. A board that is a thousand times softer cannot do that. The error on the mesh is then −141 µm, and at no point of the volume more than 4 µm
+from that of the network, which does not know this push. So with the cavity the push makes up to 101 µm, and without any exchange it makes most of the error. There the model goes too far: the board would push with about 350 N, but a thin board like this one bows aside at 150 to 600 N, depending on how its ends are held, and then pushes less. So read +770 µm as "much too large", not as a number. With the cavity the force is about 60 N (*estimates by hand*). On the mesh, the board is glued to its spacers. Real screws [may slip](deformation.md#how-the-parts-are-held),
+and then the truth lies somewhere between the two.
+
+**How much does the weak point of the model matter?** The board hides the front wall from the lid, but the model lets them [radiate to each other](heat.md#cavities). If the board closed the space behind it, there would be two cavities and no such radiation, but also no air that
+passes the edges of the board. We expect the real housing between these two (*hypothesis*). The board differs by 1 K only. The error differs by up to 49 µm at one point of the volume. This is nearly as much as the error itself, but at most a quarter or so of what the other two rows change. So this device is good to some ten micrometres at best, and a smaller error is no reason for trust.
+
+**What to measure first?** The interval goes from −103 to −22 µm, and the program says that its ends are only an estimate here. The change of the focal length of the left lens with temperature causes 42 % of its variance. It is assumed here, because the design of the lens is unknown. So measure it on the lens. Next comes the contact between
+lid and tray with 9 %. Neither the push of the board nor the choice between one and two cavities is in the interval.
+
+**The largest error comes early.** The scenario has a `history`, so `warm-up` with the same files follows the device from its calibration on. In the corner (0.000, −0.100, 1.000) m, where the error gets largest (*computed here*):
+
+| Time | 1 min | 5 min | 10 min | 30 min | 1 h | settled |
+|---|---|---|---|---|---|---|
+| Error along z | +70 µm | +148 µm | +96 µm | −12 µm | −37 µm | −39 µm |
+
+What bends the housing is fast: the board gets warm and long within minutes, and the lid gets warm before the front wall. What makes the error negative is slow: the whole housing gets longer, and with it the distance between the cameras. In the network, which has no push, the error along z also
+begins positive, with +40 µm after 5 minutes. Who looks at the settled state alone misses the largest error.
+
+**Do mesh and network agree?** Yes, where both describe the same thing. All temperatures agree to 1 K, the walls to 0.05 K and the air to 0.15 K. The board of the network is 0.6 K too warm, its spacers are 0.9 K and its cameras 0.3 K too cold. Estimates by hand give 0.5, 0.8 and 0.3 K for what one temperature per node
+leaves out: how the heat spreads in the board on its way to the corners, in the lid around the spacers, and in the front wall around a camera. The network needs nodes of their own for the corners of the board and for both ends of the spacers.
+With a single node for the spacers, it would forget their own resistance, and nothing would warn. It does warn that the walls and the board are long for one node.
+
+**How fine must the mesh be?** This one has 10 000 nodes. With 70 000 nodes the error is −66 µm instead of −61, and without any exchange 706 µm instead of 770. The temperature of the board changes by less than 0.1 K in the first case. So the push of the board
+needs the fine mesh, not the heat. With a board that cannot push, both meshes differ by 1 µm.
+
+**What is missing?** The model has one conductivity for the board, that [along it](data.md#what-the-ranges-mean). Across it, the board conducts much worse, so its middle is about 0.6 K warmer than its surfaces. The electronics heat all of the board alike, and a real one has warm and cold places.
 
 ## What supports it
 
@@ -371,6 +447,9 @@ These cases run as tests (*computed here*):
 | The same plates over time, with a jump of the room | Runge–Kutta steps of 0.1 s for both plates and the air | 0.12 mK of 107 K |
 | Five bodies with two cavities, natural convection, a divided lid: settled, response | the network | 17 µK of 227 K, 23 µK/W of 416 K/W |
 | The same over time, with a jump of the room and changing powers | the network | 0.3 mK of 69 K |
+| The [closed housing](#try-it-a-board-in-a-closed-housing) with one and with two cavities, settled: nodes of the network, each with one temperature | the network | 0.9 K of 41 K, as estimated by hand |
+| The same: errors along z, with a board that cannot push on the lid | the network | 3 µm of 143 µm |
+| The same: heat of the sources and heat into the room, from the mean temperatures of the outer surfaces | each other | below 10⁻⁴ |
 | Two plates of nearly one temperature over time, natural convection, in a room that gets warmer at once or by 10 K/h, or heated alike | Runge–Kutta steps of 0.2 s for both plates and the air | 1.2 mK of 24 K |
 | Housing of bare metal with two boards, natural convection, settled | the network | 2 µK of 196 K |
 | Cavity in a housing that hardly loses heat, film 10⁻⁵ to 3·10⁻³ W/(m²K), settled | closed form for the outer wall | 0.05 mK of 0.1 K, 6 µK of 20 K; 2 of 45 cases end with an error |
