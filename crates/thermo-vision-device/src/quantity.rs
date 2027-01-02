@@ -48,7 +48,7 @@ impl Quantity {
 
     /// Signed distance of a number from the median, for a lognormal quantity in the logarithm.
     #[must_use]
-    pub fn distance(&self, number: f64) -> f64 {
+    fn distance(&self, number: f64) -> f64 {
         match self.distribution {
             // Zero and what is below it are infinitely far away.
             Distribution::Lognormal => libm::log(number.max(0.0) / self.value),

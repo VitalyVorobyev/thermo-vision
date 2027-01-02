@@ -45,12 +45,6 @@ pub(crate) fn assumed_inputs(device: &Device, moment: Moment) -> Vec<AssumedInpu
     inputs.collect()
 }
 
-/// Whether a quantity can change temperatures and motions of a device that has settled. The cameras only use the result, each with the
-/// material of its sensor. A model need not compute the others.
-pub(crate) fn acts_on_response(manifest: &Manifest, place: &str) -> bool {
-    !place.starts_with("cameras[") && !is_capacity(place) && is_in(&of_body(manifest), place)
-}
-
 /// Heat capacities only matter for the way to a settled state.
 fn is_capacity(place: &str) -> bool {
     let ends = [".density", ".specific_heat", ".capacity"];

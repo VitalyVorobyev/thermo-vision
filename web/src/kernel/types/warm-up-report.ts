@@ -158,7 +158,7 @@ valid: [number, number]
  */
 export interface WarmUpReport {
 /**
- * `None` if it was not asked for, or if there is none because the device was computed on a mesh.
+ * `None` if it was not asked for.
  */
 uncertainty: (WarmUpUncertainty | null)
 warm_up: WarmUp
@@ -181,6 +181,10 @@ export interface WarmUpUncertainty {
  */
 failed: number
 /**
+ * How good the fast model is that computed the samples, see `Self::of_models`. `None` if they come from the same model as the warm-up.
+ */
+fast_model: (FastModelCheck | null)
+/**
  * What went wrong in the first of them.
  */
 first_failure: (string | null)
@@ -202,6 +206,54 @@ settled: UncertainBias
  * The error there at each time of the history.
  */
 steps: UncertainStep[]
+}
+/**
+ * How good the fast model of an interval is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels.
+ * Over time, they are the largest ones of all times and the settled state. No interval contains them.
+ */
+export interface FastModelCheck {
+/**
+ * Number of random devices for which both models were compared. They are not among the samples.
+ */
+checked: number
+/**
+ * True if the intervals deserve no trust without a closer look. This is so if one of these holds:
+ * 
+ * - One of the errors above exceeds 0.05 of the width of the interval of its number, over time of the widest one. An interval at a single
+ *   time can be much narrower, so compare it with the errors.
+ * - Only one of the two models has a result for some device.
+ * - No device was checked.
+ */
+doubtful: boolean
+estimate: StereoBias
+/**
+ * Number of further random devices for which only one of the two models has a result.
+ */
+failed: number
+/**
+ * What went wrong in the first of them.
+ */
+first_failure: (string | null)
+largest_difference: StereoBias
+nominal_difference: StereoBias
+}
+/**
+ * The error of one measured point.
+ */
+export interface StereoBias {
+/**
+ * What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
+ * calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
+ * the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
+ */
+epipolar_error: number
+/**
+ * Measured minus true position in metres, in the axes of the measurement frame.
+ * 
+ * @minItems 3
+ * @maxItems 3
+ */
+position: [number, number, number]
 }
 /**
  * The largest error there among the times of the history and the settled state, for each number by itself: magnitudes without a
@@ -440,24 +492,6 @@ worst: [number, number, number]
  * several that are equal but for rounding.
  */
 worst_point: number
-}
-/**
- * The error of one measured point.
- */
-export interface StereoBias {
-/**
- * What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
- * calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
- * the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
- */
-epipolar_error: number
-/**
- * Measured minus true position in metres, in the axes of the measurement frame.
- * 
- * @minItems 3
- * @maxItems 3
- */
-position: [number, number, number]
 }
 /**
  * The error at one time of a warm-up.

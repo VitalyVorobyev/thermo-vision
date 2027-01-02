@@ -3,12 +3,18 @@
 //!
 //! The whole mesh takes minutes for these devices. So its results are in `small_model/`, and one of them is computed again here. This makes all of them again:
 //!
-//! `cargo test --release -p thermo-vision-cli --test small_model -- --ignored`
+//! `cargo test --release -p thermo-vision-cli --test small_model -- --ignored make_the_stored_results`
+//!
+//! The intervals that follow from the small model are compared with devices on the whole mesh too. The long comparison is
+//!
+//! `cargo test --release -p thermo-vision-cli --test small_model -- --ignored --nocapture intervals_from_the_whole_mesh`
 //!
 //! No device here was looked at while the small model was made: its fields, options and equations were chosen with other seeds.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use nalgebra::Vector6;
@@ -17,7 +23,9 @@ use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
 use thermo_vision_fem::{Estimate, MeshMap, MeshedDevice, MeshedModel, SmallModel, SmallOptions};
 use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
-use thermo_vision_study::{Scenario, WarmUp, random_device};
+use thermo_vision_study::{
+    Sampling, Scenario, StudyError, TwoModels, WarmUp, WarmUpUncertainty, random_device,
+};
 
 /// The devices are the first ones from this seed on whose cameras the library accepts.
 const FIRST_SEED: u64 = 201;
@@ -195,24 +203,7 @@ fn random_devices_of_both_examples() {
                 let all = all.chain(&response.reference_temperatures);
                 all.copied().collect::<Vec<f64>>()
             };
-            let course = PredictionOverTime::new(
-                full.course
-                    .iter()
-                    .map(|state| state.temperatures.clone())
-                    .collect(),
-                full.course.iter().map(State::motions).collect(),
-                vec![],
-            );
-            let settled = Prediction::new(
-                full.settled.temperatures.clone(),
-                full.settled.motions(),
-                vec![],
-            );
-            let response = ThermalResponse {
-                reference_temperatures: full.reference.clone(),
-                ..found.best.0.clone()
-            };
-            let expected = (response, settled, course);
+            let expected = full.course(&found.best.0);
 
             let [best, rough, full] = [&found.best, &found.rough, &expected].map(depths);
             let size = full
@@ -238,6 +229,171 @@ fn random_devices_of_both_examples() {
         errors.sort_by(f64::total_cmp);
         let worst_kelvin = kelvins.iter().copied().fold(0.0, f64::max);
         println!("{}: {errors:.3?} %, {worst_kelvin:.1} mK", example.name);
+    }
+}
+
+/// Position of the point of an interval among the depths of a device at one time, and their number.
+fn reported_point(example: &Example, nominal: &Course) -> (usize, usize) {
+    let (response, settled, course) = nominal.clone();
+    let warm_up = WarmUp::of_course(
+        &example.device,
+        &example.scenario,
+        &response,
+        settled,
+        course,
+    );
+    let warm_up = warm_up.expect("the example is good");
+    (warm_up.worst_point, warm_up.points.len())
+}
+
+impl Full {
+    /// The response belongs to the same device. Its influence of single loads does not matter here.
+    fn course(&self, like: &ThermalResponse) -> Course {
+        let temperatures = self.course.iter().map(|state| state.temperatures.clone());
+        let motions = self.course.iter().map(State::motions);
+        let course = PredictionOverTime::new(temperatures.collect(), motions.collect(), vec![]);
+        let settled = self.settled.temperatures.clone();
+        let response = ThermalResponse {
+            reference_temperatures: self.reference.clone(),
+            ..like.clone()
+        };
+        (
+            response,
+            Prediction::new(settled, self.settled.motions(), vec![]),
+            course,
+        )
+    }
+}
+
+/// The devices of the whole mesh lie in the intervals of the small model, and fill them.
+#[test]
+fn a_few_devices_in_the_intervals() {
+    let [example, _] = Example::both();
+    let small = example.small();
+    let fast = |device: &Device| {
+        let Estimate { best, rough } = example.course(&small, device);
+        Ok([best, rough])
+    };
+    let nominal = example.course(&small, &example.device).best;
+    let (point, points) = reported_point(&example, &nominal);
+    let models = TwoModels {
+        nominal,
+        fast,
+        slow: |_: &Device| -> Result<Course, StudyError> { unreachable!("nothing is checked") },
+        checks: 0,
+        fast_at_once: thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
+        slow_at_once: NonZeroUsize::MIN,
+    };
+    let few = Sampling {
+        samples: 150,
+        seed: 1,
+    };
+    let found =
+        WarmUpUncertainty::of_models(&example.device, &example.scenario, few, &models).unwrap();
+
+    let all = example.read_stored();
+    let depths = all.iter().map(|(seed, full)| {
+        let device = random_device(&example.device, *seed).unwrap();
+        let (response, settled, course) = full.course(&example.course(&small, &device).best.0);
+        example
+            .depths(&device, &response, settled, course)
+            .expect("the device was accepted before")
+    });
+    let depths: Vec<Vec<f64>> = depths.collect();
+    let states = found.steps.iter().map(|step| &step.bias);
+    for (at, bias) in states.chain([&found.settled]).enumerate() {
+        let [low, high] = bias.position[2].interval;
+        let mut there: Vec<f64> = depths.iter().map(|all| all[at * points + point]).collect();
+        there.sort_by(f64::total_cmp);
+        let inside = there.iter().filter(|&&one| low <= one && one <= high);
+        let inside = inside.count();
+        let spread = (there[DEVICES - 1] - there[0]) / (high - low);
+        println!("state {at}: {inside} of {DEVICES} inside, they cover {spread:.2} of the width");
+        // Each device is inside with a probability of 95 %, so more than two are outside in 0.6 % of all cases. The range of eight normal numbers
+        // is 2.8 standard deviations on average, 0.7 of the width, and less than 0.3 or more than 1.35 in 1 % of all cases.
+        assert!(inside >= DEVICES - 2);
+        assert!(0.3 < spread && spread < 1.35, "{spread}");
+    }
+}
+
+/// The part `p` of the distribution lies below it, as in the intervals of the library.
+fn quantile(sorted: &[f64], p: f64) -> f64 {
+    let rank = p * (sorted.len() + 1) as f64;
+    let (below, part) = (rank.floor() as usize, rank.fract());
+    sorted[below - 1] + part * (sorted[below] - sorted[below - 1])
+}
+
+/// The same random devices by both models: how far the ends of the intervals of the depth are apart. Over time for the closed frame, and settled for both.
+#[test]
+#[ignore = "takes half an hour or more"]
+fn intervals_from_the_whole_mesh() {
+    const FIRST: u64 = 5000;
+    const SEEDS: usize = 160;
+    const AT_ONCE: usize = 4;
+    for (example, over_time) in Example::both().iter().zip([true, false]) {
+        let small = example.small();
+        let times = if over_time { example.times().len() } else { 0 };
+        let nominal = example.course(&small, &example.device).best;
+        let (point, points) = reported_point(example, &nominal);
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut found = vec![];
+            while let Some(seed) = (FIRST..)
+                .take(SEEDS)
+                .nth(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let device = random_device(&example.device, seed).unwrap();
+                let fast = example.course(&small, &device).best;
+                let Some(fast_depths) =
+                    example.depths(&device, &fast.0, fast.1.clone(), fast.2.clone())
+                else {
+                    continue;
+                };
+                let slow = example.full(&device, times);
+                // What was not computed is not compared.
+                let (response, settled, mut course) = slow.course(&fast.0);
+                for at in times..example.times().len() {
+                    course.temperatures.push(fast.2.temperatures[at].clone());
+                    course.motions.push(fast.2.motions[at].clone());
+                }
+                let slow_depths = example.depths(&device, &response, settled, course);
+                let slow_depths = slow_depths.expect("its cameras are possible");
+                found.push((seed, fast_depths, slow_depths));
+            }
+            found
+        };
+        let mut all: Vec<_> = thread::scope(|scope| {
+            let workers: Vec<_> = (0..AT_ONCE).map(|_| scope.spawn(work)).collect();
+            let found = workers.into_iter().flat_map(|it| it.join().unwrap());
+            found.collect()
+        });
+        all.sort_by_key(|(seed, ..)| *seed);
+        let last = example.times().len();
+        for at in (0..times).chain([last]) {
+            let pick = |depths: &[f64]| depths[at * points + point];
+            let (mut fast, mut slow): (Vec<f64>, Vec<f64>) = (all.iter())
+                .map(|(_, fast, slow)| (pick(fast), pick(slow)))
+                .unzip();
+            let single = largest(&fast, &slow);
+            fast.sort_by(f64::total_cmp);
+            slow.sort_by(f64::total_cmp);
+            let [fast, slow] =
+                [fast, slow].map(|all| [0.025, 0.975].map(|p| 1e6 * quantile(&all, p)));
+            let width = slow[1] - slow[0];
+            let off = largest(&fast, &slow) / width;
+            println!(
+                "{} {}: {} devices, small {fast:.2?}, mesh {slow:.2?} µm; ends {:.3} %, one device {:.3} % of the width",
+                example.name,
+                example
+                    .times()
+                    .get(at)
+                    .map_or("settled".to_owned(), |time| format!("{time} s")),
+                all.len(),
+                100.0 * off,
+                1e8 * single / width,
+            );
+            assert!(off < 0.01);
+        }
     }
 }
 

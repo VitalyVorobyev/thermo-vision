@@ -93,7 +93,7 @@ impl WarmUp {
         let course = model.full_over_time(&history, times(scenario))?;
         let response = model.response();
         Self::of_states(
-            device, scenario, &question, response, settled, course, point,
+            device, scenario, &question, response, &settled, &course, point,
         )
     }
 
@@ -114,6 +114,18 @@ impl WarmUp {
         settled: Prediction,
         course: PredictionOverTime,
     ) -> Result<Self, StudyError> {
+        Self::of_course_at(device, scenario, response, &settled, &course, None)
+    }
+
+    /// As [`Self::of_course`], for the volume of the scenario or for one `point`.
+    pub(crate) fn of_course_at(
+        device: &Device,
+        scenario: &Scenario,
+        response: &ThermalResponse,
+        settled: &Prediction,
+        course: &PredictionOverTime,
+        point: Option<Point3<f64>>,
+    ) -> Result<Self, StudyError> {
         let question = Question::new(device, scenario)?;
         if scenario.history.is_none() {
             return Err(StudyError::NoHistory);
@@ -130,7 +142,9 @@ impl WarmUp {
                 });
             }
         }
-        Self::of_states(device, scenario, &question, response, settled, course, None)
+        Self::of_states(
+            device, scenario, &question, response, settled, course, point,
+        )
     }
 
     fn of_states(
@@ -138,8 +152,8 @@ impl WarmUp {
         scenario: &Scenario,
         question: &Question<'_>,
         response: &ThermalResponse,
-        settled: Prediction,
-        course: PredictionOverTime,
+        settled: &Prediction,
+        course: &PredictionOverTime,
         point: Option<Point3<f64>>,
     ) -> Result<Self, StudyError> {
         let rig = RigModel::new(device, response)?;
@@ -175,7 +189,8 @@ impl WarmUp {
         let worst_point = worst.worst_point;
 
         let warnings = response.warnings.iter().cloned();
-        let warnings = warnings.chain(settled.warnings).chain(course.warnings);
+        let warnings = warnings.chain(settled.warnings.iter().cloned());
+        let warnings = warnings.chain(course.warnings.iter().cloned());
         Ok(Self {
             points,
             unseen_points,

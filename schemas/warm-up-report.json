@@ -80,6 +80,54 @@
       ],
       "type": "object"
     },
+    "FastModelCheck": {
+      "description": "How good the fast model of an interval is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels.\nOver time, they are the largest ones of all times and the settled state. No interval contains them.",
+      "properties": {
+        "checked": {
+          "description": "Number of random devices for which both models were compared. They are not among the samples.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doubtful": {
+          "description": "True if the intervals deserve no trust without a closer look. This is so if one of these holds:\n\n- One of the errors above exceeds 0.05 of the width of the interval of its number, over time of the widest one. An interval at a single\n  time can be much narrower, so compare it with the errors.\n- Only one of the two models has a result for some device.\n- No device was checked.",
+          "type": "boolean"
+        },
+        "estimate": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "What the fast model estimates as its own error, for the samples: 97.5 % of them have a smaller one. What is beyond cannot move an end of\nan interval far."
+        },
+        "failed": {
+          "description": "Number of further random devices for which only one of the two models has a result.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "largest_difference": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "The largest difference between both models for one of these devices. Zero if nothing was checked."
+        },
+        "nominal_difference": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "Difference between both models for the nominal device. The nominal numbers are those of the slow model and the samples those of the fast\none, so the intervals are shifted by this against the nominal numbers."
+        }
+      },
+      "required": [
+        "nominal_difference",
+        "checked",
+        "largest_difference",
+        "estimate",
+        "failed",
+        "first_failure",
+        "doubtful"
+      ],
+      "type": "object"
+    },
     "InputShare": {
       "description": "What the uncertainty of one input does to a number.",
       "properties": {
@@ -476,6 +524,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "fast_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FastModelCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How good the fast model is that computed the samples, see `Self::of_models`. `None` if they come from the same model as the warm-up."
+        },
         "first_failure": {
           "description": "What went wrong in the first of them.",
           "type": [
@@ -531,7 +590,8 @@
         "non_repeatable",
         "sampling",
         "failed",
-        "first_failure"
+        "first_failure",
+        "fast_model"
       ],
       "type": "object"
     },
@@ -834,7 +894,7 @@
           "type": "null"
         }
       ],
-      "description": "`None` if it was not asked for, or if there is none because the device was computed on a mesh."
+      "description": "`None` if it was not asked for."
     },
     "warm_up": {
       "$ref": "#/$defs/WarmUp",

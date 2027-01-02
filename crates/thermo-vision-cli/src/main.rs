@@ -6,10 +6,8 @@
 use std::error::Error;
 use std::fmt::Display;
 use std::io::{self, Write};
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::thread;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
@@ -92,10 +90,9 @@ enum Command {
     WarmUp {
         #[command(flatten)]
         question: Question,
-        /// Number of random devices for the intervals that follow from the ranges of the inputs, at least 146; 0 leaves them out. On a mesh
-        /// there are none [default: 1000]
-        #[arg(long, value_parser = clap::value_parser!(u32).range(..=1_000_000))]
-        samples: Option<u32>,
+        /// Number of random devices for the intervals that follow from the ranges of the inputs, at least 146; 0 leaves them out
+        #[arg(long, default_value_t = Sampling::default().samples, value_parser = clap::value_parser!(u32).range(..=1_000_000))]
+        samples: u32,
         #[command(flatten)]
         mesh: MeshFiles,
     },
@@ -163,9 +160,6 @@ struct Trial {
 
 /// States that are looked at in each run.
 const STATES: u32 = 8;
-
-/// Random devices that are computed on the mesh to check the interpolation between the others.
-const CHECKS: u32 = 8;
 
 fn range(text: &str) -> std::result::Result<[f64; 2], String> {
     let numbers: Vec<f64> = text
@@ -271,7 +265,9 @@ fn run(command: &Command) -> Result<String> {
                         if scenario.history.is_some() {
                             in_file(path, mesh.check_history(&known, &scenario))?;
                         }
-                        in_file(path, mesh.budget(&known, &scenario))?.1
+                        let found = in_file(path, mesh.settled(&known, &scenario, false))?;
+                        in_file(path, mesh.budget(&known, &scenario, &found.answer))?;
+                        found.report
                     }
                 };
                 text += &text::mesh(&report);
@@ -326,9 +322,10 @@ fn run(command: &Command) -> Result<String> {
             mesh,
         } => {
             let (device, scenario) = question.read()?;
+            let sampling = question.sampling(*samples)?;
             let (result, mesh) = match mesh.read()? {
-                Some(mesh) => question.budget_on(&mesh, &device, &scenario, *samples)?,
-                None => (question.budget(&device, &scenario, *samples)?, None),
+                Some(mesh) => question.budget_on(&mesh, &device, &scenario, sampling)?,
+                None => (question.budget(&device, &scenario, sampling)?, None),
             };
             if question.json {
                 to_json(&WithMesh { result, mesh })
@@ -343,24 +340,15 @@ fn run(command: &Command) -> Result<String> {
             mesh,
         } => {
             let (device, scenario) = question.read()?;
-            let (result, mesh) = if let Some(mesh) = mesh.read()? {
-                // Before the mesh is computed for minutes.
-                if samples.is_some_and(|samples| samples > 0) {
-                    return Err(
-                        "--samples: a warm-up on a mesh has no interval; leave the option out"
-                            .into(),
-                    );
-                }
-                let (warm_up, report) = question.named(mesh.warm_up(&device, &scenario))?;
-                (WarmUpReport::new(warm_up, None), Some(report))
-            } else {
-                let samples = samples.unwrap_or(Sampling::default().samples);
-                (question.warm_up(&device, &scenario, samples)?, None)
+            let sampling = question.sampling(*samples)?;
+            let (result, mesh) = match mesh.read()? {
+                Some(mesh) => question.warm_up_on(&mesh, &device, &scenario, sampling)?,
+                None => (question.warm_up(&device, &scenario, sampling)?, None),
             };
             if question.json {
                 to_json(&WithMesh { result, mesh })
             } else {
-                let text = text::warm_up(&scenario.name, &result, question.axis, mesh.is_some());
+                let text = text::warm_up(&scenario.name, &result, question.axis);
                 Ok(text + &mesh.as_ref().map(text::mesh).unwrap_or_default())
             }
         }
@@ -384,21 +372,27 @@ impl Question {
         Ok((device, scenario))
     }
 
-    fn budget(&self, device: &Device, scenario: &Scenario, samples: u32) -> Result<BudgetReport> {
+    fn budget(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Option<Sampling>,
+    ) -> Result<BudgetReport> {
         let budget = self.named(Budget::new(device, scenario))?;
-        let uncertainty = self.uncertainty(samples, |sampling| {
-            BudgetUncertainty::new(device, scenario, sampling)
-        })?;
-        Ok(BudgetReport::new(budget, uncertainty))
+        let uncertainty = sampling.map(|it| BudgetUncertainty::new(device, scenario, it));
+        Ok(BudgetReport::new(budget, self.uncertainty(uncertainty)?))
     }
 
-    fn warm_up(&self, device: &Device, scenario: &Scenario, samples: u32) -> Result<WarmUpReport> {
+    fn warm_up(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Option<Sampling>,
+    ) -> Result<WarmUpReport> {
         let warm_up = self.named(WarmUp::new(device, scenario))?;
-        let at_once = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
-        let uncertainty = self.uncertainty(samples, |sampling| {
-            WarmUpUncertainty::new(device, scenario, sampling, at_once)
-        })?;
-        Ok(WarmUpReport::new(warm_up, uncertainty))
+        let uncertainty =
+            sampling.map(|it| WarmUpUncertainty::new(device, scenario, it, mesh::processors()));
+        Ok(WarmUpReport::new(warm_up, self.uncertainty(uncertainty)?))
     }
 
     /// The budget of the device on a mesh.
@@ -407,38 +401,60 @@ impl Question {
         mesh: &OnMesh,
         device: &Device,
         scenario: &Scenario,
-        samples: u32,
+        sampling: Option<Sampling>,
     ) -> Result<(BudgetReport, Option<MeshReport>)> {
-        let progress = Progress::new();
-        let (budget, report, at_once) = self.named(mesh.budget(device, scenario))?;
-        progress.device();
-        let uncertainty = self.uncertainty(samples, |sampling| {
-            BudgetUncertainty::of_model(device, scenario, sampling, CHECKS, at_once, |device| {
-                let found = mesh.state(device, scenario)?;
-                progress.device();
-                Ok((found.response, found.full))
-            })
+        let progress = Progress::new(1 + sampling.map_or(0, |_| mesh::CHECKS));
+        let found = self.named(mesh.settled(device, scenario, sampling.is_some()))?;
+        progress.on_mesh();
+        let budget = self.named(mesh.budget(device, scenario, &found.answer))?;
+        let uncertainty = sampling.zip(found.small.as_ref()).map(|(sampling, small)| {
+            mesh.budget_interval(device, scenario, sampling, &found, small, &progress)
         });
-        progress.end();
-        Ok((BudgetReport::new(budget, uncertainty?), Some(report)))
+        let report = BudgetReport::new(budget, self.uncertainty(uncertainty)?);
+        Ok((report, Some(found.report)))
     }
 
-    fn uncertainty<U>(
+    /// The warm-up of the device on a mesh.
+    fn warm_up_on(
         &self,
-        samples: u32,
-        compute: impl FnOnce(Sampling) -> std::result::Result<U, PropagationError<StudyError>>,
-    ) -> Result<Option<U>> {
+        mesh: &OnMesh,
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Option<Sampling>,
+    ) -> Result<(WarmUpReport, Option<MeshReport>)> {
+        let progress = Progress::new(1 + sampling.map_or(0, |_| mesh::CHECKS_OVER_TIME));
+        let found = self.named(mesh.course(device, scenario, sampling.is_some()))?;
+        progress.on_mesh();
+        let warm_up = self.named(mesh.warm_up(device, scenario, &found.answer))?;
+        let uncertainty = sampling.zip(found.small.as_ref()).map(|(sampling, small)| {
+            mesh.warm_up_interval(device, scenario, sampling, &found, small, &progress)
+        });
+        let report = WarmUpReport::new(warm_up, self.uncertainty(uncertainty)?);
+        Ok((report, Some(found.report)))
+    }
+
+    /// How many random devices to compute, or `None` for 0. An impossible number is refused here, before a mesh is computed for minutes.
+    fn sampling(&self, samples: u32) -> Result<Option<Sampling>> {
+        let sampling = Sampling {
+            samples,
+            ..Sampling::default()
+        };
         if samples == 0 {
             return Ok(None);
         }
-        let uncertainty = compute(Sampling {
-            samples,
-            ..Sampling::default()
-        });
-        let uncertainty = uncertainty.map_err(|error| {
+        let checked = sampling.check().map_err(PropagationError::Sampling);
+        self.uncertainty(Some(checked.map(|()| sampling)))
+    }
+
+    /// The uncertainty, if it was asked for.
+    fn uncertainty<U>(
+        &self,
+        found: Option<std::result::Result<U, PropagationError<StudyError>>>,
+    ) -> Result<Option<U>> {
+        let found = found.transpose().map_err(|error| {
             format!("no uncertainty: {error}; `--samples 0` gives the result without it")
         });
-        self.named(uncertainty).map(Some)
+        self.named(found)
     }
 
     /// The reason can be in either file.
