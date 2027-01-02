@@ -27,6 +27,8 @@ export function inWords(warning: Warning | OpticsWarning): string {
       return `Part ${warning.part} has no node, so the heat that it stores is missing${warning.capacity === null ? "" : ` (${warning.capacity.toFixed(1)} J/K)`}.`;
     case "heat_not_in_mesh":
       return `${warning.element === "part" ? "Part" : "Node"} ${warning.id} is not in the mesh, so the heat that it stores is missing${warning.capacity === null ? "" : ` (${warning.capacity.toFixed(1)} J/K)`}.`;
+    case "hold_not_used":
+      return `Coupling ${warning.coupling}: how this joint holds its parts is not taken into account. Here no joint forces a part.`;
     case "heated_lens":
       return `Camera ${warning.camera}: source ${warning.source} heats the lens on one side or at its edge, which is not in the model.`;
   }

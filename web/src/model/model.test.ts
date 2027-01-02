@@ -188,6 +188,18 @@ test("a cavity needs the third version, and no thermometer", () => {
   expect(inItsVersion({ ...device, thermal: { ...device.thermal, couplings } }).version).toBe(3);
 });
 
+test("a joint that gives way needs the fourth version", () => {
+  const withHolds = (holds: unknown) => {
+    const couplings = device.thermal.couplings.map((coupling) =>
+      coupling.id === "mount_left" ? { ...coupling, holds } : coupling,
+    ) as Manifest["thermal"]["couplings"];
+    return inItsVersion({ ...device, thermal: { ...device.thermal, couplings } });
+  };
+  expect(withHolds({ kind: "sliding" }).version).toBe(4);
+  // Switched off again.
+  expect(withHolds(null).version).toBe(device.version);
+});
+
 test("each number of thermometers has its set, and another draw can choose another one", () => {
   const thermometers = [[], ["a"], ["b", "c"]];
   const same = [

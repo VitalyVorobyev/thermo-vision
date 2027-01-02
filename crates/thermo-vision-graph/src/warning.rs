@@ -120,6 +120,12 @@ pub enum Warning {
         /// The temperatures for which the value is meant.
         valid: [f64; 2],
     },
+    /// The description says how a joint holds two parts, which this result does not take into account. Each part moves as if no joint
+    /// forced it.
+    HoldNotUsed {
+        /// Id of the coupling.
+        coupling: String,
+    },
 }
 
 impl Warning {
@@ -265,6 +271,7 @@ impl Warning {
                 valid: [low, high],
             } => (8, part, *quantity, outside(*temperature, *low, *high)),
             Self::HeatNotInMesh { element, id, .. } => (9, id, *element, 0.0),
+            Self::HoldNotUsed { coupling } => (10, coupling, "", 0.0),
         };
         ((kind, id.clone(), quantity), size)
     }
@@ -391,6 +398,11 @@ impl fmt::Display for Warning {
                 )?;
                 in_brackets(f, *capacity)
             }
+            Self::HoldNotUsed { coupling } => write!(
+                f,
+                "coupling `{coupling}`: how this joint holds its parts is not taken into account; here no joint \
+                 forces a part"
+            ),
         }
     }
 }

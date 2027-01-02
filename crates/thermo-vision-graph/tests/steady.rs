@@ -25,6 +25,7 @@ fn conduction_in_series_and_parallel() {
                 b: "lower".into(),
                 coefficient: exact(3000.0),
                 area,
+                holds: None,
             },
             conduction("lower", "ambient", 0.1, area),
         ]
@@ -398,6 +399,7 @@ fn values_outside_their_temperatures_are_reported() {
             a: "chip".into(),
             b: "sink".into(),
             conductance: warm,
+            holds: None,
         },
         conductance("sink", "ambient", 1.0),
     ];

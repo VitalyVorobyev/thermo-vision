@@ -47,6 +47,7 @@ pub fn conductance(a: &str, b: &str, value: f64) -> Coupling {
         a: a.into(),
         b: b.into(),
         conductance: exact(value),
+        holds: None,
     }
 }
 

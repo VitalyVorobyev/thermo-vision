@@ -878,6 +878,24 @@
             "valid"
           ],
           "type": "object"
+        },
+        {
+          "description": "The description says how a joint holds two parts, which this result does not take into account. Each part moves as if no joint\nforced it.",
+          "properties": {
+            "coupling": {
+              "description": "Id of the coupling.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "hold_not_used",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "coupling"
+          ],
+          "type": "object"
         }
       ]
     }

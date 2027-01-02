@@ -3,6 +3,8 @@
 The note in brackets says how much of the work we read: **full**, **partial** (the sections we use), **abstract**, or **secondary** (we
 know its content only through another source; a formula was then checked independently). **Not read** marks works named as the origin of a method or tool.
 
+<a id="3m-2216"></a>3M. Scotch-Weld Epoxy Adhesive 2216 B/A. Technical data sheet, August 2005. [full]
+
 <a id="adamczyk-2018"></a>M. Adamczyk, P. Liberadzki, R. Sitnik. Temperature Compensation Method for Digital Cameras in 2D and 3D Measurement Applications. *Sensors* 18(11), 3685, 2018. [doi:10.3390/s18113685](https://doi.org/10.3390/s18113685) [full]
 
 <a id="adamczyk-2020"></a>M. Adamczyk, P. Liberadzki, R. Sitnik. Temperature Compensation Method for Mechanical Base of 3D-Structured Light Scanners. *Sensors* 20(2), 362, 2020. [doi:10.3390/s20020362](https://doi.org/10.3390/s20020362) [full]
@@ -20,6 +22,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="bonaventura-2018"></a>L. Bonaventura, F. Casella, L. Delpopolo, A. Ranade. A self adjusting multirate algorithm based on the TR-BDF2 method. arXiv:1801.09118, 2018. <https://arxiv.org/abs/1801.09118> [partial]
 
 <a id="burmeister-2018"></a>S. Burmeister, S. Elgner, F. Preusker, A. Stark, J. Oberst. Thermal effects on camera focal length in MESSENGER star calibration and orbital imaging. *Int. Arch. Photogramm. Remote Sens. Spatial Inf. Sci.* XLII-3, 103–105, 2018. [doi:10.5194/isprs-archives-XLII-3-103-2018](https://doi.org/10.5194/isprs-archives-XLII-3-103-2018) [full]
+
+<a id="chen-1979"></a>W. T. Chen, C. W. Nelson. Thermal Stress in Bonded Joints. *IBM J. Research and Development* 23(2), 179–188, 1979. [doi:10.1147/rd.232.0179](https://doi.org/10.1147/rd.232.0179) [partial]
 
 <a id="code-aster-rbe3"></a>EDF. code_aster reference manual, R3.03.08: Expression of kinematic relationships of the RBE3 type. <https://code-aster.org/> [partial]
 
@@ -63,6 +67,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="hernandez-becerro-2020"></a>P. Hernández-Becerro, D. Spescha, K. Wegener. Model order reduction of thermo-mechanical models with parametric convective boundary conditions: focus on machine tools. *Computational Mechanics* 67, 167–184, 2021 (online 2020). [doi:10.1007/s00466-020-01926-x](https://doi.org/10.1007/s00466-020-01926-x) [partial]
 
+<a id="hesebeck-2015"></a>O. Hesebeck. Consideration of the restriction of lateral contraction in the elastic behaviour of cohesive zone models. *Int. J. Adhesion and Adhesives* 62, 165–171, 2015. [doi:10.1016/j.ijadhadh.2015.07.003](https://doi.org/10.1016/j.ijadhadh.2015.07.003), [arXiv:1511.02061](https://arxiv.org/abs/1511.02061) [partial]
+
 <a id="horn-1987"></a>B. K. P. Horn. Closed-form solution of absolute orientation using unit quaternions. *J. Optical Society of America A* 4(4), 629–642, 1987. [doi:10.1364/JOSAA.4.000629](https://doi.org/10.1364/JOSAA.4.000629) [partial]
 
 <a id="hosea-1996"></a>M. E. Hosea, L. F. Shampine. Analysis and implementation of TR-BDF2. *Applied Numerical Mathematics* 20(1–2), 21–37, 1996. [doi:10.1016/0168-9274(95)00115-8](https://doi.org/10.1016/0168-9274%2895%2900115-8) [secondary]
@@ -83,6 +89,8 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="koevoets-2011"></a>Koevoets, Dekkers. Dynamic Thermal Center for High Precision Applications. *euspen 11th Int. Conf.*, 2011. <https://www.euspen.eu/knowledge-base/ICE11326.pdf> [full]
 
+<a id="larson-silicone"></a>K. Larson. Paper E14 S05-04, IPC; Dow Corning, year not known. The modulus of a silicone adhesive is read from Fig. 3. [partial]
+
 <a id="lechleiter-jannot"></a>F. Lechleiter, Y. Jannot. Development of a Consistent and Reliable Thermal Conductivity Measurement Method, Adapted to Typical Composite Materials Used in the PCB Industry. Venue and year not established. [partial]
 
 <a id="ledbetter-1980"></a>H. M. Ledbetter, N. V. Frederick, M. W. Austin. Elastic-constant variability in stainless-steel 304. *J. Applied Physics* 51(1), 305–309, 1980. [doi:10.1063/1.327371](https://doi.org/10.1063/1.327371), read as the report in [NBSIR 79-1609](https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir79-1609.pdf) [partial]
@@ -101,11 +109,15 @@ know its content only through another source; a formula was then checked indepen
 
 <a id="mayr-2012"></a>J. Mayr, J. Jedrzejewski, E. Uhlmann, et al. Thermal issues in machine tools. *CIRP Annals* 61(2), 771–791, 2012. [doi:10.1016/j.cirp.2012.05.008](https://doi.org/10.1016/j.cirp.2012.05.008) [secondary]
 
+<a id="mulvihill-2013"></a>D. M. Mulvihill, H. Brunskill, M. E. Kartal, R. S. Dwyer-Joyce, D. Nowell. A Comparison of Contact Stiffness Measurements Obtained by the Digital Image Correlation and Ultrasound Techniques. *Experimental Mechanics* 53(7), 1245–1263, 2013. [doi:10.1007/s11340-013-9718-5](https://doi.org/10.1007/s11340-013-9718-5) [full]
+
 <a id="naumann-2016"></a>A. Naumann, N. Lang, M. Partzsch, M. Beitelschmidt, P. Benner, A. Voigt, J. Wensch. Computation of thermo-elastic deformations on machine tools: a study of numerical methods. *Production Engineering* 10, 253–263, 2016. [doi:10.1007/s11740-016-0674-7](https://doi.org/10.1007/s11740-016-0674-7) [partial]
 
 <a id="nimura-2022"></a>K. Nimura, M. Adamczyk. Methodology for Designing an Optimal Test Stand for Camera Thermal Drift Measurements and Its Stability Verification. *Sensors* 22(24), 9997, 2022. [doi:10.3390/s22249997](https://doi.org/10.3390/s22249997) [full]
 
 <a id="nist-materials"></a>NIST. Material Properties: cryogenic materials database. <https://trc.nist.gov/cryogenics/materials/materialproperties.htm> [full]
+
+<a id="norland-noa61"></a>Norland Products. Norland Optical Adhesive 61. Technical data sheet, year not known. [full]
 
 <a id="pan-2015"></a>B. Pan, W. Shi, G. Lubineau. Effect of camera temperature variations on stereo-digital image correlation measurements. *Applied Optics* 54(34), 10089–10095, 2015. [doi:10.1364/AO.54.010089](https://doi.org/10.1364/AO.54.010089) [abstract]
 
@@ -134,6 +146,8 @@ know its content only through another source; a formula was then checked indepen
 <a id="swenson-1983"></a>C. A. Swenson. Recommended Values for the Thermal Expansivity of Silicon from 0 to 1000 K. *J. Physical and Chemical Reference Data* 12(2), 179–182, 1983. [doi:10.1063/1.555681](https://doi.org/10.1063/1.555681) [partial]
 
 <a id="swyt-1994"></a>D. A. Swyt. Uncertainties in dimensional measurements made at nonstandard temperatures. *J. Research of NIST* 99(1), 31, 1994. [doi:10.6028/jres.099.004](https://doi.org/10.6028/jres.099.004) [partial]
+
+<a id="taghizadeh-2021"></a>S. Taghizadeh, R. S. Dwyer-Joyce. Linear and Nonlinear Normal Interface Stiffness in Dry Rough Surface Contact Measured Using Longitudinal Ultrasonic Waves. *Applied Sciences* 11(12), 5720, 2021. [doi:10.3390/app11125720](https://doi.org/10.3390/app11125720) [partial]
 
 <a id="timoshenko-1925"></a>S. Timoshenko. Analysis of Bi-Metal Thermostats. *J. Optical Society of America* 11(3), 233–255, 1925. [doi:10.1364/JOSA.11.000233](https://doi.org/10.1364/JOSA.11.000233) [secondary]
 

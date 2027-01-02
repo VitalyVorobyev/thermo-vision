@@ -4,7 +4,7 @@
 //! so that a rule that also fires elsewhere is noticed.
 
 use thermo_vision_device::{
-    Camera, Coupling, Device, Distribution, DocumentError, Film, Frame, Joint, Layer, Link,
+    Camera, Coupling, Device, Distribution, DocumentError, Film, Frame, Hold, Joint, Layer, Link,
     LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Pose, Problem, Quantity, Shape,
     VERSION, Violation, WeightedNode, material_library,
 };
@@ -163,18 +163,18 @@ fn a_missing_emissivity_is_an_error() {
 #[test]
 fn other_versions_are_refused_as_such() {
     // The unknown field must not hide the real reason.
-    let newer = EXAMPLE.replacen("\"version\": 2", "\"version\": 4, \"new\": 0", 1);
+    let newer = EXAMPLE.replacen("\"version\": 2", "\"version\": 5, \"new\": 0", 1);
     let zero = EXAMPLE.replacen("\"version\": 2", "\"version\": 0", 1);
     let huge = EXAMPLE.replacen("\"version\": 2", "\"version\": 4294967297", 1);
-    for (text, found) in [(newer, 4), (zero, 0), (huge, 4_294_967_297)] {
-        let expected = DocumentError::UnsupportedVersion { found, newest: 3 };
+    for (text, found) in [(newer, 5), (zero, 0), (huge, 4_294_967_297)] {
+        let expected = DocumentError::UnsupportedVersion { found, newest: 4 };
         assert_eq!(Device::from_json(&text), Err(expected));
     }
     let mut manifest = example();
     manifest.version = 7;
     let expected = DocumentError::UnsupportedVersion {
         found: 7,
-        newest: 3,
+        newest: 4,
     };
     assert_eq!(Device::new(manifest), Err(expected));
     assert!(syntax_error("{}").1.contains("missing field `version`"));
@@ -207,8 +207,8 @@ fn the_first_version_is_still_read() {
 /// Cavities need the third version. Everything older may be in it, and keeps its number.
 #[test]
 fn cavities_need_the_third_version() {
-    assert_eq!(VERSION, 3);
     let mut manifest = with_cavity();
+    assert_eq!(manifest.version, 3);
     let device = Device::new(manifest.clone()).unwrap();
     assert_eq!(Device::from_json(&device.to_json()).unwrap(), device);
     assert!(device.to_json().contains(r#""to": "gap""#));
@@ -228,6 +228,156 @@ fn cavities_need_the_third_version() {
     );
     for violation in &found {
         assert_eq!(violation.problem, Problem::NeedsVersion { needed: 3 });
+    }
+}
+
+/// The example with one joint of each kind that gives way: the left camera is glued, and the right one slides under its screws.
+fn with_holds() -> Manifest {
+    let mut manifest = example();
+    manifest.version = 4;
+    let Coupling::Contact {
+        holds, coefficient, ..
+    } = &mut manifest.thermal.couplings[5]
+    else {
+        panic!()
+    };
+    let stiffness = |value: f64| {
+        let mut stiffness = coefficient.clone();
+        (stiffness.value, stiffness.range) = (value, [0.5 * value, 2.0 * value]);
+        stiffness
+    };
+    let conductance = stiffness(0.4);
+    *holds = Some(Hold::Layer {
+        normal: stiffness(2e13),
+        tangential: stiffness(3e12),
+    });
+    manifest.thermal.couplings[6] = Coupling::Conductance {
+        id: "screws_right".into(),
+        a: "camera_right".into(),
+        b: "bar_right_front".into(),
+        conductance,
+        holds: Some(Hold::Sliding {}),
+    };
+    manifest
+}
+
+fn layer(manifest: &mut Manifest) -> (&mut Quantity, &mut Quantity) {
+    match &mut manifest.thermal.couplings[5] {
+        Coupling::Contact {
+            holds: Some(Hold::Layer { normal, tangential }),
+            ..
+        } => (normal, tangential),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Joints that give way need the fourth version. A joint that says nothing is written as before.
+#[test]
+fn joints_that_give_way_need_the_fourth_version() {
+    assert_eq!(VERSION, 4);
+    let mut manifest = with_holds();
+    let device = Device::new(manifest.clone()).unwrap();
+    let text = device.to_json();
+    assert_eq!(Device::from_json(&text).unwrap(), device);
+    assert_eq!(text.matches(r#""holds""#).count(), 2);
+
+    manifest.version = 3;
+    let found = violations(manifest);
+    let places: Vec<_> = found.iter().map(|found| found.path.as_str()).collect();
+    assert_eq!(
+        places,
+        ["thermal.couplings[5].holds", "thermal.couplings[6].holds"]
+    );
+    for violation in &found {
+        assert_eq!(violation.problem, Problem::NeedsVersion { needed: 4 });
+    }
+}
+
+/// A joint holds two different parts. A lump has no faces.
+#[test]
+fn a_joint_holds_two_parts() {
+    let refused = |change: fn(&mut Manifest)| {
+        let mut manifest = with_holds();
+        change(&mut manifest);
+        let found = violations(manifest);
+        found.iter().map(Violation::to_string).collect::<Vec<_>>()
+    };
+    let words = "a joint holds two different parts together, and this coupling does not connect regions of two parts";
+    let screws = [format!(
+        "thermal.couplings[6].holds (`screws_right`): {words}"
+    )];
+    let set_ends = |manifest: &mut Manifest, ends: [&str; 2]| {
+        let Coupling::Conductance { a, b, .. } = &mut manifest.thermal.couplings[6] else {
+            panic!()
+        };
+        [*a, *b] = ends.map(str::to_owned);
+    };
+    for ends in [
+        ["camera_right", "ambient"],
+        ["ambient", "camera_right"],
+        ["bar_left_back", "bar_right_front"],
+        ["board", "camera_right"],
+        ["camera_right", "board"],
+    ] {
+        let mut manifest = with_holds();
+        set_ends(&mut manifest, ends);
+        let found = violations(manifest.clone());
+        let found: Vec<_> = found.iter().map(Violation::to_string).collect();
+        assert_eq!(found, screws, "{ends:?}");
+        // The same coupling is possible if it holds nothing.
+        let Coupling::Conductance { holds, .. } = &mut manifest.thermal.couplings[6] else {
+            panic!()
+        };
+        *holds = None;
+        assert!(Device::new(manifest).is_ok(), "{ends:?}");
+    }
+
+    let number = |field: &str, value: &str| {
+        format!(
+            "thermal.couplings[5].holds.{field} (`mount_left`): {value} is not possible, the stiffness of a joint is in N/m³, from 1e6 to 1e16"
+        )
+    };
+    // 20 and 3 N/mm³ for a soft glue.
+    assert_eq!(
+        refused(|m| {
+            let (normal, tangential) = layer(m);
+            (normal.value, normal.range) = (20.0, [20.0, 1e7]);
+            (tangential.value, tangential.range) = (1e16, [1e16, 1e17]);
+        }),
+        [
+            number("normal.value", "20"),
+            number("normal.range[0]", "20"),
+            number("tangential.range[1]", "100000000000000000"),
+        ]
+    );
+    assert_eq!(
+        refused(|m| layer(m).1.range = [1e13, 2e13]),
+        [
+            "thermal.couplings[5].holds.tangential.range (`mount_left`): the value must lie inside its range, given as [low, high]"
+        ]
+    );
+}
+
+/// Words that the document does not have, and both numbers of a layer.
+#[test]
+fn a_hold_is_read_strictly() {
+    let text = Device::new(with_holds()).unwrap().to_json();
+    let mut document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut refused = |hold: serde_json::Value| {
+        document["thermal"]["couplings"][6]["holds"] = hold;
+        syntax_error(&document.to_string()).1
+    };
+    use serde_json::json;
+    for (hold, word) in [
+        (json!({ "kind": "bonded" }), "unknown variant `bonded`"),
+        (
+            json!({ "kind": "sliding", "tangential": 0.0 }),
+            "unknown field `tangential`",
+        ),
+        (json!({ "kind": "layer" }), "missing field `normal`"),
+    ] {
+        let message = refused(hold);
+        assert!(message.contains(word), "{message}");
     }
 }
 

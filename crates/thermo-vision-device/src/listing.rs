@@ -1,11 +1,11 @@
 //! Every quantity of a manifest, with its place and the limits that validation applies to it.
 
 use crate::rule::{
-    EXPANSION, FINITE, FOCAL_LENGTH, FRACTION, MODULUS, POISSON_RATIO, POSITIVE,
+    EXPANSION, FINITE, FOCAL_LENGTH, FRACTION, JOINT_STIFFNESS, MODULUS, POISSON_RATIO, POSITIVE,
     PUPIL_MAGNIFICATION, PUPIL_PLACE, Rule, SLOPE, TEMPERATURE,
 };
 use crate::{
-    Ambient, Camera, Coupling, Film, HeatSource, Lens, Manifest, Material, Node, NodeBody,
+    Ambient, Camera, Coupling, Film, HeatSource, Hold, Lens, Manifest, Material, Node, NodeBody,
     Quantity, Thermal,
 };
 
@@ -62,6 +62,21 @@ fn given<Q, O: IntoIterator<Item = Q>, const N: usize>(
 
 // The patterns name every field, so a new one cannot be forgotten here.
 
+/// A conductance and the stiffnesses of a [`Hold`], for both kinds of borrowing.
+macro_rules! of_joint {
+    ($conductance:expr, $holds:expr) => {{
+        let mut all = vec![$conductance];
+        match $holds {
+            None | Some(Hold::Sliding {}) => {}
+            Some(Hold::Layer { normal, tangential }) => all.extend([
+                ("holds.normal", normal, JOINT_STIFFNESS),
+                ("holds.tangential", tangential, JOINT_STIFFNESS),
+            ]),
+        }
+        all
+    }};
+}
+
 quantities!(Material, material => {
     let Material { id: _, density, specific_heat, conductivity, expansion, elastic_modulus, poisson_ratio } = material;
     given([
@@ -87,11 +102,11 @@ quantities!(NodeBody, body => match body {
 
 quantities!(Coupling, coupling => match coupling {
     Coupling::Conduction { id: _, a: _, b: _, part: _, length: _, area: _ } => Vec::new(),
-    Coupling::Contact { id: _, a: _, b: _, coefficient, area: _ } => {
-        vec![("coefficient", coefficient, POSITIVE)]
+    Coupling::Contact { id: _, a: _, b: _, coefficient, area: _, holds } => {
+        of_joint!(("coefficient", coefficient, POSITIVE), holds)
     }
-    Coupling::Conductance { id: _, a: _, b: _, conductance } => {
-        vec![("conductance", conductance, POSITIVE)]
+    Coupling::Conductance { id: _, a: _, b: _, conductance, holds } => {
+        of_joint!(("conductance", conductance, POSITIVE), holds)
     }
     Coupling::Surface { id: _, node: _, to: _, wall: _, area: _, film, emissivity } => {
         let film = match film {

@@ -100,7 +100,8 @@ export function inItsVersion(device: Manifest): Manifest {
   const hasCavities =
     nodes.some(({ body }) => body.kind === "cavity") ||
     couplings.some((coupling) => coupling.kind === "surface" && typeof coupling.to === "string");
-  const needed = hasCavities ? 3 : device.materials?.some((material) => material.poisson_ratio) ? 2 : 1;
+  const givesWay = couplings.some((coupling) => "holds" in coupling && coupling.holds);
+  const needed = givesWay ? 4 : hasCavities ? 3 : device.materials?.some((material) => material.poisson_ratio) ? 2 : 1;
   return device.version < needed ? { ...device, version: needed } : device;
 }
 

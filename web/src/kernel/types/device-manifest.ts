@@ -45,6 +45,10 @@ area: number
 b: string
 coefficient: Quantity
 /**
+ * How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+ */
+holds?: (Hold | null)
+/**
  * Unique name.
  */
 id: string
@@ -59,6 +63,10 @@ a: string
  */
 b: string
 conductance: Quantity
+/**
+ * How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+ */
+holds?: (Hold | null)
 /**
  * Unique name.
  */
@@ -103,6 +111,16 @@ to?: (string | null)
  */
 wall?: (string | null)
 })
+/**
+ * How a joint holds the faces of two parts, if they are not bonded. It is linear: it pulls as it pushes, and nothing opens or slips under load.
+ */
+export type Hold = ({
+kind: "sliding"
+} | {
+kind: "layer"
+normal: Quantity
+tangential: Quantity
+})
 
 /**
  * Description of a device. All numbers are in SI units, temperatures in kelvin.
@@ -134,7 +152,7 @@ name: string
 parts?: Part[]
 thermal: Thermal
 /**
- * Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if
+ * Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities, version 4 joints that give way. A document may say a lower number if
  * it has nothing that came later.
  */
 version: number

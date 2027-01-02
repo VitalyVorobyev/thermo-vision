@@ -71,6 +71,36 @@ fn refused(changes: &[(&str, Value)]) -> String {
         .to_string()
 }
 
+/// Bonded instead of sliding would be a wrong result without a word. Also for a joint that the map leaves out, whose faces are then bonded.
+#[test]
+fn a_joint_that_gives_way() {
+    let contact = json!({ "kind": "contact", "coefficient": exact(1e4), "area": 1e-4 });
+    let screws = json!({ "kind": "conductance", "conductance": exact(1.0) });
+    for mut joint in [contact, screws] {
+        for (field, value) in [("id", "joint"), ("a", "first"), ("b", "second")] {
+            joint[field] = value.into();
+        }
+        joint["holds"] = json!({ "kind": "sliding" });
+        let mut device = serde_json::to_value(cubes().manifest()).expect("it can be written");
+        device["version"] = 4.into();
+        device["thermal"]["couplings"][0] = joint;
+        let device = Device::from_json(&device.to_string()).expect("it is valid");
+        let mesh = Mesh::new(good_data()).expect("the cells fit together");
+
+        let mut without = good_map();
+        without["couplings"] = json!([{ "coupling": "air", "surface": "left" }]);
+        without["left_out"]["couplings"] = json!(["screws", "joint"]);
+        assert!(MeshedDevice::new(&cubes(), &map(&without), &mesh).is_ok());
+        for document in [good_map(), without] {
+            let coupling = "joint".to_owned();
+            assert_eq!(
+                MeshedDevice::new(&device, &map(&document), &mesh).err(),
+                Some(FemError::JointGivesWay { coupling })
+            );
+        }
+    }
+}
+
 #[test]
 fn a_good_map() {
     let (device, mesh) = (cubes(), Mesh::new(good_data()).unwrap());

@@ -37,9 +37,9 @@ pub use document::{read_document, read_json};
 pub use error::{DocumentError, Problem, Violation};
 pub use listing::PlacedQuantity;
 pub use manifest::{
-    AMBIENT, AMBIENT_RANGE, Ambient, Camera, Coupling, Film, Frame, Gradient, HeatSource, Joint,
-    Layer, Lens, Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose, Sensor,
-    Shape, Thermal, VERSION, WeightedNode,
+    AMBIENT, AMBIENT_RANGE, Ambient, Camera, Coupling, Film, Frame, Gradient, HeatSource, Hold,
+    Joint, Layer, Lens, Link, LinkBody, Manifest, Material, Mechanics, Node, NodeBody, Part, Pose,
+    Sensor, Shape, Thermal, VERSION, WeightedNode,
 };
 pub use materials::material_library;
 pub use quantity::{Distribution, Quantity, Source, SourceKind};

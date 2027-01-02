@@ -4,7 +4,7 @@ use crate::Quantity;
 
 /// The newest manifest version that this crate reads, and the one for a new manifest. An older document keeps its number when it is
 /// written again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The name that stands for the surroundings where a coupling expects a node.
 pub const AMBIENT: &str = "ambient";
@@ -22,9 +22,9 @@ pub const AMBIENT_RANGE: std::ops::RangeInclusive<f64> = 100.0..=1000.0;
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    /// Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if
+    /// Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities, version 4 joints that give way. A document may say a lower number if
     /// it has nothing that came later.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 3)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = VERSION)))]
     pub version: u32,
     /// Name of the device, free text.
     pub name: String,
@@ -238,6 +238,9 @@ pub enum Coupling {
         coefficient: Quantity,
         /// Contact area in m².
         area: f64,
+        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holds: Option<Hold>,
     },
     /// A total conductance, for example of all screws of a joint, a cable or an air gap.
     Conductance {
@@ -249,6 +252,9 @@ pub enum Coupling {
         b: String,
         /// Conductance in W/K.
         conductance: Quantity,
+        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holds: Option<Hold>,
     },
     /// A surface that gives heat to the air and by radiation, to the surroundings or to a cavity.
     Surface {
@@ -285,6 +291,15 @@ impl Coupling {
         }
     }
 
+    /// How a joint holds its two parts, if it says so.
+    #[must_use]
+    pub fn holds(&self) -> Option<&Hold> {
+        match self {
+            Self::Contact { holds, .. } | Self::Conductance { holds, .. } => holds.as_ref(),
+            Self::Conduction { .. } | Self::Surface { .. } => None,
+        }
+    }
+
     /// The two ends. The second one of a surface is its cavity, or [`AMBIENT`].
     #[must_use]
     pub fn ends(&self) -> (&str, &str) {
@@ -295,6 +310,23 @@ impl Coupling {
             Self::Surface { node, to, .. } => (node, to.as_deref().unwrap_or(AMBIENT)),
         }
     }
+}
+
+/// How a joint holds the faces of two parts, if they are not bonded. It is linear: it pulls as it pushes, and nothing opens or slips under load.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Hold {
+    /// The faces stay together but slide on each other without friction.
+    Sliding {},
+    /// A thin layer between the faces, such as glue. It gives way in proportion to the stress and does not expand itself.
+    Layer {
+        /// Stress per displacement of the faces along their normal, in N/m³. With the modulus `E`, Poisson's ratio `ν` and
+        /// the thickness `t`, it lies between `E/t` for a narrow strip and `(1-ν)/((1+ν)(1-2ν)) E/t` for a wide pad.
+        normal: Quantity,
+        /// Stress per displacement along the faces, in N/m³: `G/t` with the shear modulus `G`.
+        tangential: Quantity,
+    },
 }
 
 /// Heat transfer between a surface and the air.
