@@ -5,6 +5,7 @@ What was read, how completely, and what was taken from it. Search these files fo
 | File | Topic |
 |---|---|
 | [`drift.md`](drift.md) | measured drift of cameras, compensation, candidates for validation |
+| [`joints.md`](joints.md) | stiffness per area of clamped, screwed and glued joints, slip, closed forms for tests |
 | [`lens.md`](lens.md) | thermo-optics, pupils, derivation of scale and focus drift, coefficients |
 | [`reduction.md`](reduction.md) | small models from finite elements: basis, parameters, estimates of their error |
 | [`stop.md`](stop.md) | influence matrices, STOP, rigid fits, joints, closed forms, element choice |
