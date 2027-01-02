@@ -271,10 +271,10 @@ struct Left {
 /// Standard deviation of a reading in kelvin.
 const NOISE: f64 = 0.05;
 
-/// The thermometers that `compensate` chooses on the mesh of both examples, in these conditions.
+/// The best four places that `compensate` finds on the mesh of both examples, in these conditions.
 const CHOSEN: [&[&str]; 2] = [
-    &["housing_left", "base", "beam", "post_left"],
-    &["housing_left", "board", "housing_right", "lid"],
+    &["base", "post_left", "post_right", "beam"],
+    &["lid", "board", "housing_left", "housing_right"],
 ];
 
 /// Both models may be apart by this in what a correction leaves, in metres. The largest difference is 0.023 µm for the closed frame and 0.32 µm for the closed

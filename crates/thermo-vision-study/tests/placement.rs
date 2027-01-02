@@ -48,8 +48,8 @@ fn state(readings: &[f64], shift: f64) -> ObservedState {
 }
 
 /// The drift is `a + b`. The first thermometer shows `b`, the second one something that has nothing to do with it, the third `a`, and the
-/// last one `a + b` with an error `c`. Alone, the last is best. The best two are the first and the third, which the greedy
-/// choice does not find: it needs three.
+/// last one `a + b` with an error `c`. Alone, the last is best. The best two are the first and the third, without the last: whoever adds one thermometer
+/// after the other does not find them.
 #[test]
 fn a_known_answer() {
     let device = device();
@@ -63,37 +63,37 @@ fn a_known_answer() {
         let (a, b, c, d) = (3.0 * sign(0), 2.0 * sign(1), 0.5 * sign(2), 10.0 * sign(3));
         states.push(state(&[b, d, a, a + b + c], a + b));
     }
-    let choose = |most, noise| Placement::greedy(&pair, &states, &states, &corners(), noise, most);
+    let choose = |most, noise| Placement::best(&pair, &states, &states, &corners(), noise, most);
     let placement = choose(9, 1e-6).unwrap();
-    let order: Vec<_> = (placement.steps.iter())
-        .map(|step| step.thermometer)
-        .collect();
-    assert_eq!((order[0], order.len()), (3, 4));
-    let error = |step: usize| {
-        let judgement = &placement.steps[step].judgement;
+    let found = placement.sets.iter().map(|set| set.thermometers.as_slice());
+    let found: Vec<_> = found.collect();
+    assert_eq!(found[..2], [&[3][..], &[0, 2]]);
+    assert!(found[2].contains(&0) && found[2].contains(&2));
+    assert_eq!((found[3], found.len()), (&[0, 1, 2, 3][..], 4));
+    let error = |index: usize| {
+        let judgement = &placement.sets[index].judgement;
         judgement.remaining().norm() / judgement.before.norm()
     };
     // The drift has a variance of 13, of which the last thermometer explains all but 13 · 0.25 / 13.25.
     let alone = (0.25_f64 / 13.25).sqrt();
     assert!((error(0) / alone - 1.0).abs() < 1e-4, "{}", error(0));
-    // With a or b in addition, a part is still open. With both, nothing is.
-    assert!(error(1) > 0.05 && error(2) < 1e-5);
-    assert!(order[1..3].contains(&0) && order[1..3].contains(&2));
+    // The others know all of it, but for their noise of 1e-6 K next to some kelvin.
+    assert!((1..4).all(|index| error(index) < 1e-6));
 
-    assert_eq!(choose(2, 1e-6).unwrap().steps, placement.steps[..2]);
-    assert_eq!(choose(0, 1e-6).unwrap().steps, []);
+    assert_eq!(choose(2, 1e-6).unwrap().sets, placement.sets[..2]);
+    assert_eq!(choose(0, 1e-6).unwrap().sets, []);
     assert_eq!(choose(1, 0.0), Err(CompensationError::NoNoise));
     for noise in [-1.0, f64::NAN] {
         let error = choose(1, noise).unwrap_err();
         assert!(matches!(error, CompensationError::InvalidNoise { .. }));
     }
-    let none = Placement::greedy(&pair, &[], &states, &corners(), 0.1, 1);
+    let none = Placement::best(&pair, &[], &states, &corners(), 0.1, 1);
     assert_eq!(none, Err(CompensationError::NoStates));
     // The states that judge have another number of thermometers.
     let fewer = [state(&[1.0, 2.0], 1.0)];
     let more = [state(&[1.0, 2.0, 3.0, 4.0, 5.0], 1.0)];
     for (judge, found) in [(&fewer, 2), (&more, 5)] {
-        let wrong = Placement::greedy(&pair, &states, judge, &corners(), 0.1, 1);
+        let wrong = Placement::best(&pair, &states, judge, &corners(), 0.1, 1);
         let expected = 4;
         assert_eq!(
             wrong,
@@ -102,18 +102,18 @@ fn a_known_answer() {
     }
     let mut uneven = states.clone();
     uneven[3].readings.push(f64::NAN);
-    let wrong = Placement::greedy(&pair, &uneven, &states, &corners(), 0.1, 1).unwrap_err();
+    let wrong = Placement::best(&pair, &uneven, &states, &corners(), 0.1, 1).unwrap_err();
     assert!(matches!(
         wrong,
         CompensationError::WrongNumberOfReadings { .. }
     ));
     let empty = [state(&[], 1.0)];
-    let none = Placement::greedy(&pair, &empty, &empty, &corners(), 0.1, 1);
+    let none = Placement::best(&pair, &empty, &empty, &corners(), 0.1, 1);
     assert_eq!(none, Err(CompensationError::NoThermometers));
     // Also if no thermometer is asked for.
-    let none = Placement::greedy(&pair, &states, &[], &corners(), 0.1, 0);
+    let none = Placement::best(&pair, &states, &[], &corners(), 0.1, 0);
     assert_eq!(none, Err(CompensationError::NoStates));
-    let none = Placement::greedy(&pair, &states, &states, &[], 0.1, 0);
+    let none = Placement::best(&pair, &states, &states, &[], 0.1, 0);
     assert_eq!(none, Err(CompensationError::NoPoints));
 }
 
@@ -126,7 +126,7 @@ fn some_of_the_readings() {
     assert_eq!(unknown.to_string(), "there is no thermometer 3");
 }
 
-/// Equal thermometers: the first is taken.
+/// Equal thermometers at the same position of otherwise equal sets, where rounding has no part: the first is taken.
 #[test]
 fn the_first_of_equal_ones() {
     let device = device();
@@ -134,25 +134,60 @@ fn the_first_of_equal_ones() {
     let rig = RigModel::new(&device, model.response()).unwrap();
     let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
     let states = [state(&[0.1, 2.0, 2.0], 3.0), state(&[0.3, 1.0, 1.0], 1.5)];
-    let placement = Placement::greedy(&pair, &states, &states, &corners(), 0.1, 1).unwrap();
-    assert_eq!(placement.steps[0].thermometer, 1);
+    let placement = Placement::best(&pair, &states, &states, &corners(), 0.1, 1).unwrap();
+    assert_eq!(placement.sets[0].thermometers, [1]);
 
-    // The same in a later step: the last two are equal, and the others are taken before them.
+    // The same in a larger set: the last two are equal.
     let mut states = Vec::new();
     for (a, b) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
         states.push(state(&[9.0 * a, b, a, a], 3.0 * a + b));
     }
-    let placement = Placement::greedy(&pair, &states, &states, &corners(), 0.1, 3).unwrap();
-    let order: Vec<_> = placement
-        .steps
-        .iter()
-        .map(|step| step.thermometer)
-        .collect();
-    assert_eq!(order, [0, 1, 2]);
+    let placement = Placement::best(&pair, &states, &states, &corners(), 0.1, 3).unwrap();
+    assert_eq!(placement.sets[2].thermometers, [0, 1, 2]);
+}
+
+/// More sets than anybody wants to wait for. 39 places for four thermometers are possible.
+#[test]
+fn too_many_sets() {
+    let device = device();
+    let model = LinearModel::new(&device, "rig", &[]).unwrap();
+    let rig = RigModel::new(&device, model.response()).unwrap();
+    let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
+    for (candidates, most, possible) in [
+        (30, 2, true),
+        (40, 4, false),
+        (17, 10, false),
+        (70, 70, false),
+    ] {
+        // Each thermometer shows something else, and the first one the drift.
+        let states: Vec<_> = (0..candidates)
+            .map(|one| {
+                let readings: Vec<f64> = (0..candidates)
+                    .map(|it| f64::from(u8::from(it == one)))
+                    .collect();
+                state(&readings, readings[0])
+            })
+            .collect();
+        let found = Placement::best(&pair, &states, &states, &corners(), 1e-3, most);
+        if possible {
+            assert!(
+                found
+                    .unwrap()
+                    .sets
+                    .iter()
+                    .all(|set| set.thermometers[0] == 0)
+            );
+        } else {
+            assert_eq!(
+                found,
+                Err(CompensationError::TooManySets { candidates, most })
+            );
+        }
+    }
 }
 
 /// The second camera moves a little along the line between the cameras, which changes the depth, and a lot across it, which does not. The
-/// thermometer that shows the larger error is taken.
+/// thermometer that shows the larger error is taken, although the other one leaves less error of the depth.
 #[test]
 fn not_only_depth() {
     let device = device();
@@ -161,12 +196,20 @@ fn not_only_depth() {
     let pair = StereoPair::new(&rig, "left", "right", MeasurementFrame::FirstCamera).unwrap();
     let mut states = Vec::new();
     for (a, b) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-        let mut state = state(&[a, b], 0.1 * a);
+        let mut state = state(&[a, b], a);
         state.drifts[1].motion[4] = 20e-6 * b;
         states.push(state);
     }
-    let placement = Placement::greedy(&pair, &states, &states, &corners(), 1e-3, 1).unwrap();
-    assert_eq!(placement.steps[0].thermometer, 1);
+    let depth = |thermometer: usize| {
+        let only = states.iter().map(|state| state.only(&[thermometer]));
+        let only: Vec<_> = only.collect::<Result<_, _>>().unwrap();
+        let estimator = DriftEstimator::fit(&only, 1e-3).unwrap();
+        let judgement = Judgement::new(&pair, &estimator, &only, &corners(), 1e-3).unwrap();
+        judgement.remaining().z
+    };
+    assert!(depth(0) < 0.5 * depth(1), "{} {}", depth(0), depth(1));
+    let placement = Placement::best(&pair, &states, &states, &corners(), 1e-3, 1).unwrap();
+    assert_eq!(placement.sets[0].thermometers, [1]);
 }
 
 /// The table in the book. The places are chosen with the nominal model only, and then used on other devices, with a fit to runs of the
@@ -187,7 +230,7 @@ fn the_table_in_the_book() {
         let only = states.iter().map(|state| state.only(set));
         only.collect::<Result<_, _>>().unwrap()
     };
-    // The order of the greedy choice, and the error in micrometres for each set, given by its bits.
+    // The best set of each size, and the error in micrometres for each set. The sets are given by their bits.
     let try_all = |device: &Device, seed: u64| -> (Vec<usize>, Vec<f64>) {
         let model = LinearModel::new(device, "rig", &[]).unwrap();
         let rig = RigModel::new(device, model.response()).unwrap();
@@ -198,7 +241,7 @@ fn the_table_in_the_book() {
             let states = runs.iter().map(|run| run.observe(&model, &thermometers));
             states.collect::<Result<Vec<_>, _>>().unwrap().concat()
         });
-        let greedy = Placement::greedy(&pair, &fit, &judge, &points, NOISE, 7).unwrap();
+        let placement = Placement::best(&pair, &fit, &judge, &points, NOISE, 7).unwrap();
         let mut errors = vec![f64::INFINITY];
         for bits in 1_u32..128 {
             let set: Vec<usize> = (0..7).filter(|i| bits >> i & 1 == 1).collect();
@@ -207,17 +250,21 @@ fn the_table_in_the_book() {
                 Judgement::new(&pair, &estimator, &with(&judge, &set), &points, NOISE).unwrap();
             errors.push(judgement.remaining().norm() * 1e6);
         }
-        let order: Vec<_> = greedy.steps.iter().map(|step| step.thermometer).collect();
-        // The steps have the errors of their sets.
-        for (step, set) in greedy.steps.iter().zip(sets(&order)) {
-            let error = step.judgement.remaining().norm() * 1e6;
-            assert!(
-                (error / errors[set] - 1.0).abs() < 1e-3,
-                "{error} {}",
-                errors[set]
-            );
+        let mut best = Vec::new();
+        for (size, found) in (1..).zip(&placement.sets) {
+            let bits: usize = found.thermometers.iter().map(|it| 1 << it).sum();
+            let error = found.judgement.remaining().norm() * 1e6;
+            assert!((error / errors[bits] - 1.0).abs() < 1e-9);
+            // No other set of this size is better, here with all states and no short cut.
+            let of_size = (1..128_usize).filter(|bits| bits.count_ones() == size);
+            let smallest = of_size
+                .map(|bits| errors[bits])
+                .fold(f64::INFINITY, f64::min);
+            assert!(errors[bits] <= smallest * (1.0 + 1e-9), "{bits:b}");
+            best.push(bits);
         }
-        (order, errors)
+        assert_eq!(best.len(), 7);
+        (best, errors)
     };
     let devices: Vec<(u64, Device)> = (1..)
         .filter_map(|seed| Some((seed, random_device(&nominal, seed).ok()?)))
@@ -262,18 +309,21 @@ fn the_table_in_the_book() {
         let middle = 0.5 * (values[DEVICES / 2 - 1] + values[DEVICES / 2]);
         [middle, values[DEVICES - 5]]
     };
-    let order = chosen.0.iter().map(|&i| NODES[i]);
-    let expected = [
-        "bar_right_front",
-        "camera_left",
-        "camera_right",
-        "board",
-        "bar_left_front",
-        "bar_left_back",
-        "bar_right_back",
-    ];
-    assert!(order.eq(expected), "{:?}", chosen.0);
-    let chosen = sets(&chosen.0);
+    let chosen = chosen.0;
+    let names = |bits: usize| -> Vec<&str> {
+        let places = (0..7).filter(|place| bits >> place & 1 == 1);
+        places.map(|place| NODES[place]).collect()
+    };
+    let cameras = ["camera_left", "camera_right"];
+    let board = [&["bar_right_back"], &cameras[..], &["board"]].concat();
+    assert_eq!(names(chosen[0]), ["bar_right_front"]);
+    assert_eq!(names(chosen[1]), ["bar_right_front", "camera_left"]);
+    assert_eq!(names(chosen[2]), board[..3]);
+    assert_eq!(names(chosen[3]), board);
+    assert_eq!(names(chosen[4])[1..], board);
+    assert_eq!(names(chosen[4])[0], "bar_left_front");
+    assert_eq!(names(chosen[5])[..2], ["bar_left_back", "bar_left_front"]);
+    assert_eq!(names(chosen[5])[2..], board);
     // Printed with one digit after the point.
     let near = |found: &[f64], expected: &[f64]| {
         let mut pairs = found.iter().zip(expected);
@@ -307,20 +357,10 @@ fn the_table_in_the_book() {
         let ratio = summary(&|errors| errors[chosen[size as usize - 1]] / best(errors, size));
         near(&ratio, &[1.0, expected]);
     }
-    // A greedy choice on the device itself: how often it is as good as the best set. One and seven thermometers always are.
-    let mut same = 0;
-    for (order, errors) in &tried {
-        let sets = (1..).zip(sets(order)).take(6).skip(1);
-        same += sets
-            .filter(|&(size, set)| errors[set] / best(errors, size) < 1.001)
-            .count();
-    }
-    assert_eq!((same, 5 * DEVICES), (170, 200));
 
     // The chosen three have both cameras. In the median, they beat each set of five without one of these.
     let node = |name| 1 << NODES.iter().position(|node| *node == name).unwrap();
     let cameras: usize = node("camera_left") | node("camera_right");
-    assert_eq!(chosen[2], cameras | node("bar_right_front"));
     let lacking: Vec<f64> = (1..128_usize)
         .filter(|set| set.count_ones() == 5 && set & cameras != cameras)
         .map(|set| summary(&|errors| errors[set])[0])
@@ -328,23 +368,29 @@ fn the_table_in_the_book() {
     let smallest = lacking.iter().copied().fold(f64::INFINITY, f64::min);
     assert_eq!(lacking.len(), 11);
     near(&[smallest], &[6.6]);
-    // The fourth: the board, or the left of the bar.
-    for (name, expected) in [
-        ("board", 2.0),
-        ("bar_left_back", 2.3),
-        ("bar_left_front", 2.4),
-        ("bar_right_back", 3.6),
-    ] {
-        near(
-            &summary(&|errors| errors[chosen[2] | node(name)])[..1],
-            &[expected],
-        );
+    // Both ends of the right bar are equally good in each of these sets. The fourth is the board, or the left of the bar.
+    for right in ["bar_right_front", "bar_right_back"] {
+        for (others, expected) in [
+            (0, 17.0),
+            (node("camera_left"), 9.75),
+            (cameras, 3.6),
+            (cameras | node("board"), 2.0),
+            (cameras | node("bar_left_back"), 2.3),
+            (cameras | node("bar_left_front"), 2.4),
+            (
+                cameras | node("bar_right_front") | node("bar_right_back"),
+                3.6,
+            ),
+        ] {
+            let found = summary(&|errors| errors[node(right) | others]);
+            near(&found[..1], &[expected]);
+        }
     }
 }
 
 /// How much the choice with the nominal model depends on the drawn runs.
 #[test]
-fn the_order_with_other_runs() {
+fn the_sets_with_other_runs() {
     let nominal = device();
     let model = LinearModel::new(&nominal, "rig", &[]).unwrap();
     let rig = RigModel::new(&nominal, model.response()).unwrap();
@@ -356,35 +402,52 @@ fn the_order_with_other_runs() {
         duration: 14_400.0,
         states: 8,
     };
-    let mut left_second = 0;
+    let mut draws: Vec<Vec<Vec<usize>>> = Vec::new();
     for seed in 0..40 {
         let [fit, judge] = [1000 + seed, 2000 + seed].map(|seed| {
             let runs = Run::draw(&nominal, &Event::all(&nominal), &conditions, 2, seed).unwrap();
             let states = runs.iter().map(|run| run.observe(&model, &thermometers));
             states.collect::<Result<Vec<_>, _>>().unwrap().concat()
         });
-        let placement = Placement::greedy(&pair, &fit, &judge, &corners(), NOISE, 4).unwrap();
-        let order: Vec<_> = placement
-            .steps
-            .iter()
-            .map(|step| NODES[step.thermometer])
-            .collect();
-        assert!(
-            order[0].starts_with("bar_right") && order[3] == "board",
-            "{order:?}"
+        let placement = Placement::best(&pair, &fit, &judge, &corners(), NOISE, 4).unwrap();
+        draws.push(
+            placement
+                .sets
+                .into_iter()
+                .map(|set| set.thermometers)
+                .collect(),
         );
-        assert!(order[1..3].contains(&"camera_left") && order[1..3].contains(&"camera_right"));
-        left_second += u32::from(order[1] == "camera_left");
     }
-    assert_eq!(left_second, 37);
-}
-
-/// The sets of the first, the first two, … thermometers of an order, as bits.
-fn sets(order: &[usize]) -> Vec<usize> {
-    let mut bits = 0;
-    let more = order.iter().map(|thermometer| {
-        bits |= 1 << thermometer;
-        bits
-    });
-    more.collect()
+    // The sets of each size, with their number. Both ends of the right bar are equally good, so either can be chosen.
+    for (size, expected) in [
+        &[(&["bar_right_front"][..], 40)][..],
+        &[
+            (&["bar_right_front", "camera_left"], 37),
+            (&["bar_right_front", "camera_right"], 3),
+        ],
+        &[(&["bar_right_back", "camera_left", "camera_right"], 40)],
+        &[
+            (
+                &["bar_right_back", "camera_left", "camera_right", "board"],
+                34,
+            ),
+            (
+                &["bar_right_front", "camera_left", "camera_right", "board"],
+                6,
+            ),
+        ],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (set, count) in expected {
+            let same = draws.iter().filter(|sets| {
+                sets[size]
+                    .iter()
+                    .map(|&it| NODES[it])
+                    .eq(set.iter().copied())
+            });
+            assert_eq!(same.count(), *count, "{set:?}");
+        }
+    }
 }

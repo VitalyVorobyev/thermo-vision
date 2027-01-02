@@ -111,11 +111,13 @@ export function beyondInWords({ load, value, range }: CompensationStudy["beyond_
   return `${room ? "The room" : load} has ${show(value)} in this scenario, but from ${show(range[0])} to ${show(range[1])} in all runs. No correction has seen that, so the row “this scenario” is an extrapolation.`;
 }
 
-/** Other places from another draw of the runs of the model, or nothing if they are the same in any order. */
-export function otherDrawInWords(study: Pick<CompensationStudy, "thermometers" | "repeated_choice">): string | null {
-  const again = study.repeated_choice;
-  if (study.thermometers.every((node) => again.includes(node))) return null;
-  return `Another draw of the runs of the model chooses ${again.join(", ")}. So the choice depends on the draw. To see what each set leaves, allow only its places.`;
+/** The best places for one thermometer, for two, and so on, and those from another draw of the runs of the model where they are others. */
+export function bestSets(study: Pick<CompensationStudy, "thermometers" | "repeated_choice">) {
+  const [, ...sets] = study.thermometers.map((set, count) => {
+    const [places, again] = [set, study.repeated_choice[count]!].map((ids) => ids.join(", ")) as [string, string];
+    return { places, otherDraw: again === places ? null : again };
+  });
+  return sets;
 }
 
 /** The plan to which a study belongs. */

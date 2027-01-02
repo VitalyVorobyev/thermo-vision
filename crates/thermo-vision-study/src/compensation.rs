@@ -83,6 +83,16 @@ pub enum CompensationError {
     /// Places cannot be chosen without noise: two thermometers that show the same could not be compared.
     #[error("the noise of the thermometers must be above zero to choose their places")]
     NoNoise,
+    /// All sets of thermometers are tried, and here they are more than 100000.
+    #[error(
+        "with {candidates} places for up to {most} thermometers, there are more than 100000 sets to try; leave out places or thermometers"
+    )]
+    TooManySets {
+        /// Number of places.
+        candidates: usize,
+        /// The most thermometers in a set.
+        most: usize,
+    },
     /// The states do not say what this thermometer adds to the others. There is an answer if a noise is stated that is not
     /// negligible against the readings.
     #[error(
@@ -143,6 +153,16 @@ impl ObservedState {
             readings: thermometers.iter().map(reading).collect::<Result<_, _>>()?,
             drifts: self.drifts.clone(),
         })
+    }
+
+    /// Adds `part` times another state with as many readings and cameras.
+    pub(crate) fn plus(&self, other: &Self, part: f64) -> Self {
+        let readings = self.readings.iter().zip(&other.readings);
+        let drifts = self.drifts.iter().zip(&other.drifts);
+        Self {
+            readings: readings.map(|(one, other)| one + other * part).collect(),
+            drifts: drifts.map(|(one, other)| *one + *other * part).collect(),
+        }
     }
 }
 

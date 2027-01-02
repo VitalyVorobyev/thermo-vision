@@ -133,37 +133,45 @@ The second question is how many thermometers it takes. Here the fit has six diff
 | Approach | For | Against |
 |---|---|---|
 | At the hottest places | no model needed | heat alone moves nothing; hot places can show the same |
-| Try all sets | finds the best one | 127 sets for 7 places, a million for 20 |
-| **One after the other, by the remaining error** | few trials; gives an order | can miss a pair that is only good together |
+| One after the other, by the remaining error | few trials; gives an order | can miss places that are only good together |
+| **All sets, by the remaining error** | finds the best one for each number | 98 sets of up to four of 7 places, 6195 of 20, 102090 of 40 |
 
-The library starts with the place that is best alone, and adds the one that helps most, again and again. What counts is the *error of the measurement* that remains, not the size of the temperature changes. [Van der Sanden & Philips (2013)](references.md#vandersanden-2013) also look at the displacement, but choose
+The library tries all sets of one thermometer, of two, and so on, and keeps the best for each number. What counts is the *error of the measurement* that remains, not the size of the temperature changes. [Van der Sanden & Philips (2013)](references.md#vandersanden-2013) also look at the displacement, but choose
 the sensors by the amplification of noise. Here the noise of the thermometers is a part of the remaining error, and decides when another one is no longer worth it.
+
+**Each number has a set of its own.** The best three need not contain the best two. Take a drift that is the difference of two temperatures: each thermometer alone tells little, both together tell all. Whoever adds one after the other, and never takes one back, can miss such a pair. On the [mesh of the closed frame](mesh.md#where-should-the-thermometers-sit), it costs a factor of eight
+with two thermometers (*computed here*): in eight draws, the right camera and the base leave 211 to 253 µm, base and beam 25 to 30 µm.
+
+**Why all sets are affordable.** Fit and error are sums of squares over many states. Let the matrix $A$ have a row for each of the $m$ states, with its readings and its drift, and let $A = QR$ with orthonormal columns in $Q$. Then $\lVert A x \rVert = \lVert Q^T A x \rVert$ for every $x$, and
+what any set of thermometers leaves is such a product. So a few combinations of the states, one for each column of $A$, take the place of thousands. A set then takes about a tenth of a millisecond, however many states there are. The result is the same as with all states, except for rounding. The limit is 100000 sets, which is enough for up to
+four thermometers at 39 places. With more, the library refuses, and you have to leave out places or thermometers.
 
 **The example rig** (*computed here*). In the design phase no device exists yet, only the nominal model. So the places are chosen with the model. Then 40 other devices are drawn from the ranges, and the estimator is fitted to 12 runs of each. The runs are of all kinds, as above. The table
 has the remaining error in µm, here for x, y and z together, which is mostly depth. It is the median of the devices, and in brackets what one device in ten exceeds. For comparison, all 127 sets of the seven nodes were tried on each device:
 
-| Number | Added | Chosen with the nominal model | Best set for the device | Middle of all sets | Worst set |
+| Number | Places | Chosen with the nominal model | Best set for the device | Middle of all sets | Worst set |
 |---|---|---|---|---|---|
 | 1 | bar, right, front | **17.0** (25.7) | 17.0 | 29.3 | 49.3 |
-| 2 | left camera | **9.7** (18.8) | 8.8 | 16.6 | 32.2 |
-| 3 | right camera | **3.6** (5.2) | 3.5 | 12.8 | 26.3 |
-| 4 | board | **2.0** (2.5) | 1.9 | 6.9 | 18.5 |
-| 5 | bar, left, front | **1.3** (1.9) | 1.3 | 4.6 | 15.0 |
-| 6 | bar, left, back | **1.3** (1.8) | 1.2 | 1.3 | 9.6 |
-| 7 | bar, right, back | **1.2** (1.7) | 1.2 | 1.2 | 1.2 |
+| 2 | bar, right, front; left camera | **9.7** (18.8) | 8.8 | 16.6 | 32.2 |
+| 3 | bar, right, back; both cameras | **3.6** (5.2) | 3.5 | 12.8 | 26.3 |
+| 4 | bar, right, back; both cameras; board | **2.0** (2.5) | 1.9 | 6.9 | 18.5 |
+| 5 | the same and bar, left, front | **1.3** (1.9) | 1.3 | 4.6 | 15.0 |
+| 6 | the same and bar, left, back | **1.3** (1.8) | 1.2 | 1.3 | 9.6 |
+| 7 | all | **1.2** (1.7) | 1.2 | 1.2 | 1.2 |
 
-- **The places from the model are good for the drawn devices, too**, although its own coefficients are not. In the median, the best set of the device is better by a few per cent at most. But with two or three thermometers, the error of one device in ten can be more than 1.5 times that of its best set. From four on, the chosen set is practically the best one.
-- **Both cameras need one.** The first three places have both, and leave 3.6 µm. Each set of *five* without one of the cameras leaves at least 6.6 µm in the median.
-- **The fourth belongs to the left of the bar**, where none of the first three sits. The board, which is screwed on there, is best with 2.0 µm. The bar itself follows with 2.3 µm.
+- **The places from the model are good for the drawn devices, too**, although its own coefficients are not. In the median, the best set of the device is better by a tenth with two thermometers, and by a few per cent with the other numbers. But with two or three thermometers, the error of one device in ten can be more than 1.5 times that of its best set. From four on, the chosen set is practically the best one.
+- **Both cameras need one.** The best three places have both, and leave 3.6 µm. Each set of *five* without one of the cameras leaves at least 6.6 µm in the median.
+- **The fourth belongs to the left of the bar**, where none of the three sits. The board, which is screwed on there, is best with 2.0 µm. The bar itself follows with 2.3 µm.
 - After four there is less to gain. The fifth, also on the left of the bar, brings about 0.6 µm, and the last two together less than 0.2 µm.
 
-**The order depends a little on the drawn runs.** With 40 different sets of runs, the first four places were always the right of the bar, both cameras and the board. But in a few of the 40, the right camera came before the left.
+**The sets depend a little on the drawn runs.** We repeated the choice with 40 different sets of runs. Both ends of the right bar are equally good: front or back changes the error by less than 0.1 µm, whatever the other places are. So either of them was chosen, but always one of the two. Three thermometers always had both cameras in addition, and four also the board. With two, the
+second was the left camera in 37 draws and the right one in 3.
 
-A greedy choice on each device itself was as good as the best set (within 0.1 %) in 170 of 200 cases with two to six thermometers. The candidates here are the nodes of the model. A [cavity](heat.md#cavities) is none of them: a thermometer in the air also feels the radiation of the walls, so it is a small body with a surface of its own. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
+The candidates here are the nodes of the model. A [cavity](heat.md#cavities) is none of them: a thermometer in the air also feels the radiation of the walls, so it is a small body with a surface of its own. A place between them needs a finer model first. The [reservations above](#how-good-is-it-under-new-conditions) hold here, too.
 
 ## Try it on your device
 
-`thermo-vision compensate` does all this for a [device](manifest.md) and a [scenario](scenario.md): it chooses the places with the nominal model, draws random devices, fits the corrections and judges them by new runs. The scenario gives the cameras, the volume and the part that does not repeat. What the device
+`thermo-vision compensate` does all this for a [device](manifest.md) and a [scenario](scenario.md): it finds the best places for each number of thermometers with the nominal model, draws random devices, fits the corrections and judges them by new runs. The scenario gives the cameras, the volume and the part that does not repeat. What the device
 may meet in use is not guessed: the ranges, the time and the noise of the thermometers are options that must be given.
 
 ```console
@@ -177,12 +185,12 @@ Median of 39 random devices, in brackets what one in ten exceeds
 In use: room from 15 to 35 °C, power of a source from 70 to 130 % of its reference, 4 h after each event
 Thermometers with 0.05 K of noise, at most 4 at 7 possible places
 
-Thermometers, the most useful first
+Best places for each number of thermometers, by the nominal model
 
   1  bar_right_front
-  2  camera_left
-  3  camera_right
-  4  board
+  2  bar_right_front, camera_left
+  3  bar_right_back, camera_left, camera_right
+  4  bar_right_back, camera_left, camera_right, board
 
 Correction fitted to 12 runs of the device itself
 
@@ -200,18 +208,26 @@ Correction fitted to 12 runs of the device itself
 
 **Two kinds of runs.** A run on a real device takes hours, so each device gets only two of each kind for its own correction (`--runs`). A run of the model costs only computing time. So the nominal model gets twenty of each kind (`--model-runs`), to choose the places and to fit the correction that needs no measurement, and twenty more to judge a choice.
 
-Why twenty? With few runs, the choice depends on the draw. We counted how many draws give the usual four places (*computed here*):
+Why twenty? With few runs, a choice depends on the draw. We counted how many draws give the usual set, the one that is chosen most often with twenty runs (*computed here*). Numbers of thermometers that are not listed had the same set in all draws:
 
-| Runs of each kind | 2 | 5 | 10 | 20 |
-|---|---|---|---|---|
-| Example rig | 31 of 32 | 31 of 32 | 32 of 32 | 32 of 32 |
-| [Closed frame](mesh.md#try-it-two-cameras-on-a-closed-frame), network | 23 of 32 | 30 of 32 | 63 of 64 | 92 of 96 |
-| [Closed housing](mesh.md#try-it-a-board-in-a-closed-housing), network | 20 of 32 | 27 of 32 | 64 of 64 | 96 of 96 |
-| Closed housing, mesh | – | – | 29 of 32 | 32 of 32 |
+| Runs of each kind | Thermometers | 2 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| Example rig | 2 | 25 of 32 | 31 of 32 | 32 of 32 | 32 of 32 |
+| | 3 | 30 of 32 | 31 of 32 | 32 of 32 | 32 of 32 |
+| | 4 | 16 of 32 | 24 of 32 | 30 of 32 | 32 of 32 |
+| [Closed frame](mesh.md#try-it-two-cameras-on-a-closed-frame), network | 2 | 25 of 32 | 23 of 32 | 54 of 64 | 89 of 96 |
+| | 4 | 23 of 32 | 31 of 32 | 63 of 64 | 93 of 96 |
+| [Closed housing](mesh.md#try-it-a-board-in-a-closed-housing), network | 1 | 16 of 32 | 16 of 32 | 30 of 64 | 48 of 96 |
+| | 3 | 18 of 32 | 27 of 32 | 64 of 64 | 96 of 96 |
+| Closed frame, mesh | 1 | – | – | 13 of 32 | 16 of 32 |
+| | 3 | – | – | 17 of 32 | 21 of 32 |
+| Closed housing, mesh | 1 | – | – | 15 of 32 | 18 of 32 |
+| | 2 | – | – | 24 of 32 | 26 of 32 |
 
-Your device can need more. But more runs do not help if several sets are almost equally good. The closed frame is nearly the same on the left and on the right: its network takes the right post instead of the left one in 3 of 48 draws even with forty runs. On its mesh, twenty runs still give three sets, and all of them leave 19 µm. So the program repeats the choice with a second draw of the runs. If this gives other places, in whatever order, the output names them. `--nodes` with one of the two sets then tells what it leaves. The same places twice are a good sign, but no proof.
+Your device can need more. But more runs do not help if several sets are almost equally good. Closed frame and closed housing are nearly the same on the left and on the right, so the draw decides on which side a thermometer sits. Both sides leave about the same. On the mesh of the closed housing, two thermometers sit on a camera and the board, or on front wall and spacers, which leave 32 to 41 µm and 31 to 42 µm.
+So the program repeats the choice with a second draw of the runs, and names the sets that are others. `--nodes` with the places of one set then tells what it leaves. The same set twice is a good sign, but no proof.
 
-The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter has an example where four places of the network are good on the mesh too, but three are not, and one where neither is.
+The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter compares the best sets of the network and of the mesh in two examples. In one, the best four places of the network are good on the mesh too, but its best two and three are not. In the other, none of its sets with one to four thermometers is.
 
 A second table follows, for a correction from the nominal model alone. Read four things from the output:
 

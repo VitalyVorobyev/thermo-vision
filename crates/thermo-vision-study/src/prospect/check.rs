@@ -119,7 +119,7 @@ impl Trial<'_> {
                 both.map(|(one, other)| [left(one), left(other)]),
             )
         };
-        let sets = 0..=study.thermometers.len();
+        let sets = 0..study.thermometers.len();
         let nominal_model = sets
             .clone()
             .map(|set| errors(&|it| it.nominal_model[set], &|it| &it.nominal_model[set]));
@@ -167,8 +167,8 @@ impl Trial<'_> {
 }
 
 impl CorrectionCheck {
-    /// Whether one of the reasons holds for a study that chose these thermometers.
-    fn is_doubtful(&self, thermometers: &[String]) -> bool {
+    /// Whether one of the reasons holds for a study that chose these sets of thermometers.
+    fn is_doubtful(&self, thermometers: &[Vec<String>]) -> bool {
         let corrected = self.nominal_model.iter().chain(&self.own_runs);
         let mut errors = corrected.chain([&self.before]);
         self.failed > 0
@@ -300,7 +300,8 @@ mod tests {
     /// Each reason is enough alone.
     #[test]
     fn each_reason_to_doubt() {
-        let chosen = ["a".to_owned(), "b".to_owned()];
+        let chosen = [vec![], vec!["a"], vec!["b", "c"]];
+        let chosen = chosen.map(|set| set.into_iter().map(str::to_owned).collect::<Vec<_>>());
         let good = CorrectionCheck {
             checked: 2,
             failed: 0,
@@ -321,7 +322,11 @@ mod tests {
         };
         assert!(doubtful(&|it| it.checked = 0));
         assert!(doubtful(&|it| it.failed = 1));
-        assert!(doubtful(&|it| it.rough_thermometers.swap(0, 1)));
+        for set in 1..3 {
+            assert!(doubtful(
+                &|it| it.rough_thermometers[set][0] = "d".to_owned()
+            ));
+        }
         assert!(doubtful(&|it| it.before.doubtful = true));
         for set in 0..3 {
             assert!(doubtful(&|it| it.nominal_model[set].doubtful = true));

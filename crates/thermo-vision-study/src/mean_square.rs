@@ -46,12 +46,17 @@ impl<'a> MeanSquare<'a> {
         drifted: &[CameraDrift],
         assumed: Option<&[CameraDrift]>,
     ) -> Result<Vector3<f64>, StudyError> {
-        let mut drift = to_numbers(&self.pair.of_the_pair(drifted)?);
+        let mut drift = self.numbers(drifted)?;
         if let Some(assumed) = assumed {
-            drift -= to_numbers(&self.pair.of_the_pair(assumed)?);
+            drift -= self.numbers(assumed)?;
         }
         let along = |axis: usize| (&self.triangles[axis] * &drift).norm_squared();
         Ok(Vector3::new(along(0), along(1), along(2)))
+    }
+
+    /// All that counts of a drift of the cameras. They are linear in it.
+    pub(crate) fn numbers(&self, drifts: &[CameraDrift]) -> Result<DVector<f64>, StudyError> {
+        Ok(to_numbers(&self.pair.of_the_pair(drifts)?))
     }
 }
 

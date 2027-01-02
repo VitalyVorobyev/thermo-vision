@@ -335,11 +335,10 @@ fn the_estimate_is_the_move_of_the_numbers() {
 
             let other = of_rougher(&scenario, &plan, rough);
             assert_eq!(check.rough_thermometers, other.thermometers);
-            // With other thermometers the other study has other numbers.
-            if other.thermometers != alone.thermometers {
-                assert!(check.doubtful);
-                continue;
-            }
+            // With another set the other study has other numbers.
+            let same: Vec<usize> = (0..=2)
+                .filter(|&count| other.thermometers[count] == alone.thermometers[count])
+                .collect();
             let cases = |study: &CompensationStudy| -> Vec<RemainingError> {
                 let events = study.events.iter().map(|found| found.error.clone());
                 let all = events.chain([study.scenario.clone(), study.all_events.clone()]);
@@ -363,9 +362,13 @@ fn the_estimate_is_the_move_of_the_numbers() {
                 largest_part = largest_part.max(part);
             };
             assert_moves(&check.before, &|it| it.before);
-            for set in 0..=2 {
+            for &set in &same {
                 assert_moves(&check.nominal_model[set], &|it| it.nominal_model[set]);
                 assert_moves(&check.own_runs[set], &|it| it.own_runs[set]);
+            }
+            if same.len() < 3 {
+                assert!(check.doubtful);
+                continue;
             }
             assert_eq!(
                 check.doubtful,
@@ -383,7 +386,7 @@ fn the_estimate_is_the_move_of_the_numbers() {
 fn another_choice_of_thermometers() {
     let scenario = on_the_bar(SWITCHED_ON);
     let alone = CompensationStudy::new(&device(), &scenario, &plan()).unwrap();
-    let best = &alone.thermometers[0];
+    let best = &alone.thermometers[1][0];
     let rough = |answers: &mut DeviceAnswers| {
         let mut ids = answers.response.node_ids.iter();
         let node = ids.position(|id| id == best).unwrap();
@@ -396,12 +399,12 @@ fn another_choice_of_thermometers() {
     let found = study(&scenario, &plan(), 4, rough, good).unwrap();
     assert_eq!(&found.thermometers, &alone.thermometers);
     let check = found.fast_model.unwrap();
-    assert!(check.doubtful && !check.rough_thermometers.contains(best));
+    assert!(check.doubtful && !check.rough_thermometers.concat().contains(best));
     assert!(check.reading_estimate > 1.0);
 
     // The estimate is for the thermometers of the study all the same: as if the rougher version had to take them.
     let plan = CompensationPlan {
-        candidates: alone.thermometers.clone(),
+        candidates: alone.thermometers[2].clone(),
         ..plan()
     };
     let other = of_rougher(&scenario, &plan, rough);
@@ -417,7 +420,6 @@ fn another_choice_of_thermometers() {
             .flat_map(|(one, two)| [one.median - two.median, one.one_in_ten - two.one_in_ten]);
         moves.fold(Vector3::zeros(), |all, by| all.sup(&by.abs()))
     };
-    // In which order the two are chosen does not matter for both together.
     for (found, expected) in [
         (check.nominal_model[2], moved(&|it| it.nominal_model[2])),
         (check.own_runs[2], moved(&|it| it.own_runs[2])),
@@ -448,6 +450,78 @@ fn of_rougher(
         .expect("the network has an answer for all devices")
 }
 
+/// The best three do not contain the best one. The errors of both models for a number of thermometers are those of its own set: those of a study that can choose nothing else.
+#[test]
+fn each_number_has_its_own_set() {
+    for text in [WARM_ROOM, SWITCHED_ON] {
+        let scenario = on_the_bar(text);
+        let nodes = [
+            "bar_right_back",
+            "bar_right_front",
+            "camera_left",
+            "camera_right",
+            "board",
+        ];
+        let plan = CompensationPlan {
+            candidates: nodes.map(str::to_owned).to_vec(),
+            most: 4,
+            ..plan()
+        };
+        // Each thermometer is wrong in another way, in both models.
+        let wrong = |answers: &mut DeviceAnswers, part: f64| {
+            let ids = answers.response.node_ids.iter();
+            let parts: Vec<f64> = ids
+                .zip(1_u8..)
+                .map(|(_, it)| part * f64::from(it))
+                .collect();
+            let runs = answers
+                .runs
+                .iter_mut()
+                .flat_map(|run| &mut run.temperatures);
+            for temperatures in runs.chain([&mut answers.settled.temperatures]) {
+                for ((value, part), reference) in temperatures
+                    .iter_mut()
+                    .zip(&parts)
+                    .zip(&answers.response.reference_temperatures)
+                {
+                    *value += part * (*value - reference);
+                }
+            }
+        };
+        let rough = |answers: &mut DeviceAnswers| wrong(answers, 1e-3);
+        let slow = |_: &Device, answers: &mut DeviceAnswers| {
+            wrong(answers, -2e-3);
+            Ok(())
+        };
+        let all = study(&scenario, &plan, 4, rough, slow).unwrap();
+        let sets = &all.thermometers;
+        let contains = |pair: &[Vec<String>]| pair[0].iter().all(|id| pair[1].contains(id));
+        assert!(!sets.windows(2).all(contains), "{sets:?}");
+        let check = all.fast_model.unwrap();
+        for (count, set) in sets.iter().enumerate().skip(1) {
+            let only = CompensationPlan {
+                candidates: set.clone(),
+                most: count,
+                ..plan.clone()
+            };
+            let only = study(&scenario, &only, 4, rough, slow)
+                .unwrap()
+                .fast_model
+                .unwrap();
+            for (one, other) in [
+                (&only.nominal_model, &check.nominal_model),
+                (&only.own_runs, &check.own_runs),
+            ] {
+                assert!(
+                    one[count].estimate.norm() > 1e-9
+                        && one[count].largest_difference.norm() > 1e-9
+                );
+                assert_eq!(one[count], other[count], "{set:?}");
+            }
+        }
+    }
+}
+
 /// The rougher version has the cameras elsewhere. Readings and drifts are the same, but the drifts are other errors. So another choice can only come from its own cameras.
 #[test]
 fn another_choice_because_of_the_optics() {
@@ -465,7 +539,7 @@ fn another_choice_because_of_the_optics() {
     let found = study(&scenario, &plan, 4, rough, good).unwrap();
     assert_same(&found, &alone);
     let chosen = found.fast_model.unwrap().rough_thermometers;
-    assert_eq!(chosen.len(), 4);
+    assert_eq!(chosen.len(), 5);
     assert_ne!(chosen, alone.thermometers);
 }
 
@@ -478,11 +552,14 @@ fn assert_length(found: Vector3<f64>, length: Vector3<f64>) {
     );
 }
 
-/// A slow model whose thermometer on the left camera shows 0.3 K more: the correction that uses it is wrong by what it makes of 0.3 K, and the others are not.
+/// A slow model in which one thermometer shows 0.3 K more: the corrections that use it are wrong by what they make of 0.3 K, and the others are not.
 #[test]
 fn a_known_error_of_a_reading() {
     let scenario = on_the_bar(SWITCHED_ON);
-    let alone = CompensationStudy::new(&device(), &scenario, &plan()).unwrap();
+    let mut plan = plan();
+    plan.candidates.insert(0, "bar_right_back".to_owned());
+    plan.most = 3;
+    let alone = CompensationStudy::new(&device(), &scenario, &plan).unwrap();
     let chosen = &alone.thermometers;
     let wrong = |node: &str| {
         // The optics of the camera must not see it, so this is a node without a camera.
@@ -497,32 +574,28 @@ fn a_known_error_of_a_reading() {
             }
             Ok(())
         };
-        let found = study(&scenario, &plan(), 4, right, slow).unwrap();
+        let found = study(&scenario, &plan, 4, right, slow).unwrap();
         found.fast_model.unwrap()
     };
     println!("{chosen:?}");
-    assert!(chosen.iter().all(|id| id != "board"));
+    assert!(chosen.iter().flatten().all(|id| id != "board"));
     let check = wrong("board");
     assert_eq!(check.reading_difference, 0.0);
 
-    let first = chosen
-        .iter()
-        .position(|id| id == "bar_right_front")
-        .unwrap();
+    let uses = |count: usize| chosen[count].iter().any(|id| id == "bar_right_front");
+    // It is among the best two and not among the best three. Its reading counts all the same.
+    assert!(uses(2) && !uses(3));
     let check = wrong("bar_right_front");
     assert!((check.reading_difference - 0.3).abs() < 1e-9);
     for (count, error) in check.nominal_model.iter().enumerate() {
         assert_eq!(
             error.largest_difference.norm() > 1e-9,
-            count > first,
+            uses(count),
             "{count} {error:?}"
         );
         // Each random device has a correction of its own, which makes something else of the 0.3 K.
         let own = check.own_runs[count].largest_difference;
-        assert_eq!(
-            (own - error.largest_difference).norm() > 1e-9,
-            count > first
-        );
+        assert_eq!((own - error.largest_difference).norm() > 1e-9, uses(count));
     }
 }
 

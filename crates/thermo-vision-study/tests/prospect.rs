@@ -198,7 +198,7 @@ fn known_loads() {
     let with = study(loads(0.1, &memory), 2);
     assert_eq!(
         (with.thermometers.len(), with.all_events.own_runs.len()),
-        (2, 3)
+        (3, 3)
     );
     assert_eq!(with.all_events.before, without.before);
     let depth = |spread: Spread| spread.median.z;
@@ -208,14 +208,14 @@ fn known_loads() {
 
     // Whoever knows its power needs no thermometer on the board. Without the loads, it is among the first four.
     for (known, board) in [(None, true), (loads(0.1, &memory), false)] {
-        let nodes = study(known, 4).thermometers;
+        let nodes = &study(known, 4).thermometers[4];
         assert_eq!(nodes.iter().any(|node| node == "board"), board, "{nodes:?}");
     }
 
     // No thermometer on the device.
     let alone = |known| {
         let study = study(known, 0);
-        assert!(study.thermometers.is_empty());
+        assert_eq!(study.thermometers, [Vec::<String>::new()]);
         let settled_and_not = [study.all_events, study.scenario];
         settled_and_not.map(|error| depth(error.own_runs[0]))
     };
@@ -316,7 +316,13 @@ fn new_runs_of_other_devices() {
     assert_eq!((study.devices + study.failed, study.events.len()), (11, 6));
     assert_eq!(
         study.thermometers,
-        ["bar_right_front", "camera_left", "camera_right", "board"]
+        [
+            &[][..],
+            &["bar_right_front"],
+            &["bar_right_front", "camera_left"],
+            &["bar_right_back", "camera_left", "camera_right"],
+            &["bar_right_back", "camera_left", "camera_right", "board"],
+        ]
     );
     assert_eq!(study.non_repeatable.as_ref(), Some(&part));
 
@@ -373,7 +379,72 @@ fn the_same_seed() {
         plan.candidates = vec!["board".to_owned()];
         plan.most = 3;
     });
-    assert_eq!(board.thermometers, ["board"]);
+    assert_eq!(board.thermometers, [vec![], vec!["board"]]);
+}
+
+/// The best three do not contain the best one. Each number of thermometers has the errors of its own set: those of a study that can choose nothing else. Its runs and devices are the same, so
+/// its numbers are the same bit by bit.
+#[test]
+fn each_number_has_its_own_set() {
+    let device = Device::new(manifest()).unwrap();
+    let loads = KnownLoads {
+        ambient_noise: 0.2,
+        power_noise: 0.1,
+        memory: vec![1200.0],
+    };
+    for known_loads in [None, Some(loads)] {
+        let plan = CompensationPlan {
+            known_loads,
+            ..plan()
+        };
+        let scenario = scenario(SWITCHED_ON);
+        let all = CompensationStudy::new(&device, &scenario, &plan).unwrap();
+        let sets = &all.thermometers;
+        let sizes: Vec<_> = sets.iter().map(Vec::len).collect();
+        assert_eq!(sizes, [0, 1, 2, 3, 4]);
+        // Otherwise this test shows nothing.
+        let contains = |pair: &[Vec<String>]| pair[0].iter().all(|id| pair[1].contains(id));
+        assert!(!sets.windows(2).all(contains), "{sets:?}");
+        for (count, set) in sets.iter().enumerate().skip(1) {
+            // In the order of the candidates.
+            let places = set
+                .iter()
+                .map(|id| plan.candidates.iter().position(|it| it == id));
+            assert!(places.is_sorted());
+            let only = CompensationPlan {
+                candidates: set.clone(),
+                most: count,
+                ..plan.clone()
+            };
+            let only = CompensationStudy::new(&device, &scenario, &only).unwrap();
+            assert_eq!(&only.thermometers[count], set);
+            let cases = |study: &CompensationStudy| {
+                let events = study.events.iter().map(|found| &found.error);
+                let all = events.chain([&study.scenario, &study.all_events]);
+                all.map(|error| (error.nominal_model[count], error.own_runs[count]))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(cases(&only), cases(&all), "{set:?}");
+        }
+    }
+}
+
+/// The places are for the use of the device, and not for one scenario, whatever happens there.
+#[test]
+fn the_scenario_does_not_choose() {
+    let device = Device::new(manifest()).unwrap();
+    let sets = |ambient| {
+        let mut scenario = scenario(WARM_ROOM);
+        scenario.loads.ambient_temperature = Some(ambient);
+        let plan = CompensationPlan {
+            model_runs: 1,
+            runs: 1,
+            ..plan()
+        };
+        let study = CompensationStudy::new(&device, &scenario, &plan).unwrap();
+        (study.thermometers, study.repeated_choice)
+    };
+    assert_eq!(sets(300.0), sets(800.0));
 }
 
 /// With one run of each event, the places depend on the draw, and the second one tells it. With ten runs, all draws agree. No number of the study comes from the second
@@ -381,7 +452,7 @@ fn the_same_seed() {
 #[test]
 fn another_draw_of_the_runs() {
     let device = Device::new(manifest()).unwrap();
-    let choices = |model_runs: u32| -> Vec<[Vec<String>; 2]> {
+    let choices = |model_runs: u32| -> Vec<[Vec<Vec<String>>; 2]> {
         let of_seed = |seed| {
             let plan = CompensationPlan {
                 model_runs,
@@ -392,10 +463,7 @@ fn another_draw_of_the_runs() {
                 ..plan()
             };
             let study = CompensationStudy::new(&device, &scenario(SWITCHED_ON), &plan).unwrap();
-            [study.thermometers, study.repeated_choice].map(|mut nodes| {
-                nodes.sort();
-                nodes
-            })
+            [study.thermometers, study.repeated_choice]
         };
         (0..8).map(of_seed).collect()
     };
@@ -485,6 +553,13 @@ fn errors() {
         };
         let found: Vec<_> = violations.iter().map(|found| &found.path).collect();
         assert_eq!(&found, places);
+    }
+    // The names are no nodes, but the number of sets is checked all the same: 92170 sets are possible and 102090 are not.
+    for (candidates, possible) in [(39, true), (40, false)] {
+        let names = (0..candidates).map(|it: u32| it.to_string()).collect();
+        let found = error(&|plan| plan.candidates = Vec::clone(&names)).to_string();
+        let words = "most: 4 is not possible, with so many candidates there are more than 100000 sets to try";
+        assert_eq!(!found.contains(words), possible, "{found}");
     }
     let mut largest = plan();
     (largest.runs, largest.conditions.states) = (100, 100);

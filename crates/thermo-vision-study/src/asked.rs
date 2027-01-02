@@ -99,23 +99,23 @@ pub struct CorrectionCheck {
     pub failed: u32,
     /// What went wrong in the first of them.
     pub first_failure: Option<String>,
-    /// The largest difference of a reading between both models, for the chosen thermometers, in kelvin.
+    /// The largest difference of a reading between both models, for the thermometers of all chosen sets, in kelvin.
     pub reading_difference: f64,
-    /// The largest difference of a reading between both answers of the fast model, for the chosen thermometers and all devices of the study, in kelvin.
+    /// The largest difference of a reading between both answers of the fast model, for the thermometers of all chosen sets and all devices of the study, in kelvin.
     pub reading_estimate: f64,
     /// Without a correction.
     pub before: ModelError,
-    /// For a correction from the nominal model. The position in the list is the number of thermometers.
+    /// For a correction from the nominal model. The position in the list is the number of thermometers, and the study has their set at the same position.
     pub nominal_model: Vec<ModelError>,
     /// For a correction from runs of the device itself, in the same order.
     pub own_runs: Vec<ModelError>,
-    /// The thermometers that the rougher version of the fast model would choose. If they are others than those of the study, or in another order, the choice
-    /// is a close one.
-    pub rough_thermometers: Vec<String>,
+    /// The sets that the rougher version of the fast model would choose, one for each number of thermometers as in the study. Where a set is another one, the
+    /// choice for this number of thermometers is a close one.
+    pub rough_thermometers: Vec<Vec<String>>,
     /// True if the study deserves no trust without a closer look. This is so if one of these holds:
     ///
     /// - [`ModelError::doubtful`] without a correction or for any number of thermometers.
-    /// - [`Self::rough_thermometers`] are not those of the study.
+    /// - [`Self::rough_thermometers`] has another set than the study for some number of thermometers.
     /// - Some device that was drawn for the check has no result.
     /// - No random device was checked.
     pub doubtful: bool,

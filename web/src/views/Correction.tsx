@@ -4,7 +4,7 @@ import type { Study } from "../kernel/useStudy";
 import type { CompensationStudy } from "../kernel/types/compensation-study";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Axis } from "../model/answer";
-import { type Use, beyondInWords, otherDrawInWords, placesOf, planInWords, remaining } from "../model/correction";
+import { type Use, beyondInWords, bestSets, placesOf, planInWords, remaining } from "../model/correction";
 import { inWords } from "../model/warnings";
 import { Assumed } from "./Assumed";
 import { Table } from "./Table";
@@ -179,7 +179,7 @@ function Plan({ device, use, onUse }: { device: Manifest; use: Use; onUse: (use:
 function Found({ study, axis }: { study: CompensationStudy; axis: Axis }) {
   const own = remaining(study, "own_runs", axis);
   const nominal = remaining(study, "nominal_model", axis);
-  const otherDraw = otherDrawInWords(study);
+  const sets = bestSets(study);
   return (
     <>
       {study.beyond_runs.map((beyond) => (
@@ -188,17 +188,25 @@ function Found({ study, axis }: { study: CompensationStudy; axis: Axis }) {
         </Callout>
       ))}
       <div className="flex flex-col gap-2">
-        <h2 className="text-base font-semibold">Thermometers, the most useful first</h2>
-        {study.thermometers.length === 0 ? (
+        <h2 className="text-base font-semibold">Best places for each number of thermometers</h2>
+        {sets.length === 0 ? (
           <p className="text-sm text-fg-muted">None was asked for.</p>
         ) : (
-          <ol aria-label="Thermometers, the most useful first" className="list-decimal pl-5 font-mono text-sm">
-            {study.thermometers.map((node) => (
-              <li key={node}>{node}</li>
+          <ol aria-label="Best places for each number of thermometers" className="list-decimal pl-5 text-sm">
+            {sets.map(({ places, otherDraw }) => (
+              <li key={places}>
+                <span className="font-mono">{places}</span>
+                {otherDraw && <span className="text-fg-muted"> or, from another draw of the runs, {otherDraw}</span>}
+              </li>
             ))}
           </ol>
         )}
-        {otherDraw && <p className="max-w-[75ch] text-sm text-fg-muted">{otherDraw}</p>}
+        {sets.some(({ otherDraw }) => otherDraw) && (
+          <p className="max-w-[75ch] text-sm text-fg-muted">
+            Where another draw of the runs of the model chooses other places, the choice depends on the draw. To see
+            what such a set leaves, allow only its places.
+          </p>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <h2 className="text-base font-semibold">Error that is left along {axis}, in µm</h2>

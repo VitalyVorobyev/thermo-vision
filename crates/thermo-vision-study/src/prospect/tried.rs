@@ -10,6 +10,7 @@ use thermo_vision_optics::RigModel;
 use super::{BeyondRuns, CompensationStudy, EventError, FEWEST_DEVICES, RemainingError, Spread};
 use crate::assumed::{Moment, assumed_inputs};
 use crate::mean_square::MeanSquare;
+use crate::placement::only;
 use crate::question::Question;
 use crate::random::Generator;
 use crate::several::for_each;
@@ -44,8 +45,8 @@ pub(super) struct CarriedOut {
 
 /// What the study would say with the rougher answers of its model for all devices, for the same thermometers.
 pub(super) struct Rough {
-    /// The thermometers that it would choose instead.
-    pub(super) thermometers: Vec<String>,
+    /// The sets that it would choose instead, as in [`CompensationStudy::thermometers`].
+    pub(super) thermometers: Vec<Vec<String>>,
     /// The errors in the order of [`CompensationStudy::cases`].
     pub(super) cases: Vec<RemainingError>,
     /// The largest difference of a reading of the chosen thermometers, over all devices.
@@ -58,8 +59,9 @@ pub(super) struct Nominal {
     pub(super) answers: DeviceAnswers,
     /// As in [`Observed`].
     pub(super) judge: Vec<Vec<ObservedState>>,
-    /// Positions of the chosen thermometers among the readings.
-    chosen: Vec<usize>,
+    /// The chosen set for each number of thermometers, as positions among the readings. The first one is empty.
+    chosen: Vec<Vec<usize>>,
+    /// One for each set.
     pub(super) corrections: Vec<Correction>,
     /// Those that follow from the rougher answers, if there are any.
     rough_corrections: Option<Vec<Correction>>,
@@ -272,13 +274,13 @@ impl<'a> Trial<'a> {
         })
     }
 
-    /// Positions of the thermometers among the readings, the most useful first.
+    /// The best set for each number of thermometers, beginning with none: positions among the readings.
     fn choose(
         &self,
         pair: &StereoPair<'_, '_>,
         observed: &Observed,
         points: &[Point3<f64>],
-    ) -> Result<Vec<usize>, CompensationError> {
+    ) -> Result<Vec<Vec<usize>>, CompensationError> {
         let placement = Placement::in_addition(
             self.given(),
             pair,
@@ -288,16 +290,15 @@ impl<'a> Trial<'a> {
             self.plan.noise,
             self.plan.most,
         )?;
-        let steps = placement.steps.iter();
-        Ok(steps.map(|step| step.thermometer).collect())
+        let sets = placement.sets.into_iter().map(|set| set.thermometers);
+        Ok(std::iter::once(Vec::new()).chain(sets).collect())
     }
 
     /// The nodes of these readings, which follow those of the known loads.
-    fn names(&self, chosen: &[usize]) -> Vec<String> {
-        let names = chosen.iter();
-        names
-            .map(|&position| self.plan.candidates[position - self.given()].clone())
-            .collect()
+    fn names(&self, chosen: &[Vec<usize>]) -> Vec<Vec<String>> {
+        let name = |&position: &usize| self.plan.candidates[position - self.given()].clone();
+        let sets = chosen.iter();
+        sets.map(|set| set.iter().map(name).collect()).collect()
     }
 
     /// The errors of some devices in the scenario, for each event, and for all events together.
@@ -484,16 +485,14 @@ impl<'a> Trial<'a> {
         loads.map_or(0, |loads| loads.count(self.nominal))
     }
 
-    /// The corrections with none, the first, the first two, … of the chosen thermometers.
+    /// One correction for each of the chosen sets.
     fn fits(
         &self,
         states: &[ObservedState],
-        chosen: &[usize],
+        chosen: &[Vec<usize>],
     ) -> Result<Vec<Correction>, CompensationError> {
-        let of_first = |count: usize| {
-            let readings: Vec<usize> = (0..self.given())
-                .chain(chosen[..count].iter().copied())
-                .collect();
+        let of_set = |set: &Vec<usize>| {
+            let readings: Vec<usize> = (0..self.given()).chain(set.iter().copied()).collect();
             let estimator = match readings.len() {
                 0 => None,
                 _ => Some(DriftEstimator::fit(
@@ -506,7 +505,7 @@ impl<'a> Trial<'a> {
                 estimator,
             })
         };
-        (0..=chosen.len()).map(of_first).collect()
+        chosen.iter().map(of_set).collect()
     }
 
     /// Puts what the known loads show in front of the readings of the states at these times.
@@ -718,13 +717,13 @@ impl<'a> Trial<'a> {
 }
 
 impl Nominal {
-    /// The largest magnitude of a reading of the chosen thermometers.
+    /// The largest magnitude of a reading of a thermometer that is in one of the chosen sets.
     fn largest_reading(
         &self,
         states: impl Iterator<Item = impl std::borrow::Borrow<ObservedState>>,
     ) -> f64 {
         let of_state = |state: &ObservedState| {
-            let chosen = self.chosen.iter();
+            let chosen = self.chosen.iter().flatten();
             let readings = chosen.map(|&thermometer| state.readings[thermometer].abs());
             readings.fold(0.0, f64::max)
         };
@@ -736,27 +735,113 @@ impl Nominal {
 
 /// The difference of two states. An estimator is linear, so what it leaves of the difference is the difference of what it leaves.
 fn minus(one: &ObservedState, other: &ObservedState) -> ObservedState {
-    let readings = one.readings.iter().zip(&other.readings);
-    let drifts = one.drifts.iter().zip(&other.drifts);
-    ObservedState {
-        readings: readings.map(|(one, other)| one - other).collect(),
-        drifts: drifts.map(|(one, other)| *one + *other * -1.0).collect(),
-    }
-}
-
-fn only(
-    states: &[ObservedState],
-    thermometers: &[usize],
-) -> Result<Vec<ObservedState>, CompensationError> {
-    states
-        .iter()
-        .map(|state| state.only(thermometers))
-        .collect()
+    one.plus(other, -1.0)
 }
 
 #[cfg(test)]
 mod tests {
+    use thermo_vision_device::NodeBody;
+
     use super::*;
+    use crate::{Judgement, KnownLoads};
+
+    /// The sets of each example are the best ones, next to all others one by one, with all states and by the parts that anybody can use.
+    #[test]
+    fn the_best_of_all_sets() {
+        macro_rules! example {
+            ($device:literal, $scenario:literal) => {
+                (
+                    include_str!(concat!("../../../../examples/", $device)),
+                    include_str!(concat!("../../../../examples/", $scenario)),
+                )
+            };
+        }
+        let loads = KnownLoads {
+            ambient_noise: 0.2,
+            power_noise: 0.1,
+            memory: vec![300.0, 1200.0, 4800.0],
+        };
+        let rig = example!("stereo-rig.json", "stereo-rig-warm-room.json");
+        let mut compared = 0;
+        for ((device, scenario), power, known_loads) in [
+            (rig, 1.3, None),
+            (rig, 1.3, Some(loads)),
+            (
+                example!("closed-frame.json", "closed-frame-full-power.json"),
+                6.0,
+                None,
+            ),
+            (
+                example!("closed-housing.json", "closed-housing-full-power.json"),
+                3.0,
+                None,
+            ),
+            (
+                example!("camera-box.json", "camera-box-full-power.json"),
+                3.0,
+                None,
+            ),
+        ] {
+            let device = Device::from_json(device).unwrap();
+            let mut scenario = Scenario::from_json(scenario).unwrap();
+            scenario.volume.points = [2, 2, 2];
+            let nodes = device.manifest().thermal.nodes.iter();
+            let solid = nodes.filter(|node| !matches!(node.body, NodeBody::Cavity { .. }));
+            let plan = CompensationPlan {
+                candidates: solid.map(|node| node.id.clone()).collect(),
+                most: 4,
+                known_loads,
+                noise: 0.05,
+                conditions: Conditions {
+                    room: [288.15, 308.15],
+                    power: [0.5, power],
+                    duration: 14_400.0,
+                    states: 4,
+                },
+                model_runs: 2,
+                runs: 1,
+                devices: 10,
+                seed: 0,
+            };
+            let trial = Trial::new(&device, &scenario, &plan).unwrap();
+            let asked = trial.ask(&device, [2; 2], &mut Generator::new(7)).unwrap();
+            let model = trial.question.model(&device).unwrap();
+            let answers = DeviceAnswers::of_network(&model, &asked.questions).unwrap();
+            let observed = trial.observe(&device, &asked, &answers).unwrap();
+            let rig = RigModel::new(&device, &answers.response).unwrap();
+            let pair = trial.question.pair(&rig).unwrap();
+            let (points, _) = trial.question.points(&pair).unwrap();
+            let chosen = trial.choose(&pair, &observed, &points).unwrap();
+            assert_eq!((chosen.len(), chosen[0].len()), (5, 0));
+
+            let given = trial.given();
+            assert_eq!(given > 0, plan.known_loads.is_some());
+            let judge = observed.judge[1..].concat();
+            let error = |bits: usize| {
+                let places = (0..plan.candidates.len()).filter(|place| bits >> place & 1 == 1);
+                let readings: Vec<usize> = (0..given).chain(places.map(|it| given + it)).collect();
+                let [fit, judge] = [&observed.fit, &judge].map(|states| {
+                    let states = states.iter().map(|state| state.only(&readings));
+                    states.collect::<Result<Vec<_>, _>>().unwrap()
+                });
+                let estimator = DriftEstimator::fit(&fit, plan.noise).unwrap();
+                let judgement = Judgement::new(&pair, &estimator, &judge, &points, plan.noise);
+                judgement.unwrap().remaining().norm()
+            };
+            for (count, set) in (0_u32..).zip(&chosen).skip(1) {
+                assert!(set.len() == count as usize && set.is_sorted());
+                let bits: usize = set.iter().map(|it| 1 << (it - given)).sum();
+                let found = error(bits);
+                let others = 0..1_usize << plan.candidates.len();
+                let others = others.filter(|it| it.count_ones() == count && *it != bits);
+                let second = others.map(error).fold(f64::INFINITY, f64::min);
+                // Rounding may choose between two that are equal, but no more.
+                assert!(found <= second * (1.0 + 1e-9), "{found} {second} {set:?}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 20);
+    }
 
     /// The second draw of a study is the first draw of another one, so each of both has the places of the other. Nothing else comes from it: not its warnings either.
     #[test]
