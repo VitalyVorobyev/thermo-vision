@@ -238,10 +238,11 @@ fn results() -> Result<String, Box<dyn Error>> {
     let new = observe(&new)?;
     let estimated = estimator.drift(&new.readings)?;
     let states = [observe(&half_power)?, observe(&warmer)?];
-    let placement = Placement::greedy(&pairs[0].1, &states, &states, &scene, 0.1, 3)?;
-    for step in &placement.steps {
-        lines.add("placement", &[step.thermometer as f64]);
-        lines.add("placement.remaining", step.judgement.remaining().iter());
+    let placement = Placement::best(&pairs[0].1, &states, &states, &scene, 0.1, 3)?;
+    for set in &placement.sets {
+        let places: Vec<f64> = set.thermometers.iter().map(|&it| it as f64).collect();
+        lines.add("placement", &places);
+        lines.add("placement.remaining", set.judgement.remaining().iter());
     }
     let conditions = Conditions {
         room: [288.0, 308.0],

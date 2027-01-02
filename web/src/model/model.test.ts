@@ -8,7 +8,7 @@ import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { BiasField, WarmUpReport } from "../kernel/types/warm-up-report";
 import { assumedShare, overTime, someOf } from "./answer";
-import { USE, otherDrawInWords, placesOf, planOf } from "./correction";
+import { USE, bestSets, placesOf, planOf } from "./correction";
 import { read } from "./files";
 import { micrometres, signed, time } from "./format";
 import { inWords } from "./warnings";
@@ -188,10 +188,16 @@ test("a cavity needs the third version, and no thermometer", () => {
   expect(inItsVersion({ ...device, thermal: { ...device.thermal, couplings } }).version).toBe(3);
 });
 
-test("another draw that chooses other places", () => {
-  const said = (again: string[]) => otherDrawInWords({ thermometers: ["a", "b"], repeated_choice: again });
-  expect([said(["a", "b"]), said(["b", "a"])]).toEqual([null, null]);
-  expect(said(["c", "b"])).toMatch(/^Another draw of the runs of the model chooses c, b\. /);
+test("each number of thermometers has its set, and another draw can choose another one", () => {
+  const thermometers = [[], ["a"], ["b", "c"]];
+  const same = [
+    { places: "a", otherDraw: null },
+    { places: "b, c", otherDraw: null },
+  ];
+  expect(bestSets({ thermometers, repeated_choice: thermometers })).toEqual(same);
+  const again = bestSets({ thermometers, repeated_choice: [[], ["a"], ["a", "b"]] });
+  expect(again).toEqual([same[0], { places: "b, c", otherDraw: "a, b" }]);
+  expect(bestSets({ thermometers: [[]], repeated_choice: [[]] })).toEqual([]);
 });
 
 test("files", () => {

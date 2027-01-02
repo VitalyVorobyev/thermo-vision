@@ -11,6 +11,7 @@ use thermo_vision_optics::OpticsWarning;
 
 use tried::Trial;
 
+use crate::placement::can_try_all;
 use crate::propagation::quantile;
 use crate::violations::{Violations, unknown};
 use crate::{
@@ -38,7 +39,8 @@ pub struct CompensationPlan {
     /// Ids of the nodes where a thermometer can sit, at least one and each of them once. Not in a cavity: a thermometer in its air also feels the
     /// radiation of the walls, so it is a lump with a surface of its own.
     pub candidates: Vec<String>,
-    /// The most thermometers to use. It can be zero if there are known loads.
+    /// The most thermometers to use. It can be zero if there are known loads. All sets of the candidates with up to so many thermometers are tried, and there may be
+    /// at most 100000: with four thermometers, 39 candidates are possible.
     pub most: usize,
     /// Loads that the correction can use in addition, if the device knows them.
     pub known_loads: Option<KnownLoads>,
@@ -49,7 +51,7 @@ pub struct CompensationPlan {
     /// A fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
     /// How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
-    /// states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: [`CompensationStudy::repeated_choice`] can show that it does.
+    /// states in a run at most 10000. They cost only time on a computer. With few of them, a choice depends on the draw: [`CompensationStudy::repeated_choice`] can show that it does.
     pub model_runs: u32,
     /// How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.
     pub runs: u32,
@@ -101,6 +103,11 @@ impl CompensationPlan {
             value: 0.0,
             rule: "a correction without known loads needs a thermometer",
         });
+        let possible = can_try_all(self.candidates.len(), self.most);
+        violations.unless(possible, "most", || Problem::NonPhysical {
+            value: self.most as f64,
+            rule: "with so many candidates there are more than 100000 sets to try",
+        });
         if let Some(loads) = &self.known_loads {
             loads.check("known_loads", &mut violations);
         }
@@ -131,7 +138,7 @@ impl CompensationPlan {
 
 /// What a correction from thermometers can be expected to achieve for a stereo measurement.
 ///
-/// No real device is needed. The nominal device chooses the [places](crate::Placement). Then other devices are drawn from the ranges of the
+/// No real device is needed. The nominal device chooses the best [places](crate::Placement) for each number of thermometers. Then other devices are drawn from the ranges of the
 /// manifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,
 /// and judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.
 ///
@@ -161,7 +168,9 @@ impl CompensationPlan {
 /// };
 /// let study = CompensationStudy::new(&device, &Scenario::from_json(text)?, &plan)?;
 ///
-/// assert_eq!(study.thermometers.len(), 2);
+/// // The best two need not contain the best one.
+/// let sizes: Vec<_> = study.thermometers.iter().map(Vec::len).collect();
+/// assert_eq!(sizes, [0, 1, 2]);
 /// let depth = |spread: &thermo_vision_study::Spread| spread.median.z;
 /// assert!(depth(&study.all_events.own_runs[2]) < 0.5 * depth(&study.all_events.before));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -177,11 +186,13 @@ pub struct CompensationStudy {
     pub points: Vec<Point3<f64>>,
     /// Number of points of the volume that are left out, because they are not in both images.
     pub unseen_points: usize,
-    /// Ids of the nodes that were chosen, in the order of the choice.
-    pub thermometers: Vec<String>,
-    /// The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
-    /// draw. The same places twice do not prove that it never does. This greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
-    pub repeated_choice: Vec<String>,
+    /// The best set of nodes for each number of thermometers, as the nominal model sees it. The position in the list is this number, so the first set is empty. The
+    /// error for a number of thermometers in [`RemainingError`] belongs to the set at the same position. A set need not contain the smaller ones. Its nodes are in the order
+    /// of [`CompensationPlan::candidates`], which says nothing about their use.
+    pub thermometers: Vec<Vec<String>>,
+    /// The sets that the nominal model chooses from a second, independent draw of its runs, in the same form. Where a set is another one, the choice for this number of
+    /// thermometers depends on the draw. The same set twice does not prove that it never does. Nothing else in the study comes from them.
+    pub repeated_choice: Vec<Vec<String>>,
     /// The error in the scenario itself: over its history if it has one, otherwise in its settled state.
     pub scenario: RemainingError,
     /// Loads of the scenario that no run reaches. No fit has seen them, so the error in the scenario comes from an extrapolation: it can
@@ -244,7 +255,7 @@ pub struct EventError {
 pub struct RemainingError {
     /// Without a correction.
     pub before: Spread,
-    /// With an estimator from the nominal model. The position in the list is the number of thermometers. At 0, only the
+    /// With an estimator from the nominal model. The position in the list is the number of thermometers, which sit where [`CompensationStudy::thermometers`] has them at this position. At 0, only the
     /// [known loads](CompensationPlan::known_loads) are used, or nothing is corrected.
     pub nominal_model: Vec<Spread>,
     /// With an estimator from runs of the device itself, in the same order.
@@ -298,7 +309,7 @@ impl CompensationStudy {
     /// # Errors
     ///
     /// Those of [`Budget::new`](crate::Budget::new) as [`CompensationError::Study`], and those of [`Thermometers::new`](crate::Thermometers::new),
-    /// [`Run::draw`](crate::Run::draw) and [`Placement::greedy`](crate::Placement::greedy); those of [`CompensationPlan::check`] as
+    /// [`Run::draw`](crate::Run::draw) and [`Placement::best`](crate::Placement::best); those of [`CompensationPlan::check`] as
     /// [`CompensationError::Invalid`]; and [`CompensationError::TooFewDevices`]. All nodes need a heat capacity.
     pub fn new(
         device: &Device,

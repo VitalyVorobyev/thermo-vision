@@ -156,7 +156,7 @@ valid: [number, number]
 /**
  * What a correction from thermometers can be expected to achieve for a stereo measurement.
  * 
- * No real device is needed. The nominal device chooses the [places](crate::Placement). Then other devices are drawn from the ranges of the
+ * No real device is needed. The nominal device chooses the best [places](crate::Placement) for each number of thermometers. Then other devices are drawn from the ranges of the
  * manifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,
  * and judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.
  * 
@@ -212,10 +212,10 @@ points: [number, number, number][]
  */
 released_joints: string[]
 /**
- * The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
- * draw. The same places twice do not prove that it never does. This greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+ * The sets that the nominal model chooses from a second, independent draw of its runs, in the same form. Where a set is another one, the choice for this number of
+ * thermometers depends on the draw. The same set twice does not prove that it never does. Nothing else in the study comes from them.
  */
-repeated_choice: string[]
+repeated_choice: string[][]
 scenario: RemainingError
 /**
  * Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in the runs of its correction. With a [fast
@@ -223,9 +223,11 @@ scenario: RemainingError
  */
 thermal_warnings: Warning[]
 /**
- * Ids of the nodes that were chosen, in the order of the choice.
+ * The best set of nodes for each number of thermometers, as the nominal model sees it. The position in the list is this number, so the first set is empty. The
+ * error for a number of thermometers in `RemainingError` belongs to the set at the same position. A set need not contain the smaller ones. Its nodes are in the order
+ * of `CompensationPlan::candidates`, which says nothing about their use.
  */
-thermometers: string[]
+thermometers: string[][]
 /**
  * Number of points of the volume that are left out, because they are not in both images.
  */
@@ -237,7 +239,7 @@ unseen_points: number
 export interface RemainingError {
 before: Spread
 /**
- * With an estimator from the nominal model. The position in the list is the number of thermometers. At 0, only the
+ * With an estimator from the nominal model. The position in the list is the number of thermometers, which sit where `CompensationStudy::thermometers` has them at this position. At 0, only the
  * [known loads](CompensationPlan::known_loads) are used, or nothing is corrected.
  */
 nominal_model: Spread[]
@@ -352,7 +354,7 @@ checked: number
  * True if the study deserves no trust without a closer look. This is so if one of these holds:
  * 
  * - `ModelError::doubtful` without a correction or for any number of thermometers.
- * - `Self::rough_thermometers` are not those of the study.
+ * - `Self::rough_thermometers` has another set than the study for some number of thermometers.
  * - Some device that was drawn for the check has no result.
  * - No random device was checked.
  */
@@ -366,7 +368,7 @@ failed: number
  */
 first_failure: (string | null)
 /**
- * For a correction from the nominal model. The position in the list is the number of thermometers.
+ * For a correction from the nominal model. The position in the list is the number of thermometers, and the study has their set at the same position.
  */
 nominal_model: ModelError[]
 /**
@@ -374,18 +376,18 @@ nominal_model: ModelError[]
  */
 own_runs: ModelError[]
 /**
- * The largest difference of a reading between both models, for the chosen thermometers, in kelvin.
+ * The largest difference of a reading between both models, for the thermometers of all chosen sets, in kelvin.
  */
 reading_difference: number
 /**
- * The largest difference of a reading between both answers of the fast model, for the chosen thermometers and all devices of the study, in kelvin.
+ * The largest difference of a reading between both answers of the fast model, for the thermometers of all chosen sets and all devices of the study, in kelvin.
  */
 reading_estimate: number
 /**
- * The thermometers that the rougher version of the fast model would choose. If they are others than those of the study, or in another order, the choice
- * is a close one.
+ * The sets that the rougher version of the fast model would choose, one for each number of thermometers as in the study. Where a set is another one, the
+ * choice for this number of thermometers is a close one.
  */
-rough_thermometers: string[]
+rough_thermometers: string[][]
 }
 /**
  * Without a correction.
@@ -468,11 +470,12 @@ devices: number
 known_loads: (KnownLoads | null)
 /**
  * How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
- * states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: `CompensationStudy::repeated_choice` can show that it does.
+ * states in a run at most 10000. They cost only time on a computer. With few of them, a choice depends on the draw: `CompensationStudy::repeated_choice` can show that it does.
  */
 model_runs: number
 /**
- * The most thermometers to use. It can be zero if there are known loads.
+ * The most thermometers to use. It can be zero if there are known loads. All sets of the candidates with up to so many thermometers are tried, and there may be
+ * at most 100000: with four thermometers, 39 candidates are possible.
  */
 most: number
 /**

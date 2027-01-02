@@ -592,8 +592,13 @@ async function compareStudy(page: Page, study: CompensationStudy) {
       );
     }
   }
-  const order = page.getByRole("list", { name: "Thermometers, the most useful first" }).getByRole("listitem");
-  await expect(order).toHaveText(study.thermometers);
+  const sets = page.getByRole("list", { name: "Best places for each number of thermometers" }).getByRole("listitem");
+  const expected = study.thermometers.slice(1).map((set, index) => {
+    const again = study.repeated_choice[index + 1]!.join(", ");
+    const places = set.join(", ");
+    return again === places ? places : `${places} or, from another draw of the runs, ${again}`;
+  });
+  await expect(sets).toHaveText(expected);
 }
 
 test("the study of corrections is that of the program", async ({ page }) => {

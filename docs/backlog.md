@@ -7,17 +7,6 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 11: joints that give way
 
-### TV-060: a better set for each number of thermometers
-
-`Placement::greedy` never takes a place back. On the mesh of the closed frame its two places leave 208 to 243 µm, base and beam leave 26 to 28 µm. On the closed housing, three leave 18 to 20 µm, and both cameras
-with the spacers 10 to 12 µm. So each number of thermometers needs a set of its own, which need not contain the smaller one.
-
-- Start with the set before plus the best addition, then exchange one place at a time while the error falls. Compare with all sets on every example, in a test; if exchanges miss the best one, find out by how much.
-- `CompensationStudy::thermometers`, `repeated_choice` and `rough_thermometers` become one set per number. Text and page show a set per column, not "the most useful first".
-- Recompute the chapters on compensation and on the mesh, and the README. Then release 0.6.0, so that the places change once for the users.
-
-**Done when** the examples have the best set for 1 to 4 thermometers, or the text says by how much it is missed.
-
 ### TV-061: thermo-fem with elastic joints
 
 `ElasticModel::joints` with a normal and a tangential stiffness per area comes with [thermo-fem issue 58](https://github.com/VitalyVorobyev/thermo-fem/issues/58); we write the pull request. Then move the pin from 0.1 to that release. In

@@ -245,7 +245,7 @@ pub(crate) fn compensate(
     };
     // Without known loads, the entry for no thermometer is the error without a correction.
     let first = usize::from(plan.known_loads.is_none());
-    let counts = first..=study.thermometers.len();
+    let counts = first..study.thermometers.len();
     let mut header = vec!["event".to_owned(), "no correction".to_owned()];
     header.extend(counts.map(|count| match (count, &plan.known_loads) {
         (0, _) => "known loads".to_owned(),
@@ -311,17 +311,19 @@ pub(crate) fn compensate(
     );
     let mut text = format!(
         "{name}\n\nError along {axis_name} in µm, root of the mean square over the states looked at and the volume of {points}\n\
-         Median of {devices} random devices, in brackets what one in ten exceeds\n\n{conditions}\n\nThermometers, the most useful first\n\n"
+         Median of {devices} random devices, in brackets what one in ten exceeds\n\n{conditions}\n"
     );
-    for (index, node) in study.thermometers.iter().enumerate() {
-        text += &format!("  {}  {node}\n", index + 1);
-    }
-    let chosen_again = |node| study.repeated_choice.contains(node);
-    if !study.thermometers.iter().all(chosen_again) {
+    if study.thermometers.len() > 1 {
+        let best = sets(&study.thermometers, |_| true);
         text += &format!(
-            "\nAnother draw of the runs of the model chooses {}.\n\
-             So the choice depends on the draw. --nodes with one of the two sets tells what it leaves.\n",
-            study.repeated_choice.join(", ")
+            "\nBest places for each number of thermometers, by the nominal model\n\n{best}"
+        );
+    }
+    let again = other_sets(&study.repeated_choice, study);
+    if !again.is_empty() {
+        text += &format!(
+            "\nAnother draw of the runs of the model chooses other places:\n\n{again}\n\
+             So there the choice depends on the draw. --nodes with the places of one set tells what it leaves.\n"
         );
     }
     if !without_place.is_empty() {
@@ -378,6 +380,19 @@ pub(crate) fn compensate(
         &study.optical_warnings,
     );
     text
+}
+
+/// A line for each number of thermometers that is `wanted`. The position in the list is this number, so the first set is empty.
+fn sets(all: &[Vec<String>], wanted: impl Fn(usize) -> bool) -> String {
+    let some = all.iter().enumerate().skip(1);
+    let some = some.filter(|(count, _)| wanted(*count));
+    some.map(|(count, nodes)| format!("  {count}  {}\n", nodes.join(", ")))
+        .collect()
+}
+
+/// Those of the sets that are not in the study.
+fn other_sets(all: &[Vec<String>], study: &CompensationStudy) -> String {
+    sets(all, |count| all[count] != study.thermometers[count])
 }
 
 /// At most two digits after the point. The conversion of a unit leaves more of them.
@@ -688,13 +703,11 @@ fn small_model_of_a_correction(
     } else if found.failed > 0 {
         text += "So do not rely on the tables.\n";
     }
-    if found.rough_thermometers != study.thermometers {
+    let rough = other_sets(&found.rough_thermometers, study);
+    if !rough.is_empty() {
         text += &format!(
-            "Careful: a rougher version of the small model would choose {}. So the choice is a close one.\n",
-            match found.rough_thermometers.is_empty() {
-                true => "no thermometer".to_owned(),
-                false => found.rough_thermometers.join(", "),
-            }
+            "Careful: a rougher version of the small model would choose other places. So there the choice is a close one:\n\n\
+             {rough}\n"
         );
     }
     if all().any(|error| error.doubtful) {
@@ -1175,9 +1188,12 @@ mod tests {
 
         let found = study.fast_model.as_mut().unwrap();
         found.before.doubtful = true;
-        found.rough_thermometers = vec!["board".to_owned(), "base".to_owned()];
+        found.rough_thermometers = places([&[], &["board"], &["base", "board"]]);
+        study.thermometers = places([&[], &["board"], &["base", "camera_left"]]);
         let text = said(&study);
-        assert!(text.contains("would choose board, base. So the choice is a close one.\n"));
+        // Only the set that differs.
+        let expected = "would choose other places. So there the choice is a close one:\n\n  2  base, board\n\nCareful: along";
+        assert!(text.contains(expected), "{text}");
         assert!(text.contains(":\n  - no correction. Estimate 0 %, whole mesh 0 %\n  - fitted"));
 
         // Only the other table, and only what is doubtful there. Known loads have a number without a thermometer.
@@ -1226,24 +1242,48 @@ mod tests {
         assert!(!compensate("rig", &study, &[], Axis::Z).contains("small model"));
     }
 
-    /// Another set of places is worth a sentence, another order is not.
+    fn places<const COUNT: usize>(sets: [&[&str]; COUNT]) -> Vec<Vec<String>> {
+        let owned = |set: &[&str]| set.iter().map(|&id| id.to_owned()).collect();
+        sets.map(owned).to_vec()
+    }
+
+    /// Each number of thermometers has its set, and only those that another draw changes are worth a sentence.
     #[test]
     fn places_from_another_draw() {
         let mut study = study(false);
-        let places = |ids: [&str; 2]| ids.map(str::to_owned).to_vec();
-        study.thermometers = places(["board", "base"]);
-        for (again, other) in [
-            (["board", "base"], false),
-            (["base", "board"], false),
-            (["base", "camera_left"], true),
-        ] {
-            study.repeated_choice = places(again);
-            let text = compensate("rig", &study, &[], Axis::Z);
-            let expected = "\nAnother draw of the runs of the model chooses base, camera_left.\n\
-                            So the choice depends on the draw. --nodes with one of the two sets tells what it leaves.\n";
-            assert_eq!(text.contains("Another draw"), other);
-            assert_eq!(text.contains(expected), other, "{text}");
+        study.thermometers = places([
+            &[],
+            &["board"],
+            &["base", "camera_left"],
+            &["base", "board", "lid"],
+        ]);
+        study.repeated_choice = study.thermometers.clone();
+        // The tables have as many columns as there are sets.
+        let errors = study.events.iter_mut().map(|found| &mut found.error);
+        for error in errors.chain([&mut study.scenario, &mut study.all_events]) {
+            error.own_runs.resize(4, error.before);
+            error.nominal_model.resize(4, error.before);
         }
+        let text = compensate("rig", &study, &[], Axis::Z);
+        let expected = "\n\nBest places for each number of thermometers, by the nominal model\n\n  1  board\n  2  base, camera_left\n  3  base, board, lid\n\nCorrection fitted";
+        assert!(text.contains(expected), "{text}");
+
+        study.repeated_choice[1] = vec!["lid".to_owned()];
+        study.repeated_choice[3][0] = "camera_left".to_owned();
+        let text = compensate("rig", &study, &[], Axis::Z);
+        let expected = "\n  3  base, board, lid\n\nAnother draw of the runs of the model chooses other places:\n\n  1  lid\n  3  camera_left, board, lid\n\n\
+                        So there the choice depends on the draw. --nodes with the places of one set tells what it leaves.\n";
+        assert!(text.contains(expected), "{text}");
+    }
+
+    /// Known loads alone have no places.
+    #[test]
+    fn no_places() {
+        let mut study = study(false);
+        study.fast_model = None;
+        (study.thermometers, study.repeated_choice) = (places([&[]]), places([&[]]));
+        let text = compensate("rig", &study, &[], Axis::Z);
+        assert!(!text.contains("Best places") && !text.contains("other places"));
     }
 
     #[test]

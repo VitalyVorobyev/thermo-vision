@@ -47,7 +47,7 @@ pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};
 pub use device_state::{CameraState, DeviceState, FrameState, NodeState};
 pub use known_loads::KnownLoads;
-pub use placement::{Placement, PlacementStep};
+pub use placement::{Placement, PlacementSet};
 pub use propagation::{
     Failure, InputShare, PropagationError, Sampling, UncertainNumber, Uncertainty, propagate,
     random_device,
