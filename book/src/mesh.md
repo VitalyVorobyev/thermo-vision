@@ -516,7 +516,7 @@ These cases run as tests (*computed here*):
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Interval from curves, with the network in place of the mesh | each random device computed | table above |
 | Small model: a body of one temperature with a film, heated at once or steadily | closed form with one time constant | 0.02 mK of 218 K |
-| Small model: a body that only radiates | closed form | below 10⁻⁷ |
+| Small model: a body with a film that also radiates | closed form | below 10⁻⁷ |
 | Small model: two boxes with cavities, over time and settled | the whole mesh | 0.3 mK, 2.6 mK of 74 K |
 | Small model: random devices of both examples | the whole mesh | [table above](#a-small-model-made-from-the-mesh) |
 

@@ -64,6 +64,7 @@ fn one_body_over_time() {
         slope * (time - constant * (1.0 - (-time / constant).exp()))
     };
     let jump = |time: f64| warmer * (1.0 - (-time.max(0.0) / constant).exp());
+    let mut worst = [0.0_f64; 2];
     for (at, time) in times.iter().enumerate() {
         // A line that ends is a line minus one that begins there.
         let expected = ROOM + line(*time) - line(time - 1000.0) + jump(time - 2000.0);
@@ -71,7 +72,10 @@ fn one_body_over_time() {
         println!("{time} s: {expected:.4} K, off by {off:?}");
         // Some tens of steps, each with an error of at most 1e-4 K and 1e-3 K.
         assert!(off[0] < 1e-3 && off[1] < 1e-2);
+        worst = [0, 1].map(|model| worst[model].max(off[model]));
     }
+    // Only the steps in time differ here, so the estimate of the error needs larger ones in the rougher model.
+    assert!(worst[1] > 2.0 * worst[0], "{worst:?}");
     let settled = ROOM + warmer + power / conductance;
     // The node is the whole block, which is `q L / (3 k)` warmer than its surface: 2500 W/m² through 4 mm.
     let inside = power / (0.03 * WIDTH) * 0.004 / (3.0 * ONE_TEMPERATURE);
@@ -128,7 +132,7 @@ fn cavities_over_time() {
         let off = largest(&best_settled.temperatures, &settled.temperatures);
         let rise = settled.temperatures.iter().copied().fold(0.0, f64::max) - ROOM;
         println!("settled: {off:.1e} K of {rise:.0} K");
-        // Radiation in the small model leaves out the third power of the distance from the mean of a wall.
+        // Radiation in the small model does not know where on a wall the square of the distance from the mean counts.
         assert!(off < 1e-4 * rise);
         for (at, time) in times.iter().enumerate() {
             let off = largest(&best.temperatures[at], &course.temperatures[at]);
@@ -207,6 +211,11 @@ fn what_is_refused() {
     for value in [8.0, 12.0, 18.0, 2.0] {
         assert!(small.response(&conductivity(value)).is_ok(), "{value}");
     }
+    let too_low = small.response(&conductivity(1.5));
+    assert!(matches!(
+        too_low,
+        Err(FemError::OutOfReach { value: 1.5, .. })
+    ));
     let error = small.response(&conductivity(18.5)).unwrap_err();
     assert!(matches!(error, FemError::OutOfReach { value: 18.5, .. }));
     println!("{error}");

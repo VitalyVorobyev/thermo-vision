@@ -78,12 +78,13 @@ pub struct Estimate<T> {
 /// fields: conduction, joints, films that follow the mean temperature of their surface, radiation, cavities, heat capacity. So another conductivity, film or
 /// expansion is only another factor of a small matrix. The fields come from linear solutions on the mesh, no full one is needed.
 ///
-/// Three things differ from [`MeshedModel`]:
+/// Four things differ from [`MeshedModel`]:
 ///
 /// - the temperatures are as good as the fields,
 /// - radiation of a surface is a line through its mean temperature with a correction for the spread, so temperatures that vary by tens of kelvin over one
 ///   surface make it worse,
-/// - the motions follow the elastic moduli by their first derivative.
+/// - the motions follow the elastic moduli by their first derivative,
+/// - the steps in time are other ones, each with an estimated error of at most 1e-4 K.
 ///
 /// # Where it holds
 ///
@@ -94,7 +95,8 @@ pub struct Estimate<T> {
 /// Tested against the whole mesh, for two examples: devices drawn at random, and devices with one value at the farthest place that is allowed (for the larger
 /// example, those with the largest estimates). All values at their
 /// farthest places together are allowed too, but there the result was off by up to 29 %, and [`Estimate`] was often too small. No draw from
-/// independent distributions comes near to that.
+/// independent distributions comes near to that. It can also be a little too small where there is hardly an error: for a few devices of the smaller example,
+/// both were about 0.005 % of the largest error of the measurement.
 ///
 /// Powers and room temperatures are not limited. They change the coefficients of the films, so [`Estimate`] matters for them as well.
 ///
@@ -111,7 +113,8 @@ pub struct SmallModel {
 }
 
 impl SmallModel {
-    /// Makes the small model of a device. It uses several threads, if there are any.
+    /// Makes the small model of a device. It uses several threads, if there are any, and up to three times the memory of one elastic solution: 1.3 GB for a mesh
+    /// with 10 000 nodes.
     ///
     /// # Errors
     ///

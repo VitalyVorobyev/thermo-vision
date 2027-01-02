@@ -1,6 +1,6 @@
 //! Parts of the small model that cannot be reached from outside. Agreement with the mesh is a cross-check inside of this library, not evidence.
 
-use nalgebra::{DMatrix, DVector};
+use nalgebra::{DMatrix, DVector, Vector6};
 use serde_json::{Value, json};
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Manifest;
@@ -395,6 +395,66 @@ fn a_full_solution_in_the_fields() {
             assert!(small < 1.1 * (low / high).powi(2) * large);
         });
     }
+}
+
+/// The response per kelvin of the room and per watt of each source, temperatures and motions, and the state under other loads, against the whole mesh. The joint
+/// between the strips is given per area, or for all of it.
+#[test]
+fn response_of_strips() {
+    let (device, map, mesh) = strips();
+    let mut whole_joint: Value = serde_json::to_value(device.manifest()).unwrap();
+    whole_joint["thermal"]["couplings"][2] = json!({
+        "kind": "conductance", "id": "bond", "a": "low", "b": "high", "conductance": within(800.0 * 0.06 * 0.01, 0.5)
+    });
+    let whole_joint = Device::from_json(&whole_joint.to_string()).unwrap();
+    for device in [device, whole_joint] {
+        let case = (device, map.clone(), mesh.clone());
+        with_model(&case, "left", |model| {
+            let small = SmallModel::new(model, SmallOptions::default()).unwrap();
+            let loads = loads(&case.0, 310.0, 2.0);
+            let Estimate {
+                best: (response, settled),
+                ..
+            } = small.settled(&case.0, &loads).unwrap();
+            let expected = model.response();
+            let off = |found: &DMatrix<f64>, expected: &DMatrix<f64>| {
+                // Each load by itself: one kelvin and one watt are no matter of comparison.
+                let columns = found.column_iter().zip(expected.column_iter());
+                columns
+                    .map(|(a, b)| (a - b).amax() / b.amax())
+                    .fold(0.0, f64::max)
+            };
+            let temperatures = off(&response.steady.temperatures, &expected.steady.temperatures);
+            let motions = off(&response.steady.motions, &expected.steady.motions);
+            let full = model.full(&loads).unwrap().prediction;
+            let moved = full.motions.iter().map(Vector6::amax).fold(0.0, f64::max);
+            let pairs = settled.motions.iter().zip(&full.motions);
+            let under_loads = pairs.map(|(a, b)| (a - b).amax()).fold(0.0, f64::max) / moved;
+            println!("response: {temperatures:.1e}, {motions:.1e}; motions: {under_loads:.1e}");
+            assert!(temperatures < 1e-3 && motions < 1e-3 && under_loads < 1e-3);
+        });
+    }
+}
+
+/// Without any heat, each wall of a cavity has the temperature of its air up to rounding. The response leaves out the slope of the film there, as on the whole mesh.
+#[test]
+fn response_of_cold_cavities() {
+    let (device, map, mesh) = boxes();
+    let device = changed(&device, |manifest| {
+        for source in &mut manifest.thermal.sources {
+            source.reference_power.value = 0.0;
+            source.reference_power.range = [0.0; 2];
+        }
+    });
+    let case = (device, map, mesh);
+    with_model(&case, "rig", |model| {
+        let small = SmallModel::new(model, SmallOptions::default()).unwrap();
+        let found = small.response(&case.0).unwrap().best.steady.temperatures;
+        let expected = &model.response().steady.temperatures;
+        let off = (&found - expected).amax() / expected.amax();
+        println!("{off:.1e}");
+        assert!(off < 1e-3);
+    });
 }
 
 fn largest(one: &[f64], other: &[f64]) -> f64 {

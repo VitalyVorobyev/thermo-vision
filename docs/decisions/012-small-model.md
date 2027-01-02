@@ -38,7 +38,7 @@ Error of the depth over a warm-up of two hours and in the settled state, at 125 
   confidence, fewer than 6 % of such devices exceed it.
 - **Other loads** than those of the table (other powers, all cameras on, room 10 K warmer): 8 devices of the frame (40 fields) and 5 of the housing (80) stay within 0.05 %, and the estimate covers all.
 - **Elastic moduli** within their ranges change the error by up to 2.5 µm of 1327 (frame) and 6.5 µm of 148 (housing, 4 %). After the first derivative 0.07 and 0.22 µm remain. With the same line in both models, they would be missing in the estimate.
-- **Capacity alone as the norm** gives 0.09 % and 1.2 % with 80 fields: thin spacers carry the heat but have hardly any capacity, so their fields come late. Radiation without the spread: 0.23 %, 0.72 %.
+- **Capacity alone as the norm** gives 0.09 % and 1.2 % with 80 fields: thin spacers carry the heat but have hardly any capacity, so their fields come late. In the library, both norms are equally good with 80 fields (0.33 % and 0.32 % for the eight fresh devices of the housing). Radiation without the spread: 0.23 %, 0.72 %.
 - The full solution itself is off by 0.2 mK (frame, one device against 30 times smaller steps).
 
 **Rejected.**

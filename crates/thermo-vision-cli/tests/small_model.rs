@@ -22,8 +22,6 @@ use thermo_vision_study::{Scenario, WarmUp, random_device};
 /// The devices are the first ones from this seed on whose cameras the library accepts.
 const FIRST_SEED: u64 = 201;
 const DEVICES: usize = 8;
-/// Largest error of the depth, as a part of the largest one of the device over its warm-up.
-const LIMIT: f64 = 0.02;
 
 struct Example {
     name: &'static str,
@@ -31,6 +29,8 @@ struct Example {
     map: MeshMap,
     mesh: Mesh,
     scenario: Scenario,
+    /// Largest error of the depth, as a part of the largest one of the device over its warm-up.
+    limit: f64,
 }
 
 type Course = (ThermalResponse, Prediction, PredictionOverTime);
@@ -64,7 +64,7 @@ impl State {
 }
 
 impl Example {
-    fn read(name: &'static str, scenario: &str) -> Self {
+    fn read(name: &'static str, scenario: &str, limit: f64) -> Self {
         let path = |file: &str| {
             let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
             examples.join(file)
@@ -78,13 +78,14 @@ impl Example {
             mesh: thermo_fem_io::read_msh(path(&format!("{name}.msh")))
                 .expect("the example is good"),
             scenario: Scenario::from_json(&text(scenario)).expect("the example is good"),
+            limit,
         }
     }
 
     fn both() -> [Self; 2] {
         [
-            Self::read("closed-frame", "closed-frame-switched-on.json"),
-            Self::read("closed-housing", "closed-housing-full-power.json"),
+            Self::read("closed-frame", "closed-frame-switched-on.json", 2e-4),
+            Self::read("closed-housing", "closed-housing-full-power.json", 5e-3),
         ]
     }
 
@@ -229,7 +230,7 @@ fn random_devices_of_both_examples() {
                 1e3 * kelvin,
                 1e3 * kelvin_estimate
             );
-            assert!(error < LIMIT * size);
+            assert!(error < example.limit * size);
             assert!(error < estimate && kelvin < kelvin_estimate);
             errors.push(100.0 * error / size);
             kelvins.push(1e3 * kelvin);

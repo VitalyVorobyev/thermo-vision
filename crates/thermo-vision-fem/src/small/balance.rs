@@ -6,7 +6,7 @@
 //! - **Conduction** and heat capacity are sums of matrices, each times the value of its material or joint.
 //! - **Films** have the coefficient of the mean temperature of their surface, and take heat in proportion to the local difference from the air.
 //! - **Radiation** of a surface is a line through the mean temperature `T̄`. The bend of `T⁴` adds `6 T̄² var T` to what it emits, evenly over the surface.
-//!   What is left out is of the third order in the distance from the mean.
+//!   Its mean over the surface is right up to the third order in the distance `δ` from the mean. Where on the surface it is emitted is wrong by `6 T̄² (δ² − var T)`.
 //! - **Cavities**: the air has its own balance, and the radiation that arrives at a wall is the mean of what all walls emit on average.
 
 use nalgebra::{DMatrix, DVector, DVectorView, Dyn, LU, Vector6};
