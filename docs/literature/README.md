@@ -6,6 +6,7 @@ What was read, how completely, and what was taken from it. Search these files fo
 |---|---|
 | [`drift.md`](drift.md) | measured drift of cameras, compensation, candidates for validation |
 | [`lens.md`](lens.md) | thermo-optics, pupils, derivation of scale and focus drift, coefficients |
+| [`reduction.md`](reduction.md) | small models from finite elements: basis, parameters, estimates of their error |
 | [`stop.md`](stop.md) | influence matrices, STOP, rigid fits, joints, closed forms, element choice |
 | [`thermal.md`](thermal.md) | networks, joints, convection, material data, uncertainty, machine tools; numeric test cases T1 to T8 |
 | `checks/` | scripts behind the numbers "computed here" in the book: `uv run --with numpy --with scipy python3 <script>` |
