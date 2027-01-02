@@ -53,6 +53,7 @@ export function planOf(device: Manifest, use: Use): CompensationPlan {
       power_noise: use.known.power,
       memory: [300, 1200, 4800],
     },
+    model_runs: 20,
     most: use.most,
     noise: use.noise,
     runs: 2,
@@ -108,6 +109,13 @@ export function beyondInWords({ load, value, range }: CompensationStudy["beyond_
   const room = load === "ambient";
   const show = (size: number) => (room ? `${rounded(size - ZERO_CELSIUS)} °C` : `${rounded(size)} W`);
   return `${room ? "The room" : load} has ${show(value)} in this scenario, but from ${show(range[0])} to ${show(range[1])} in all runs. No correction has seen that, so the row “this scenario” is an extrapolation.`;
+}
+
+/** Other places from another draw of the runs of the model, or nothing if they are the same in any order. */
+export function otherDrawInWords(study: Pick<CompensationStudy, "thermometers" | "repeated_choice">): string | null {
+  const again = study.repeated_choice;
+  if (study.thermometers.every((node) => again.includes(node))) return null;
+  return `Another draw of the runs of the model chooses ${again.join(", ")}. So the choice depends on the draw. To see what each set leaves, allow only its places.`;
 }
 
 /** The plan to which a study belongs. */

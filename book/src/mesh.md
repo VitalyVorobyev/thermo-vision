@@ -469,9 +469,9 @@ Thermometers with 0.05 K of noise, at most 4 at 8 possible places
 
 Thermometers, the most useful first
 
-  1  housing_right
+  1  housing_left
   2  board
-  3  housing_left
+  3  housing_right
   4  lid
 
 No place in the mesh, so no thermometer: board_corners, spacer_heads, spacer_feet
@@ -479,58 +479,68 @@ No place in the mesh, so no thermometer: board_corners, spacer_heads, spacer_fee
 Correction fitted to 12 runs of the device itself
 
   event                        no correction  1 thermometer            2            3           4
-  this scenario                  59.0 (73.4)  106.9 (129.6)  18.9 (54.7)  12.0 (26.8)  6.2 (10.0)
-  all sources go on            213.1 (373.2)    45.2 (88.4)  27.2 (51.8)  15.8 (43.0)  8.0 (11.9)
-  room changes at once         212.6 (418.5)    48.8 (94.1)  28.0 (63.8)  14.1 (34.6)   3.6 (6.9)
-  room changes slowly          188.5 (389.3)    40.3 (80.8)  21.3 (48.2)  14.3 (26.8)   2.8 (4.2)
-  electronics goes on or off   221.3 (412.4)   83.6 (143.3)  24.2 (65.7)  13.7 (43.4)   4.4 (7.4)
-  camera_left goes on or off   128.1 (315.3)   59.0 (137.9)  30.0 (84.3)  11.5 (34.6)   4.8 (6.4)
-  camera_right goes on or off  117.3 (332.8)   50.5 (100.3)  16.5 (58.9)  11.3 (28.0)   4.8 (7.1)
-  all events                   223.9 (289.0)    67.5 (92.9)  32.4 (56.9)  19.9 (29.4)   5.2 (7.6)
+  this scenario                  59.0 (73.4)  105.3 (127.6)  15.6 (35.1)  12.0 (26.8)  6.2 (10.0)
+  all sources go on            213.1 (373.2)    44.3 (99.9)  26.5 (60.4)  15.8 (43.0)  8.0 (11.9)
+  room changes at once         212.6 (418.5)    45.0 (92.4)  30.3 (46.5)  14.1 (34.6)   3.6 (6.9)
+  room changes slowly          188.5 (389.3)    33.6 (91.5)  20.4 (62.0)  14.3 (26.8)   2.8 (4.2)
+  electronics goes on or off   221.3 (412.4)   77.0 (158.0)  29.1 (64.7)  13.7 (43.4)   4.4 (7.4)
+  camera_left goes on or off   128.1 (315.3)   39.2 (109.9)  26.4 (54.9)  11.5 (34.6)   4.8 (6.4)
+  camera_right goes on or off  117.3 (332.8)   53.5 (120.7)  32.9 (73.6)  11.3 (28.0)   4.8 (7.1)
+  all events                   223.9 (289.0)    64.8 (86.5)  33.3 (50.1)  19.9 (29.4)   5.2 (7.6)
 
 Correction from the nominal model, without any measurement of the device
 
   event                        no correction  1 thermometer             2            3            4
-  this scenario                  59.0 (73.4)  116.6 (143.9)   35.5 (59.3)  24.9 (45.0)  21.0 (37.6)
-  all sources go on            213.1 (373.2)   56.4 (102.7)   38.1 (78.5)  35.8 (70.8)  35.4 (58.7)
-  room changes at once         212.6 (418.5)   53.8 (144.7)   48.5 (86.3)  35.7 (84.1)  35.7 (73.5)
-  room changes slowly          188.5 (389.3)   51.3 (121.7)   40.7 (81.9)  42.4 (76.3)  32.4 (69.4)
-  electronics goes on or off   221.3 (412.4)   83.3 (144.8)   48.9 (81.6)  35.1 (70.9)  27.5 (60.4)
-  camera_left goes on or off   128.1 (315.3)   70.2 (146.4)  40.5 (105.5)  24.4 (73.9)  25.8 (56.2)
-  camera_right goes on or off  117.3 (332.8)   58.2 (133.6)   45.2 (84.7)  25.0 (73.0)  20.0 (59.2)
-  all events                   223.9 (289.0)   79.1 (104.5)   47.9 (80.5)  40.9 (67.1)  38.4 (60.7)
+  this scenario                  59.0 (73.4)  111.6 (138.8)   27.9 (50.0)  18.9 (38.8)  20.7 (36.4)
+  all sources go on            213.1 (373.2)   52.2 (111.8)   38.0 (80.1)  35.0 (74.6)  35.3 (59.3)
+  room changes at once         212.6 (418.5)   55.1 (118.7)  36.1 (107.0)  35.0 (76.2)  35.4 (73.6)
+  room changes slowly          188.5 (389.3)   56.7 (124.6)   38.7 (83.2)  40.3 (74.4)  32.0 (70.1)
+  electronics goes on or off   221.3 (412.4)   80.9 (159.9)  37.3 (102.0)  32.5 (72.8)  27.3 (59.7)
+  camera_left goes on or off   128.1 (315.3)   50.5 (109.5)   33.9 (92.6)  24.6 (64.3)  24.2 (56.1)
+  camera_right goes on or off  117.3 (332.8)   66.5 (135.4)   38.7 (80.9)  22.8 (66.3)  21.5 (60.8)
+  all events                   223.9 (289.0)   72.9 (104.8)   46.4 (68.4)  39.3 (65.6)  38.4 (60.6)
 
 A small model made from the mesh computed all devices. By its own estimate, its error moves the numbers of both tables
-by up to 2.1 µm, and a reading by up to 0.195 K. For the nominal device and 2 random ones, what is left differs from
+by up to 3.1 µm, and a reading by up to 0.195 K. For the nominal device and 2 random ones, what is left differs from
 the whole mesh by less than 0.1 µm, and a reading by up to 0.004 K. This check is for this scenario, and if it has
 no history, also for the first event. For the other events there is only the estimate.
-Careful: along some axis, by its own estimate a number moves by 7 % (5 % is too much), or the whole mesh differs by
-1 % of what is left (20 % is too much). So the errors with this number of thermometers are only rough: 3, 4.
+Careful: along some axis, these errors are only rough. By its own estimate, the small model moves one by more than 5 %, or the
+whole mesh differs by more than 10 % of what is left:
+  - from the nominal model, thermometers: 2, 3, 4. Estimate 8 %, whole mesh 0 %
 ...
 ```
 
 A thermometer shows the mean temperature of its node. It can only sit at a node that has a place in the mesh. The others are named in the output, and `--nodes` with one of them is an error. Here these are the corners of the board and both ends of the spacers, which the mesh does not need because it has the temperature everywhere.
 
-**The network chooses other places.** Its description is the same, and here it gets the same eight places to choose from. To repeat this, leave out the mesh and add `--nodes lid,sides_back,sides_front,front,board,spacers,housing_left,housing_right`. Depth error over all events in µm, for a correction fitted to each device (*computed here*):
+**Do network and mesh choose the same places?** The network has the same description, and here it gets the same eight places to choose from. To repeat this, leave out the mesh and add `--nodes lid,sides_back,sides_front,front,board,spacers,housing_left,housing_right`. We did this for eight different draws of all runs and devices. The places were the same in all of them, except that left and right can change places.
+The table has the median of the depth error over all events in µm, for a correction fitted to each device: the smallest and the largest of the eight draws (*computed here*).
 
-| Device computed by | Thermometers, in this order | None | 1 | 2 | 3 | 4 |
-|---|---|---|---|---|---|---|
-| the mesh | right camera, board, left camera, lid | 224 (289) | 68 (93) | 32 (57) | 20 (29) | 5 (8) |
-| the network | right camera, lid, front wall, left camera | 241 (306) | 57 (89) | 35 (49) | 18 (21) | 14 (18) |
-| the mesh, with the places of the network | right camera, left camera, lid, front wall | 224 (289) | 68 (93) | 64 (84) | 60 (88) | 39 (50) |
+| Device computed by | Both cameras, lid and | None | All four |
+|---|---|---|---|
+| the mesh | board, the choice of the mesh | 224 to 271 | 5.0 to 5.9 |
+| the mesh | spacers, the choice of the network | 224 to 271 | 5.7 to 6.4 |
+| the network | spacers, the choice of the network | 241 to 292 | 7.9 to 9.1 |
+| the network | board, the choice of the mesh | 241 to 292 | 8.0 to 9.2 |
 
-The last row is the one to fear. Whoever trusts the network expects 14 µm from its four places, and gets 39 µm if the mesh is right. The places of the mesh are good in both models: in the network, they leave 8 µm.
+So here it does not matter which model chooses. Each choice is the better one in its own model in every draw, but by less than 1 µm. The drawn devices obey their model exactly, so such a small difference decides nothing.
 
-**Why?** In the description of the network, only four temperatures move the cameras: those of the lid, of the front wall and of both camera blocks. So it puts its four thermometers there. On the mesh the board moves them too, because it [pushes](#try-it-a-board-in-a-closed-housing) the spacers apart and bends the lid. With the board in place of the front wall, 5 instead of 39 µm are left. We tested the push with a board that is a thousand
-times softer, on other random devices. Then a thermometer on the camera alone leaves 36 instead of 68 µm, and one on the board gains only 4 µm instead of 35. The choice stays the same, so the push does not explain all of it, and we do not know the rest.
+**For the closed frame it matters.** The [network of this frame](#try-it-two-cameras-on-a-closed-frame) has to release one joint, and its powers may go up to 600 % here (*computed here*, eight draws):
+
+| Device computed by | Four places | None | 1 | All four |
+|---|---|---|---|---|
+| the network | its choice: beam, both cameras, left post | 259 to 301 | 4.5 to 5.7 | 0.9 to 1.0 |
+| the mesh | its choice: base, beam, and two of cameras and posts | 397 to 431 | 381 to 455 | 19 |
+| the mesh | the choice of the network | 397 to 431 | 379 to 455 | 70 to 77 |
+
+Whoever trusts the network here expects 5 µm with a single thermometer, and has nearly the whole error if the mesh is right. The network does not put a thermometer on the base. The frame is the same on the left and on the right, so the mesh takes a camera or a post of either side as the draw has it. All these sets leave 19 µm.
 
 **What to do with this:**
 
-- **Put a thermometer on the warm board.** It belongs to the first two places here, and the network does not choose it. But how hard a real board pushes is open, see above. If its screws slip, its place is worth less.
-- **One thermometer is not enough.** With one on a camera, the error of this scenario grows from 59 to 107 µm: it reads the heat of the electronics as if the room had changed (*hypothesis*).
-- **Calibrate each device.** The correction from the nominal model stays at 38 µm with four thermometers, and the third and fourth hardly help.
-- **Four places are not too many.** The fourth still takes the error from 20 to 5 µm. But that is the median of devices that obey the model exactly.
-- **If a part carries load in several places, choose on the mesh.** The network only knows the paths that its description has. For the [closed frame](#try-it-two-cameras-on-a-closed-frame), where it has to release one joint, it promises 5 µm with a single thermometer. On the mesh one thermometer leaves 408 of 431 µm, and four leave 19 µm (*computed here*, with powers from 50 to 600 %).
+- **If a part carries load in several places, choose on the mesh.** The network only knows the paths that its description has.
+- **Look at each number of thermometers.** The places are added one after the other, and this can miss a better set. With three on the closed housing, the output has both cameras and the board, which leave 17 to 24 µm. Both cameras and the spacers leave 8 to 12 µm, in all eight draws. `--nodes` with a few places compares such sets.
+- **One thermometer is not enough here.** With one on a camera, the error of this scenario grows from about 60 to more than 100 µm, in all eight draws. It reads the heat of the electronics as if the room had changed (*hypothesis*).
+- **Calibrate each device.** The correction from the nominal model leaves 27 to 40 µm with four thermometers, instead of 5 to 6 µm.
+- **The push of the board changes what one thermometer can do.** With a board that is a thousand times softer, one on a camera leaves 36 to 44 µm instead of 61 to 74 µm. Then the mesh takes the board in some draws and the spacers in others. How hard a real board pushes is open, [see above](#try-it-a-board-in-a-closed-housing).
 
 **How good is the small model here?** What a correction leaves is much smaller than the error itself, so the error of the small model weighs more. Two comparisons tell how much. First, the study is repeated with the second, rougher answer of the small model for every device. How far each number of the tables moves is the estimate of its error.
 Second, the nominal device and two random ones are computed on the whole mesh, with the same run and the same correction. That takes minutes, so it is done for the scenario only, and if this has no `history`, also for the first event. **The other events are not compared with the whole mesh.** The JSON has both in `fast_model`, without a correction (`before`) and for each number of thermometers:
@@ -547,23 +557,23 @@ Second, the nominal device and two random ones are computed on the whole mesh, w
 **The rule.** The study is `doubtful`, and the program warns, if one of these holds:
 
 - A number moves by more than 5 % of itself.
-- For one device, small model and whole mesh differ by more than 20 % of what is left. This changes what is left by 20 % at most, and by 2 % if the two have nothing to do with each other, because then their squares add up.
+- For one device, small model and whole mesh differ by more than 10 % of what is left. With the same correction, this changes what is left by up to 10 %. A correction that each model fits for itself can differ by more, and only the estimate contains this.
 - The rougher answers choose other places, or another order.
-- The whole mesh has no result for some random device, or no random device could be compared.
+- Some random device of this comparison has no result, or no random device could be compared.
 
-Differences below 10 nm do not count. Here the warning comes for the correction from the nominal model with three and four thermometers, where numbers move by up to 7 %. Both answers choose the same places, and the whole mesh differs by less than 1 %. So read the 41 and 38 µm as "about 40". The closed frame gives no warning.
+Differences below 10 nm do not count. The warning names the table and the numbers of thermometers. Here it comes for the correction from the nominal model with two, three and four thermometers, where numbers move by up to 8 %. Both answers choose the same places, and the whole mesh differs by less than 1 %. So read the 39 and 38 µm as "about 40". The correction fitted to each device has no warning. The closed frame gives no warning.
 
 **Against the whole mesh**, for more random devices, each with four thermometers and a correction fitted to its own runs. This is for the whole warm-up of the scenarios, and after each kind of event (*computed here*). The readings have no noise here, so less is left than in the study:
 
 | | Closed frame | Closed housing |
 |---|---|---|
 | Devices in the scenario, and devices with six events each | 8, 4 | 8, 2 |
-| What is left | 4 to 43 µm | 0.1 to 7 µm |
+| What is left | 0.8 to 14 µm | 0.1 to 7 µm |
 | Largest difference between small model and whole mesh | 0.02 µm | 0.3 µm |
-| The same as a part of what is left, at most | 0.3 % | 15 %, of 0.5 µm |
-| Cases in which the difference is larger than that between both answers of the small model | 3 of 32 | none of 20 |
+| The same as a part of what is left for this device, at most | 1 % | 15 %, of 0.5 µm |
+| Cases in which the difference is larger than that between both answers of the small model | 4 of 32 | none of 20 |
 
-So the rougher answer gives no bound. In the three cases, all of one device, the whole mesh differs by 3 to 4 nm and the rougher answer by 1 to 3 nm. Such small errors do not count in the rule.
+So the rougher answer gives no bound. In the four cases, all of one device, the whole mesh differs by 9 to 12 nm and the rougher answer by 4 to 12 nm.
 
 **Time.** The closed frame takes about 40 seconds (80 seconds of processor time), the closed housing four to five minutes (nine minutes of processor time). Most of it goes into the three devices on the whole mesh.
 

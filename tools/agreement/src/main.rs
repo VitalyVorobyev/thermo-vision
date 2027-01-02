@@ -305,6 +305,7 @@ fn results() -> Result<String, Box<dyn Error>> {
         }),
         noise: 0.1,
         conditions,
+        model_runs: 2,
         runs: 1,
         devices: 10,
         seed: 1,

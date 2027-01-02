@@ -24,10 +24,10 @@ const FEWEST_DEVICES: u32 = 10;
 /// More do not tell it better than the ranges of the manifest are known.
 const MOST_DEVICES: u32 = 10_000;
 
-/// Limit of [`CompensationPlan::runs`].
+/// Limit of [`CompensationPlan::runs`] and [`CompensationPlan::model_runs`].
 const MOST_RUNS: u32 = 1000;
 
-/// Limit of the number of states in all runs of one kind. A fit keeps all of them in memory.
+/// Limit of the number of states in all runs of one kind. A fit keeps all of them in memory, and the choice of the thermometers four times as many: about a gigabyte.
 const MOST_STATES_TO_FIT: u32 = 10_000;
 
 /// How a correction from thermometers shall be tried out on the computer.
@@ -46,9 +46,12 @@ pub struct CompensationPlan {
     pub noise: f64,
     /// What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that
     /// change it.
-    /// The fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
+    /// A fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
-    /// How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.
+    /// How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
+    /// states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: [`CompensationStudy::repeated_choice`] tells whether it does.
+    pub model_runs: u32,
+    /// How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.
     pub runs: u32,
     /// How many devices are drawn, from 10 to 10000.
     pub devices: u32,
@@ -103,18 +106,20 @@ impl CompensationPlan {
         }
         violations.above_zero(self.noise, "noise");
         self.conditions.check("conditions.", &mut violations);
-        let possible = (1..=MOST_RUNS).contains(&self.runs);
-        violations.unless(possible, "runs", || Problem::NonPhysical {
-            value: self.runs.into(),
-            rule: "it must be from 1 to 1000",
-        });
-        let states = self.runs.saturating_mul(self.conditions.states);
-        violations.unless(!possible || states <= MOST_STATES_TO_FIT, "runs", || {
-            Problem::NonPhysical {
-                value: states.into(),
-                rule: "`runs` times `conditions.states` is at most 10000",
-            }
-        });
+        for (path, runs) in [("model_runs", self.model_runs), ("runs", self.runs)] {
+            let possible = (1..=MOST_RUNS).contains(&runs);
+            violations.unless(possible, path, || Problem::NonPhysical {
+                value: runs.into(),
+                rule: "it must be from 1 to 1000",
+            });
+            let states = runs.saturating_mul(self.conditions.states);
+            violations.unless(!possible || states <= MOST_STATES_TO_FIT, path, || {
+                Problem::NonPhysical {
+                    value: states.into(),
+                    rule: "times `conditions.states`, it must be at most 10000",
+                }
+            });
+        }
         let possible = (FEWEST_DEVICES..=MOST_DEVICES).contains(&self.devices);
         violations.unless(possible, "devices", || Problem::NonPhysical {
             value: self.devices.into(),
@@ -149,6 +154,7 @@ impl CompensationPlan {
 ///         duration: 14_400.0,
 ///         states: 4,
 ///     },
+///     model_runs: 10,
 ///     runs: 1,
 ///     devices: 10,
 ///     seed: 0,
@@ -173,6 +179,9 @@ pub struct CompensationStudy {
     pub unseen_points: usize,
     /// Ids of the nodes that were chosen, in the order of the choice.
     pub thermometers: Vec<String>,
+    /// The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
+    /// draw: this greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+    pub repeated_choice: Vec<String>,
     /// The error in the scenario itself: over its history if it has one, otherwise in its settled state.
     pub scenario: RemainingError,
     /// Loads of the scenario that no run reaches. No fit has seen them, so the error in the scenario comes from an extrapolation: it can
@@ -197,7 +206,7 @@ pub struct CompensationStudy {
     pub released_joints: Vec<String>,
     /// How good the fast model is that computed the devices, see [`Self::of_models`]. `None` if all comes from the thermal network.
     pub fast_model: Option<CorrectionCheck>,
-    /// Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs. With a [fast
+    /// Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in the runs of its correction. With a [fast
     /// model](Self::of_models), the slow one tells them, for the scenario and the two settled states that [`Self::of_models`] describes.
     pub thermal_warnings: Vec<Warning>,
     /// Reasons to trust the drift of the two cameras less, for the nominal device.

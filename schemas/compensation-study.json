@@ -74,7 +74,7 @@
         },
         "conditions": {
           "$ref": "#/$defs/Conditions",
-          "description": "What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that\nchange it.\nThe fit sees this number of states in each run. The new runs that judge it are looked at four times as densely."
+          "description": "What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that\nchange it.\nA fit sees this number of states in each run. The new runs that judge it are looked at four times as densely."
         },
         "devices": {
           "description": "How many devices are drawn, from 10 to 10000.",
@@ -92,6 +92,11 @@
           ],
           "description": "Loads that the correction can use in addition, if the device knows them."
         },
+        "model_runs": {
+          "description": "How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of\nstates in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: `CompensationStudy::repeated_choice` tells whether it does.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "most": {
           "description": "The most thermometers to use. It can be zero if there are known loads.",
           "minimum": 0,
@@ -102,7 +107,7 @@
           "type": "number"
         },
         "runs": {
-          "description": "How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.",
+          "description": "How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.",
           "minimum": 0,
           "type": "integer"
         },
@@ -118,6 +123,7 @@
         "known_loads",
         "noise",
         "conditions",
+        "model_runs",
         "runs",
         "devices",
         "seed"
@@ -165,7 +171,7 @@
       "type": "object"
     },
     "CorrectionCheck": {
-      "description": "How good the fast model of a `CompensationStudy`(crate::CompensationStudy) is, for what matters there: the readings of the thermometers, and the\nerror that is left after a correction. No number of the study contains these errors.\n\nTwo comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a\nvector for each state and point, and the root of its mean square is the difference here. The remaining error itself cannot differ by more,\nand differs by much less if the two have nothing to do with each other.",
+      "description": "How good the fast model of a `CompensationStudy`(crate::CompensationStudy) is, for what matters there: the readings of the thermometers, and the\nerror that is left after a correction. No number of the study contains these errors.\n\nTwo comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a\nvector for each state and point, and the root of its mean square is the difference here. With this same correction, what is left\ncannot differ by more. A correction that each model fits for itself can differ by more: the estimate from the rougher answers contains this, the comparison with the slow model does not.",
       "properties": {
         "before": {
           "$ref": "#/$defs/ModelError",
@@ -177,11 +183,11 @@
           "type": "integer"
         },
         "doubtful": {
-          "description": "True if the study deserves no trust without a closer look. This is so if one of these holds:\n\n- `ModelError::doubtful` without a correction or for any number of thermometers.\n- `Self::rough_thermometers` are not those of the study.\n- The slow model has no result for some device.\n- No random device was checked.",
+          "description": "True if the study deserves no trust without a closer look. This is so if one of these holds:\n\n- `ModelError::doubtful` without a correction or for any number of thermometers.\n- `Self::rough_thermometers` are not those of the study.\n- Some device that was drawn for the check has no result.\n- No random device was checked.",
           "type": "boolean"
         },
         "failed": {
-          "description": "Number of further random devices for which the slow model has no result.",
+          "description": "Number of further random devices without a comparison, because the slow model has no result for them, or the fast one has none for many devices in turn.",
           "minimum": 0,
           "type": "integer"
         },
@@ -351,7 +357,7 @@
           "type": "number"
         },
         "doubtful": {
-          "description": "True if `Self::difference_part` exceeds 0.2 or `Self::estimate_part` exceeds 0.05. A difference of a fifth of what is left changes this by 20 % at most, and\nby 2 % if the two have nothing to do with each other.",
+          "description": "True if `Self::difference_part` exceeds 0.1 or `Self::estimate_part` exceeds 0.05. With the same correction, a difference of a tenth of what is left changes this by\nup to 10 %.",
           "type": "boolean"
         },
         "estimate": {
@@ -923,12 +929,19 @@
       },
       "type": "array"
     },
+    "repeated_choice": {
+      "description": "The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the\ndraw: this greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "scenario": {
       "$ref": "#/$defs/RemainingError",
       "description": "The error in the scenario itself: over its history if it has one, otherwise in its settled state."
     },
     "thermal_warnings": {
-      "description": "Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs. With a [fast\nmodel](Self::of_models), the slow one tells them, for the scenario and the two settled states that `Self::of_models` describes.",
+      "description": "Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in the runs of its correction. With a [fast\nmodel](Self::of_models), the slow one tells them, for the scenario and the two settled states that `Self::of_models` describes.",
       "items": {
         "$ref": "#/$defs/Warning"
       },
@@ -952,6 +965,7 @@
     "points",
     "unseen_points",
     "thermometers",
+    "repeated_choice",
     "scenario",
     "beyond_runs",
     "events",

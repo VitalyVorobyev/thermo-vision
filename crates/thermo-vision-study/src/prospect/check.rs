@@ -15,8 +15,8 @@ use crate::{
     ModelError, RunQuestion, StudyError,
 };
 
-/// For a single device, both models may differ by this part of the error that is left. If this has nothing to do with that error, both together are larger by 2 %.
-const CLEAR: f64 = 0.2;
+/// For a single device, both models may differ by this part of the error that is left. With the same correction, this changes what is left by the same part at most.
+const CLEAR: f64 = 0.1;
 
 /// A number of the study may move by this part of itself if the rougher answers are used.
 const CLEAR_MOVE: f64 = 0.05;
@@ -30,8 +30,7 @@ const MOST_DRAWS: usize = 20;
 /// What the slow model says about a device.
 enum Compared {
     Nominal(Result<(Apart, Vec<Warning>), CompensationError>),
-    /// `None` if the fast model has no result for any of the devices that were drawn.
-    Random(Option<Result<OfDevice, Failure>>),
+    Random(Result<OfDevice, Failure>),
 }
 
 impl Trial<'_> {
@@ -74,7 +73,13 @@ impl Trial<'_> {
                 let draws = 0..MOST_DRAWS;
                 let mut found = draws.map(|_| self.device(seeds.seed(), &nominal, fast, by_slow));
                 // What the fast model cannot compute is missing in the study too, and counted there.
-                Compared::Random(found.find(|it| !matches!(it, Err(Failure::Itself(_)))))
+                let found = found.find(|it| !matches!(it, Err(Failure::Itself(_))));
+                Compared::Random(found.unwrap_or_else(|| {
+                    let reason = format!(
+                        "the fast model has no result for any of {MOST_DRAWS} random devices"
+                    );
+                    Err(Failure::Other(reason))
+                }))
             }
         });
 
@@ -87,15 +92,14 @@ impl Trial<'_> {
                     apart.push(difference);
                     study.thermal_warnings = warnings;
                 }
-                Compared::Random(Some(Ok(found))) => {
+                Compared::Random(Ok(found)) => {
                     checked += 1;
                     apart.extend(found.apart);
                 }
-                Compared::Random(Some(Err(Failure::Itself(reason) | Failure::Other(reason)))) => {
+                Compared::Random(Err(Failure::Itself(reason) | Failure::Other(reason))) => {
                     failed += 1;
                     first_failure.get_or_insert(reason);
                 }
-                Compared::Random(None) => {}
             }
         }
 
@@ -233,7 +237,7 @@ mod tests {
     #[test]
     fn a_difference_from_the_slow_model() {
         for (place, axis) in (0..3).flat_map(|place| (0..3).map(move |axis| (place, axis))) {
-            for (part, doubtful) in [(0.199, false), (0.201, true)] {
+            for (part, doubtful) in [(0.099, false), (0.101, true)] {
                 let mut differences = [(Vector3::repeat(1e-8), Vector3::repeat(LEFT)); 3];
                 differences[place].0[axis] = part * LEFT;
                 // Much more is left in the other cases.

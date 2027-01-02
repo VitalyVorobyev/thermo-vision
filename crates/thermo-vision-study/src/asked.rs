@@ -85,8 +85,8 @@ where
 /// error that is left after a correction. No number of the study contains these errors.
 ///
 /// Two comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a
-/// vector for each state and point, and the root of its mean square is the difference here. The remaining error itself cannot differ by more,
-/// and differs by much less if the two have nothing to do with each other.
+/// vector for each state and point, and the root of its mean square is the difference here. With this same correction, what is left
+/// cannot differ by more. A correction that each model fits for itself can differ by more: the estimate from the rougher answers contains this, the comparison with the slow model does not.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
@@ -95,7 +95,7 @@ pub struct CorrectionCheck {
     ///
     /// They are compared in the scenario. If it has no history, they are also compared in a run with the first of the events.
     pub checked: u32,
-    /// Number of further random devices for which the slow model has no result.
+    /// Number of further random devices without a comparison, because the slow model has no result for them, or the fast one has none for many devices in turn.
     pub failed: u32,
     /// What went wrong in the first of them.
     pub first_failure: Option<String>,
@@ -116,7 +116,7 @@ pub struct CorrectionCheck {
     ///
     /// - [`ModelError::doubtful`] without a correction or for any number of thermometers.
     /// - [`Self::rough_thermometers`] are not those of the study.
-    /// - The slow model has no result for some device.
+    /// - Some device that was drawn for the check has no result.
     /// - No random device was checked.
     pub doubtful: bool,
 }
@@ -141,7 +141,7 @@ pub struct ModelError {
     pub estimate: Vector3<f64>,
     /// The largest part that a number moves by. Moves below 1e-8 m do not count.
     pub estimate_part: f64,
-    /// True if [`Self::difference_part`] exceeds 0.2 or [`Self::estimate_part`] exceeds 0.05. A difference of a fifth of what is left changes this by 20 % at most, and
-    /// by 2 % if the two have nothing to do with each other.
+    /// True if [`Self::difference_part`] exceeds 0.1 or [`Self::estimate_part`] exceeds 0.05. With the same correction, a difference of a tenth of what is left changes this by
+    /// up to 10 %.
     pub doubtful: bool,
 }

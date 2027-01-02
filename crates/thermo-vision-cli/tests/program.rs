@@ -1167,6 +1167,7 @@ fn compensate_as_json() {
         "camera_left,bar_right_front",
     ]);
     arguments.extend(["--most", "1", "--runs", "1", "--devices", "10"]);
+    arguments.extend(["--model-runs", "3"]);
     arguments.extend(["--room-noise-kelvin", "0.2", "--power-noise-watts", "0.3"]);
     arguments.extend(["--memory-minutes", "10,30"]);
     let found: Value = serde_json::from_str(&printed(&arguments)).unwrap();
@@ -1188,6 +1189,7 @@ fn compensate_as_json() {
             duration: 7200.0,
             states: 8,
         },
+        model_runs: 3,
         runs: 1,
         devices: 10,
         seed: 0,
@@ -1336,8 +1338,8 @@ fn compensate_on_a_mesh() {
     let mut command = vec!["compensate", FRAME, FULL_POWER, "--hours", "0.01"];
     command.extend(["--room-celsius", "20,20", "--power-percent", "50,600"]);
     command.extend(["--noise-kelvin", "0.05", "--most", "2"]);
-    command.extend(["--runs", "1", "--devices", "10", "--json"]);
-    let network: Value = serde_json::from_str(&printed(&command)).unwrap();
+    command.extend(["--runs", "1", "--model-runs", "1", "--devices", "10"]);
+    let network: Value = serde_json::from_str(&printed(&with(&command, &["--json"]))).unwrap();
     assert!(network["fast_model"].is_null() && network.get("mesh").is_none());
 
     command.extend(["--mesh", ON_MESH[1], "--mesh-map", &map]);
@@ -1346,7 +1348,20 @@ fn compensate_on_a_mesh() {
         "error: --nodes: `post_right` has no place in the mesh, so no thermometer can sit there\n";
     assert_eq!(error, expected);
 
-    let study: Value = serde_json::from_str(&printed(&command)).unwrap();
+    // What only the mesh adds to the text: the node without a place, how good the small model is, and the mesh itself.
+    let text = printed(&command);
+    for part in [
+        "at 5 possible places\n",
+        "\nNo place in the mesh, so no thermometer: post_right\n\nCorrection fitted to",
+        "\nA small model made from the mesh computed all devices.",
+        " For the nominal device and 2 random ones, what is left differs",
+        "\nComputed with finite elements: 3410 nodes,",
+    ] {
+        assert!(text.contains(part), "{part} {text}");
+    }
+    assert!(!text.contains("Careful"), "{text}");
+
+    let study: Value = serde_json::from_str(&printed(&with(&command, &["--json"]))).unwrap();
     let expected = ["base", "post_left", "beam", "housing_left", "housing_right"];
     assert_eq!(study["plan"]["candidates"], serde_json::json!(expected));
     assert_eq!(study["mesh"]["nodes"], 3410);

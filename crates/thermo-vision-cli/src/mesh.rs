@@ -11,6 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use clap::Args;
+use rayon::prelude::*;
 use serde::Serialize;
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
@@ -279,22 +280,11 @@ impl OnMesh {
         let fast = |device: &Device, questions: &DeviceQuestions| {
             let found = small.device(device).and_then(|device| {
                 let settled = device.settled(&questions.settled)?;
-                let (mut best, mut rough) = (Vec::new(), Vec::new());
-                for run in &questions.runs {
-                    let course = device.over_time(&run.history, &run.times)?;
-                    best.push(course.best);
-                    rough.push(course.rough);
-                }
-                let response = device.response();
-                let answers = |response: &ThermalResponse, settled, runs| DeviceAnswers {
-                    response: response.clone(),
-                    settled,
-                    runs,
-                };
-                Ok(Estimate {
-                    best: answers(response.best, settled.best, best),
-                    rough: answers(response.rough, settled.rough, rough),
-                })
+                // The nominal device is alone and has many runs. The result does not depend on the threads.
+                let runs = questions.runs.par_iter();
+                let runs = runs.map(|run| device.over_time(&run.history, &run.times));
+                let runs = runs.collect::<std::result::Result<_, _>>()?;
+                Ok(answers(&device.response(), settled, runs))
             });
             self.both(found, progress)
         };
@@ -445,6 +435,24 @@ impl Progress {
     }
 }
 
+/// What a small model says to all questions about a device, in its better and in its rougher version.
+fn answers(
+    response: &Estimate<&ThermalResponse>,
+    settled: Estimate<Prediction>,
+    runs: Vec<Estimate<PredictionOverTime>>,
+) -> Estimate<DeviceAnswers> {
+    let (best, rough) = runs.into_iter().map(|run| (run.best, run.rough)).unzip();
+    let of = |response: &ThermalResponse, settled, runs| DeviceAnswers {
+        response: response.clone(),
+        settled,
+        runs,
+    };
+    Estimate {
+        best: of(response.best, settled.best, best),
+        rough: of(response.rough, settled.rough, rough),
+    }
+}
+
 /// So the line is complete before a result or an error is printed.
 impl Drop for Progress {
     fn drop(&mut self) {
@@ -452,5 +460,56 @@ impl Drop for Progress {
             drop(end);
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use thermo_vision_graph::{LinearModel, LoadPoint, Loads};
+    use thermo_vision_study::RunQuestion;
+
+    use super::*;
+
+    /// Each answer has the parts of one version, and of each run in its place.
+    #[test]
+    fn both_answers_of_a_small_model() {
+        let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+        let of = |datum: &str, room: f64| {
+            let mut loads = Loads::reference(&device);
+            loads.ambient_temperature = room;
+            let run = |time: f64| RunQuestion {
+                history: vec![LoadPoint {
+                    time: 0.0,
+                    loads: loads.clone(),
+                }],
+                times: vec![time],
+            };
+            let questions = DeviceQuestions {
+                runs: vec![run(0.0), run(60.0)],
+                settled: loads.clone(),
+            };
+            let model = LinearModel::new(&device, datum, &[]).unwrap();
+            DeviceAnswers::of_network(&model, &questions).unwrap()
+        };
+        let (mut best, mut rough) = (of("rig", 300.0), of("lens_left", 310.0));
+        // Two runs that nobody confuses.
+        for (run, moved) in best.runs.iter_mut().chain(&mut rough.runs).zip(1..) {
+            run.motions[0][0][0] = f64::from(moved);
+        }
+        let response = Estimate {
+            best: &best.response,
+            rough: &rough.response,
+        };
+        let settled = Estimate {
+            best: best.settled.clone(),
+            rough: rough.settled.clone(),
+        };
+        let runs = best.runs.iter().zip(&rough.runs);
+        let runs = runs.map(|(best, rough)| Estimate {
+            best: best.clone(),
+            rough: rough.clone(),
+        });
+        let found = answers(&response, settled, runs.collect());
+        assert_eq!(found, Estimate { best, rough });
     }
 }

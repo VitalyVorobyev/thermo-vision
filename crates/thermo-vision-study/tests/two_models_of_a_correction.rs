@@ -2,6 +2,7 @@
 //! kind A.
 
 use std::num::NonZeroUsize;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use nalgebra::{Vector3, Vector6};
@@ -45,6 +46,7 @@ fn plan() -> CompensationPlan {
             duration: 14_400.0,
             states: 4,
         },
+        model_runs: 2,
         runs: 1,
         devices: 12,
         seed: 0,
@@ -188,7 +190,7 @@ fn a_known_error() {
             None => smallest(&[&alone.scenario, &alone.events[0].error]),
         };
 
-        for (part, doubtful) in [(0.199, false), (0.201, true)] {
+        for (part, doubtful) in [(0.099, false), (0.101, true)] {
             let length = Vector3::new(0.0, 0.0, part * checked);
             let slow = |_: &Device, answers: &mut DeviceAnswers| {
                 move_cameras(answers, length);
@@ -205,6 +207,70 @@ fn a_known_error() {
             }
             assert_eq!(found.all_events, alone.all_events);
         }
+    }
+}
+
+/// The part belongs to what is left in the case where both models were compared. Here much is left in the scenario, which no run reaches, and less after the event.
+#[test]
+fn each_difference_next_to_its_own_case() {
+    let mut scenario = on_the_bar(WARM_ROOM);
+    scenario.loads.ambient_temperature = Some(360.0);
+    let length = Vector3::new(0.0, 0.0, 1e-6);
+    let slow = |_: &Device, answers: &mut DeviceAnswers| {
+        move_cameras(answers, length);
+        Ok(())
+    };
+    let found = study(&scenario, &plan(), 4, right, slow).unwrap();
+    let check = found.fast_model.as_ref().unwrap();
+    let event = &found.events[0].error;
+    let assert_part = |error: &ModelError, [settled, event]: [Spread; 2]| {
+        let [settled, event] = [settled, event].map(|spread| spread.median.z);
+        assert!(event < 0.9 * settled, "{event} {settled}");
+        let expected = length.z / event;
+        assert!((error.difference_part - expected).abs() < 1e-3 * expected);
+    };
+    assert_part(&check.before, [found.scenario.before, event.before]);
+    for set in 0..=2 {
+        let of = |case: &RemainingError| [case.nominal_model[set], case.own_runs[set]];
+        let [[model, own], [model_event, own_event]] = [&found.scenario, event].map(of);
+        assert_part(&check.nominal_model[set], [model, model_event]);
+        assert_part(&check.own_runs[set], [own, own_event]);
+    }
+}
+
+/// The devices of the check are random ones, each another, and none of the study.
+#[test]
+fn which_devices_are_checked() {
+    let scenario = on_the_bar(SWITCHED_ON);
+    let nominal = device();
+    let [fast, slow] = [(); 2].map(|()| Mutex::new(Vec::new()));
+    let ask = |seen: &Mutex<Vec<Device>>, device: &Device, questions: &DeviceQuestions| {
+        seen.lock()
+            .expect("no test thread panics before")
+            .push(device.clone());
+        network(device, questions, &scenario)
+    };
+    let models = CompensationModels {
+        fast: |device: &Device, questions: &DeviceQuestions| {
+            let found = ask(&fast, device, questions)?;
+            Ok([found.clone(), found])
+        },
+        slow: |device: &Device, questions: &DeviceQuestions| ask(&slow, device, questions),
+        checks: 3,
+        fast_at_once: NonZeroUsize::MIN,
+        slow_at_once: NonZeroUsize::MIN,
+    };
+    CompensationStudy::of_models(&nominal, &scenario, &plan(), &models).unwrap();
+    let [fast, slow] = [fast, slow].map(|seen| {
+        let mut seen = seen.into_inner().unwrap();
+        seen.retain(|device| *device != nominal);
+        seen
+    });
+    // 12 of the study, and those of the check, which the slow model sees too.
+    assert_eq!((fast.len(), slow.len()), (15, 3));
+    assert_eq!(fast[12..], slow);
+    for (index, device) in fast.iter().enumerate() {
+        assert!(!fast[..index].contains(device), "{index}");
     }
 }
 
@@ -267,21 +333,7 @@ fn the_estimate_is_the_move_of_the_numbers() {
             let check = found.fast_model.clone().unwrap();
             assert_same(&found, &alone);
 
-            // The same models, but now the rougher answers are all that there is.
-            let models = CompensationModels {
-                fast: |device: &Device, questions: &DeviceQuestions| {
-                    let mut answers = network(device, questions, &scenario)?;
-                    rough(&mut answers);
-                    Ok([answers.clone(), answers])
-                },
-                slow: |device: &Device, questions: &DeviceQuestions| {
-                    network(device, questions, &scenario)
-                },
-                checks: 0,
-                fast_at_once: NonZeroUsize::MIN,
-                slow_at_once: NonZeroUsize::MIN,
-            };
-            let other = CompensationStudy::of_models(&device(), &scenario, &plan, &models).unwrap();
+            let other = of_rougher(&scenario, &plan, rough);
             assert_eq!(check.rough_thermometers, other.thermometers);
             // With other thermometers the other study has other numbers.
             if other.thermometers != alone.thermometers {
@@ -346,6 +398,75 @@ fn another_choice_of_thermometers() {
     let check = found.fast_model.unwrap();
     assert!(check.doubtful && !check.rough_thermometers.contains(best));
     assert!(check.reading_estimate > 1.0);
+
+    // The estimate is for the thermometers of the study all the same: as if the rougher version had to take them.
+    let plan = CompensationPlan {
+        candidates: alone.thermometers.clone(),
+        ..plan()
+    };
+    let other = of_rougher(&scenario, &plan, rough);
+    let moved = |of: &dyn Fn(&RemainingError) -> Spread| {
+        let [one, two] = [&alone, &other].map(|study| {
+            let events = study.events.iter().map(|found| &found.error);
+            let cases = events.chain([&study.scenario, &study.all_events]);
+            cases.map(of).collect::<Vec<_>>()
+        });
+        let moves = one
+            .iter()
+            .zip(&two)
+            .flat_map(|(one, two)| [one.median - two.median, one.one_in_ten - two.one_in_ten]);
+        moves.fold(Vector3::zeros(), |all, by| all.sup(&by.abs()))
+    };
+    // In which order the two are chosen does not matter for both together.
+    for (found, expected) in [
+        (check.nominal_model[2], moved(&|it| it.nominal_model[2])),
+        (check.own_runs[2], moved(&|it| it.own_runs[2])),
+    ] {
+        let apart = (found.estimate - expected).norm();
+        assert!(apart < 1e-6 * expected.norm(), "{apart} {expected}");
+    }
+}
+
+/// The study of a fast model that has only the rougher answers.
+fn of_rougher(
+    scenario: &Scenario,
+    plan: &CompensationPlan,
+    rough: impl Fn(&mut DeviceAnswers) + Sync,
+) -> CompensationStudy {
+    let models = CompensationModels {
+        fast: |device: &Device, questions: &DeviceQuestions| {
+            let mut answers = network(device, questions, scenario)?;
+            rough(&mut answers);
+            Ok([answers.clone(), answers])
+        },
+        slow: |device: &Device, questions: &DeviceQuestions| network(device, questions, scenario),
+        checks: 0,
+        fast_at_once: NonZeroUsize::MIN,
+        slow_at_once: NonZeroUsize::MIN,
+    };
+    CompensationStudy::of_models(&device(), scenario, plan, &models)
+        .expect("the network has an answer for all devices")
+}
+
+/// The rougher version has the cameras elsewhere. Readings and drifts are the same, but the drifts are other errors. So another choice can only come from its own cameras.
+#[test]
+fn another_choice_because_of_the_optics() {
+    let scenario = on_the_bar(SWITCHED_ON);
+    let plan = CompensationPlan { most: 4, ..plan() };
+    let alone = CompensationStudy::new(&device(), &scenario, &plan).unwrap();
+    // The pair gets half a metre wider, so depth counts for less.
+    let rough = |answers: &mut DeviceAnswers| {
+        let response = &mut answers.response;
+        let poses = response.frame_ids.iter().zip(&mut response.reference_poses);
+        for (_, pose) in poses.filter(|(id, _)| is_of_a_camera(id) && id.ends_with("_left")) {
+            pose.translation.vector.x -= 0.5;
+        }
+    };
+    let found = study(&scenario, &plan, 4, rough, good).unwrap();
+    assert_same(&found, &alone);
+    let chosen = found.fast_model.unwrap().rough_thermometers;
+    assert_eq!(chosen.len(), 4);
+    assert_ne!(chosen, alone.thermometers);
 }
 
 /// The error is exact but for the turn of the cameras in the reference state, whose axes are those of the bar, and for rounding.
@@ -396,6 +517,12 @@ fn a_known_error_of_a_reading() {
             count > first,
             "{count} {error:?}"
         );
+        // Each random device has a correction of its own, which makes something else of the 0.3 K.
+        let own = check.own_runs[count].largest_difference;
+        assert_eq!(
+            (own - error.largest_difference).norm() > 1e-9,
+            count > first
+        );
     }
 }
 
@@ -433,6 +560,28 @@ fn a_slow_model_that_fails() {
         .unwrap();
     assert_eq!((check.checked, check.failed, check.doubtful), (2, 1, true));
 
+    // The devices of the check come after the 12 of the study and two draws for the nominal one. If the fast model fails for them, nobody has compared anything.
+    let asked = AtomicUsize::new(0);
+    let models = CompensationModels {
+        fast: |device: &Device, questions: &DeviceQuestions| {
+            if asked.fetch_add(1, Ordering::Relaxed) >= 14 {
+                return Err(no_solution());
+            }
+            let found = network(device, questions, &scenario)?;
+            Ok([found.clone(), found])
+        },
+        slow: |device: &Device, questions: &DeviceQuestions| network(device, questions, &scenario),
+        checks: 2,
+        fast_at_once: NonZeroUsize::MIN,
+        slow_at_once: NonZeroUsize::MIN,
+    };
+    let found = CompensationStudy::of_models(&nominal, &scenario, &plan(), &models).unwrap();
+    assert_same(&found, &alone);
+    let check = found.fast_model.unwrap();
+    assert_eq!((check.checked, check.failed, check.doubtful), (0, 2, true));
+    let reason = "the fast model has no result for any of 20 random devices";
+    assert_eq!(check.first_failure.as_deref(), Some(reason));
+
     // Without the nominal device, nobody knows its warnings.
     let error = study(&scenario, &plan(), 2, right, |_, _| Err(no_solution())).unwrap_err();
     assert_eq!(error.to_string(), "no solution");
@@ -449,9 +598,6 @@ fn what_the_slow_model_is_asked() {
         let scenario = on_the_bar(text);
         let nominal = device();
         let asked = AtomicU32::new(0);
-        let rough = |answers: &mut DeviceAnswers| {
-            answers.settled.warnings.push(warning("fast"));
-        };
         let slow = |device: &Device, answers: &mut DeviceAnswers| {
             asked.fetch_add(1, Ordering::Relaxed);
             let states: Vec<usize> = answers.runs.iter().map(|run| run.motions.len()).collect();
@@ -470,9 +616,26 @@ fn what_the_slow_model_is_asked() {
                 assert_eq!(states, [first]);
                 answers.settled.warnings.push(warning("random"));
             }
-            Ok(())
+            Ok::<_, StudyError>(())
         };
-        let found = study(&scenario, &plan(), 1, rough, slow).unwrap();
+        let models = CompensationModels {
+            fast: |device: &Device, questions: &DeviceQuestions| {
+                let mut best = network(device, questions, &scenario)?;
+                best.settled.warnings.push(warning("fast"));
+                best.runs[0].warnings.push(warning("fast"));
+                best.response.warnings.push(warning("fast"));
+                Ok([best.clone(), best])
+            },
+            slow: |device: &Device, questions: &DeviceQuestions| {
+                let mut answers = network(device, questions, &scenario)?;
+                slow(device, &mut answers)?;
+                Ok(answers)
+            },
+            checks: 3,
+            fast_at_once: NonZeroUsize::MIN,
+            slow_at_once: NonZeroUsize::MIN,
+        };
+        let found = CompensationStudy::of_models(&nominal, &scenario, &plan(), &models).unwrap();
         assert_eq!(asked.into_inner(), 4);
         let warnings = &found.thermal_warnings;
         let has = |node: &str| warnings.contains(&warning(node));

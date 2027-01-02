@@ -29,7 +29,8 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `--most 4` | `compensate` | the most thermometers to use on the device; `0` is possible with known loads |
 | `--room-noise-kelvin 0.2`, `--power-noise-watts 0.1` | `compensate` | the device [knows its loads](compensation.md#when-does-a-memory-pay) while in use, with this standard deviation |
 | `--memory-minutes 5,20,80` | `compensate` | time constants of the slow copies of the known loads |
-| `--runs 2` | `compensate` | calibration runs for each kind of event |
+| `--runs 2` | `compensate` | calibration runs of each device itself, for each kind of event |
+| `--model-runs 20` | `compensate` | runs of the nominal model for each kind of event. They choose the places and give the correction without a measurement, and [cost only computing time](compensation.md#try-it-on-your-device) |
 | `--devices 40` | `compensate` | number of random devices that play the real one, at least 10 |
 
 An error goes to the error output with the names of the files, and the program ends with the code 1. A wrong command line gives the code 2.

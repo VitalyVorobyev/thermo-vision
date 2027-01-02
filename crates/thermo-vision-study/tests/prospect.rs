@@ -53,6 +53,7 @@ fn plan() -> CompensationPlan {
             duration: 14_400.0,
             states: 8,
         },
+        model_runs: 10,
         runs: 2,
         devices: 11,
         seed: 0,
@@ -357,18 +358,55 @@ fn the_same_seed() {
     let first = study(&|_| ());
     assert_eq!(study(&|_| ()), first);
     assert_ne!(study(&|plan| plan.seed = 1).scenario, first.scenario);
-    // More runs for the fits, and the same to judge them: only what is fitted changes.
-    let more = study(&|plan| plan.runs = 2);
-    let [few, many] = [&first, &more].map(|study| &study.scenario);
-    assert_eq!(few.before, many.before);
-    assert_ne!(few.nominal_model, many.nominal_model);
-    assert_ne!(few.own_runs, many.own_runs);
+    // Each number of runs changes only what is fitted to these runs. The thermometer is the same, and so are the runs that judge.
+    let model = study(&|plan| plan.model_runs = 9);
+    let own = study(&|plan| plan.runs = 2);
+    for (more, of_model) in [(&model, true), (&own, false)] {
+        assert_eq!(more.thermometers, first.thermometers);
+        let [few, many] = [&first, more].map(|study| &study.scenario);
+        assert_eq!(few.before, many.before);
+        assert_eq!(few.nominal_model != many.nominal_model, of_model);
+        assert_eq!(few.own_runs != many.own_runs, !of_model);
+    }
     // Only the places that are allowed.
     let board = study(&|plan| {
         plan.candidates = vec!["board".to_owned()];
         plan.most = 3;
     });
     assert_eq!(board.thermometers, ["board"]);
+}
+
+/// With one run of each event, the places depend on the draw, and the second one tells it. With ten runs, all draws agree. No number of the study comes from the second
+/// draw, and it has no say in the first.
+#[test]
+fn another_draw_of_the_runs() {
+    let device = Device::new(manifest()).unwrap();
+    let choices = |model_runs: u32| -> Vec<[Vec<String>; 2]> {
+        let of_seed = |seed| {
+            let plan = CompensationPlan {
+                model_runs,
+                seed,
+                most: 3,
+                runs: 1,
+                devices: 10,
+                ..plan()
+            };
+            let study = CompensationStudy::new(&device, &scenario(SWITCHED_ON), &plan).unwrap();
+            [study.thermometers, study.repeated_choice].map(|mut nodes| {
+                nodes.sort();
+                nodes
+            })
+        };
+        (0..8).map(of_seed).collect()
+    };
+    let few = choices(1);
+    println!("{few:?}");
+    assert!(few.iter().any(|[one, again]| one != again));
+    let many = choices(10);
+    assert!(
+        many.iter().flatten().all(|nodes| *nodes == many[0][0]),
+        "{many:?}"
+    );
 }
 
 #[test]
@@ -407,11 +445,17 @@ fn errors() {
             Box::new(|plan| (plan.runs, plan.conditions.states) = (101, 100)),
             &["runs"],
         ),
+        (Box::new(|plan| plan.model_runs = 0), &["model_runs"]),
+        (Box::new(|plan| plan.model_runs = 1001), &["model_runs"]),
+        (
+            Box::new(|plan| (plan.model_runs, plan.conditions.states) = (101, 100)),
+            &["model_runs"],
+        ),
         (Box::new(|plan| plan.devices = 9), &["devices"]),
         (Box::new(|plan| plan.devices = 10_001), &["devices"]),
         (
             Box::new(|plan| plan.conditions.states = u32::MAX),
-            &["conditions.states", "runs"],
+            &["conditions.states", "model_runs", "runs"],
         ),
         (
             Box::new(|plan| {
@@ -444,6 +488,7 @@ fn errors() {
     }
     let mut largest = plan();
     (largest.runs, largest.conditions.states) = (100, 100);
+    largest.model_runs = 100;
     (largest.devices, largest.conditions.power) = (10_000, [0.1, 1000.0]);
     largest.conditions.room = [100.0, 1000.0];
     (largest.most, largest.known_loads) = (0, Some(loads(0.1, 0.1, &[60.0; 10])));
@@ -451,6 +496,7 @@ fn errors() {
     // The runs that judge a fit have more states than a plan may ask for.
     let mut many = plan();
     (many.runs, many.conditions.states, many.devices) = (1, 1000, 10);
+    many.model_runs = 1;
     (many.most, many.candidates) = (1, vec!["board".to_owned()]);
     let exact = exact(manifest());
     let study = CompensationStudy::new(&exact, &scenario(WARM_ROOM), &many).unwrap();
@@ -509,6 +555,7 @@ fn the_plan_as_json() {
     assert_eq!(CompensationPlan::from_json(&text).unwrap(), plan);
     for (from, to, place) in [
         ("\"runs\":2", "\"runs\":-2", "runs"),
+        ("\"model_runs\":10", "\"more\":10", "more"),
         ("\"seed\":0", "\"seed\":0,\"more\":1", "more"),
         ("\"states\":8", "\"states\":8,\"more\":1", "conditions.more"),
         (

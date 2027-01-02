@@ -128,6 +128,7 @@ fn no_thermometer_sits_in_a_cavity() {
             duration: 14_400.0,
             states: 2,
         },
+        model_runs: 2,
         runs: 1,
         devices: 10,
         seed: 0,

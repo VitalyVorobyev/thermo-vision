@@ -211,9 +211,14 @@ points: [number, number, number][]
  * Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
  */
 released_joints: string[]
+/**
+ * The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
+ * draw: this greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+ */
+repeated_choice: string[]
 scenario: RemainingError
 /**
- * Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs. With a [fast
+ * Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in the runs of its correction. With a [fast
  * model](Self::of_models), the slow one tells them, for the scenario and the two settled states that `Self::of_models` describes.
  */
 thermal_warnings: Warning[]
@@ -332,8 +337,8 @@ source: string
  * error that is left after a correction. No number of the study contains these errors.
  * 
  * Two comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a
- * vector for each state and point, and the root of its mean square is the difference here. The remaining error itself cannot differ by more,
- * and differs by much less if the two have nothing to do with each other.
+ * vector for each state and point, and the root of its mean square is the difference here. With this same correction, what is left
+ * cannot differ by more. A correction that each model fits for itself can differ by more: the estimate from the rougher answers contains this, the comparison with the slow model does not.
  */
 export interface CorrectionCheck {
 before: ModelError
@@ -348,12 +353,12 @@ checked: number
  * 
  * - `ModelError::doubtful` without a correction or for any number of thermometers.
  * - `Self::rough_thermometers` are not those of the study.
- * - The slow model has no result for some device.
+ * - Some device that was drawn for the check has no result.
  * - No random device was checked.
  */
 doubtful: boolean
 /**
- * Number of further random devices for which the slow model has no result.
+ * Number of further random devices without a comparison, because the slow model has no result for them, or the fast one has none for many devices in turn.
  */
 failed: number
 /**
@@ -392,8 +397,8 @@ export interface ModelError {
  */
 difference_part: number
 /**
- * True if `Self::difference_part` exceeds 0.2 or `Self::estimate_part` exceeds 0.05. A difference of a fifth of what is left changes this by 20 % at most, and
- * by 2 % if the two have nothing to do with each other.
+ * True if `Self::difference_part` exceeds 0.1 or `Self::estimate_part` exceeds 0.05. With the same correction, a difference of a tenth of what is left changes this by
+ * up to 10 %.
  */
 doubtful: boolean
 /**
@@ -462,6 +467,11 @@ devices: number
  */
 known_loads: (KnownLoads | null)
 /**
+ * How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
+ * states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: `CompensationStudy::repeated_choice` tells whether it does.
+ */
+model_runs: number
+/**
  * The most thermometers to use. It can be zero if there are known loads.
  */
 most: number
@@ -470,7 +480,7 @@ most: number
  */
 noise: number
 /**
- * How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.
+ * How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.
  */
 runs: number
 /**
@@ -481,7 +491,7 @@ seed: number
 /**
  * What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that
  * change it.
- * The fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
+ * A fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
  */
 export interface Conditions {
 /**

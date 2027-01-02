@@ -316,6 +316,14 @@ pub(crate) fn compensate(
     for (index, node) in study.thermometers.iter().enumerate() {
         text += &format!("  {}  {node}\n", index + 1);
     }
+    let chosen_again = |node| study.repeated_choice.contains(node);
+    if !study.thermometers.iter().all(chosen_again) {
+        text += &format!(
+            "\nAnother draw of the runs of the model chooses {}.\n\
+             So the choice depends on the draw. --nodes with one of the two sets tells what it leaves.\n",
+            study.repeated_choice.join(", ")
+        );
+    }
     if !without_place.is_empty() {
         text += &format!(
             "\nNo place in the mesh, so no thermometer: {}\n",
@@ -671,7 +679,7 @@ fn small_model_of_a_correction(
     );
     if let Some(reason) = &found.first_failure {
         text += &format!(
-            "For {} more, the whole mesh has no result. The first reason:\n  {reason}\n",
+            "{} more could not be compared. The first reason:\n  {reason}\n",
             found.failed
         );
     }
@@ -690,20 +698,39 @@ fn small_model_of_a_correction(
         );
     }
     if all().any(|error| error.doubtful) {
-        let counts = found.nominal_model.iter().zip(&found.own_runs).enumerate();
-        let doubtful = counts.filter(|(_, (one, other))| one.doubtful || other.doubtful);
-        let mut doubtful: Vec<String> = doubtful.map(|(count, _)| count.to_string()).collect();
-        if found.before.doubtful {
-            doubtful.insert(0, "no correction".to_owned());
+        text += "Careful: along some axis, these errors are only rough. By its own estimate, the small model moves one by more than 5 %, or the\n\
+                 whole mesh differs by more than 10 % of what is left:\n";
+        // Without known loads, the entry for no thermometer is the error without a correction.
+        let first = usize::from(study.plan.known_loads.is_none());
+        let before = std::slice::from_ref(&found.before);
+        for (what, errors, first) in [
+            ("no correction", before, 0),
+            ("fitted to the device itself", &found.own_runs, first),
+            ("from the nominal model", &found.nominal_model, first),
+        ] {
+            let errors = errors.iter().enumerate().skip(first);
+            let doubtful: Vec<_> = errors.filter(|(_, error)| error.doubtful).collect();
+            if doubtful.is_empty() {
+                continue;
+            }
+            let counts: Vec<_> = doubtful
+                .iter()
+                .map(|(count, _)| count.to_string())
+                .collect();
+            let counts = match what {
+                "no correction" => String::new(),
+                _ => format!(", thermometers: {}", counts.join(", ")),
+            };
+            let percent = |part: fn(&ModelError) -> f64| {
+                let parts = doubtful.iter().map(|(_, error)| part(error));
+                100.0 * parts.fold(0.0, f64::max)
+            };
+            text += &format!(
+                "  - {what}{counts}. Estimate {:.0} %, whole mesh {:.0} %\n",
+                percent(|error| error.estimate_part),
+                percent(|error| error.difference_part)
+            );
         }
-        let percent = |part: fn(&ModelError) -> f64| 100.0 * all().map(part).fold(0.0, f64::max);
-        text += &format!(
-            "Careful: along some axis, by its own estimate a number moves by {:.0} % (5 % is too much), or the whole mesh differs by\n\
-             {:.0} % of what is left (20 % is too much). So the errors with this number of thermometers are only rough: {}.\n",
-            percent(|error| error.estimate_part),
-            percent(|error| error.difference_part),
-            doubtful.join(", ")
-        );
     }
     text + "Warnings about temperatures are for this scenario, and for the warmest and the coldest settled state in use.\n"
 }
@@ -982,8 +1009,8 @@ mod tests {
     use thermo_vision_device::Device;
     use thermo_vision_graph::{LinearModel, Prediction, ThermalResponse};
     use thermo_vision_study::{
-        CompensationModels, CompensationPlan, Conditions, DeviceAnswers, DeviceQuestions, Scenario,
-        StudyError, TwoModels,
+        CompensationModels, CompensationPlan, Conditions, DeviceAnswers, DeviceQuestions,
+        KnownLoads, Scenario, StudyError, TwoModels,
     };
 
     use super::*;
@@ -1097,6 +1124,7 @@ mod tests {
                 duration: 14_400.0,
                 states: 4,
             },
+            model_runs: 2,
             runs: 1,
             devices: 10,
             seed: 0,
@@ -1134,22 +1162,88 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("the whole mesh by up to 1.3 µm, and a reading by up to 0.012 K."));
-        assert!(text.contains("a number moves by 7 % "), "{text}");
-        assert!(text.contains("\n34 % of what is left ") && text.contains("are only rough: 1.\n"));
+        let fitted =
+            "\n  - fitted to the device itself, thermometers: 1. Estimate 7 %, whole mesh 34 %\n";
+        assert!(text.contains(fitted), "{text}");
         assert!(!text.contains("close one"));
+        assert!(!text.contains("- no correction") && !text.contains("- from the nominal"));
+        // Along another axis the small model is good, but the warning is for all of them.
+        let found = study.fast_model.as_ref().unwrap();
+        let across = small_model_of_a_correction(&study, found, Axis::X);
+        assert!(across.contains("the numbers of both tables\nby less than 0.1 µm"));
+        assert!(across.contains("the whole mesh by less than 0.1 µm") && across.contains(fitted));
 
         let found = study.fast_model.as_mut().unwrap();
         found.before.doubtful = true;
         found.rough_thermometers = vec!["board".to_owned(), "base".to_owned()];
         let text = said(&study);
         assert!(text.contains("would choose board, base. So the choice is a close one.\n"));
-        assert!(text.contains("are only rough: no correction, 1.\n"));
+        assert!(text.contains(":\n  - no correction. Estimate 0 %, whole mesh 0 %\n  - fitted"));
+
+        // Only the other table, and only what is doubtful there. Known loads have a number without a thermometer.
+        let found = study.fast_model.as_mut().unwrap();
+        (found.before.doubtful, found.own_runs[1].doubtful) = (false, false);
+        for error in &mut found.nominal_model {
+            (error.doubtful, error.estimate_part) = (true, 0.061);
+        }
+        let rows = |study: &CompensationStudy| -> Vec<String> {
+            let text = said(study);
+            let rows = text.lines().filter(|line| line.starts_with("  - "));
+            rows.map(str::to_owned).collect()
+        };
+        let row = |counts| {
+            format!(
+                "  - from the nominal model, thermometers: {counts}. Estimate 6 %, whole mesh 0 %"
+            )
+        };
+        assert_eq!(rows(&study), [row("1")]);
+        study.plan.known_loads = Some(KnownLoads {
+            ambient_noise: 0.2,
+            power_noise: 0.1,
+            memory: Vec::new(),
+        });
+        assert_eq!(rows(&study), [row("0, 1")]);
 
         let text = said(&self::study(true));
-        assert!(text.contains("For 2 more, the whole mesh has no result. The first reason:\n  "));
+        assert!(text.contains("\n2 more could not be compared. The first reason:\n  "));
         assert!(
             text.contains("No random device could be compared. So do not rely on the tables.\n")
         );
+    }
+
+    /// The whole report says how good the small model is, along the axis of the tables.
+    #[test]
+    fn a_small_model_in_the_report() {
+        let mut study = study(false);
+        let found = study.fast_model.as_mut().unwrap();
+        found.before.estimate = nalgebra::Vector3::new(1.1e-6, 2.2e-6, 3.3e-6);
+        for (axis, length) in [(Axis::X, "1.1"), (Axis::Y, "2.2"), (Axis::Z, "3.3")] {
+            let text = compensate("rig", &study, &[], axis);
+            let expected = format!("both tables\nby up to {length} µm, and a reading");
+            assert!(text.contains(&expected), "{text}");
+        }
+        study.fast_model = None;
+        assert!(!compensate("rig", &study, &[], Axis::Z).contains("small model"));
+    }
+
+    /// Another set of places is worth a sentence, another order is not.
+    #[test]
+    fn places_from_another_draw() {
+        let mut study = study(false);
+        let places = |ids: [&str; 2]| ids.map(str::to_owned).to_vec();
+        study.thermometers = places(["board", "base"]);
+        for (again, other) in [
+            (["board", "base"], false),
+            (["base", "board"], false),
+            (["base", "camera_left"], true),
+        ] {
+            study.repeated_choice = places(again);
+            let text = compensate("rig", &study, &[], Axis::Z);
+            let expected = "\nAnother draw of the runs of the model chooses base, camera_left.\n\
+                            So the choice depends on the draw. --nodes with one of the two sets tells what it leaves.\n";
+            assert_eq!(text.contains("Another draw"), other);
+            assert_eq!(text.contains(expected), other, "{text}");
+        }
     }
 
     #[test]

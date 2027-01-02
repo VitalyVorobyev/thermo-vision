@@ -4,7 +4,7 @@ import type { Study } from "../kernel/useStudy";
 import type { CompensationStudy } from "../kernel/types/compensation-study";
 import type { Manifest } from "../kernel/types/device-manifest";
 import type { Axis } from "../model/answer";
-import { type Use, beyondInWords, placesOf, planInWords, remaining } from "../model/correction";
+import { type Use, beyondInWords, otherDrawInWords, placesOf, planInWords, remaining } from "../model/correction";
 import { inWords } from "../model/warnings";
 import { Assumed } from "./Assumed";
 import { Table } from "./Table";
@@ -179,6 +179,7 @@ function Plan({ device, use, onUse }: { device: Manifest; use: Use; onUse: (use:
 function Found({ study, axis }: { study: CompensationStudy; axis: Axis }) {
   const own = remaining(study, "own_runs", axis);
   const nominal = remaining(study, "nominal_model", axis);
+  const otherDraw = otherDrawInWords(study);
   return (
     <>
       {study.beyond_runs.map((beyond) => (
@@ -197,6 +198,7 @@ function Found({ study, axis }: { study: CompensationStudy; axis: Axis }) {
             ))}
           </ol>
         )}
+        {otherDraw && <p className="max-w-[75ch] text-sm text-fg-muted">{otherDraw}</p>}
       </div>
       <div className="flex flex-col gap-2">
         <h2 className="text-base font-semibold">Error that is left along {axis}, in µm</h2>

@@ -152,7 +152,10 @@ struct Trial {
     /// The most thermometers to use on the device; 0 is possible if the loads are known
     #[arg(long, default_value_t = 4)]
     most: u32,
-    /// Number of calibration runs for each kind of event
+    /// Number of runs of the model for each kind of event, which choose the thermometers and give the correction from the nominal model
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    model_runs: u32,
+    /// Number of calibration runs of each device itself, for each kind of event
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=1000))]
     runs: u32,
     /// Number of random devices that play the real one
@@ -226,6 +229,7 @@ impl Trial {
                 duration: self.hours * 3600.0,
                 states: STATES,
             },
+            model_runs: self.model_runs,
             runs: self.runs,
             devices: self.devices,
             seed: 0,

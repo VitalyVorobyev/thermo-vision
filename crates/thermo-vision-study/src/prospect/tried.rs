@@ -20,6 +20,9 @@ use crate::{
     StudyError, Thermometers, random_device,
 };
 
+/// Makes the second draw of the runs of the nominal model independent of the first. The number is arbitrary.
+const SECOND_DRAW: u64 = 0x0061_6761_696e;
+
 /// What is the same for all devices.
 pub(super) struct Trial<'a> {
     pub(super) nominal: &'a Device,
@@ -69,16 +72,19 @@ pub(super) struct Correction {
     estimator: Option<DriftEstimator>,
 }
 
-/// What a model is asked about a device. The first runs are for the fit, then comes one for each event, and then the history of the scenario if it has one.
+/// What a model is asked about a device. The first runs are for the fit, then come those that judge it, event by event, and then the history of the scenario if it has one.
 pub(super) struct Asked {
     pub(super) questions: DeviceQuestions,
+    /// Number of runs for the fit.
     fit: usize,
+    /// Number of runs of each event to judge it.
+    judge: usize,
 }
 
 /// The states of one device.
 struct Observed {
     fit: Vec<ObservedState>,
-    /// For each case: the scenario, then each event.
+    /// For each case: the scenario, then each event with all its runs, one after the other.
     judge: Vec<Vec<ObservedState>>,
     warnings: Vec<Warning>,
 }
@@ -153,7 +159,8 @@ impl<'a> Trial<'a> {
         let (device, plan) = (self.nominal, self.plan);
         let mut generator = Generator::new(plan.seed);
 
-        let asked = self.ask(device, &mut generator)?;
+        let runs = [plan.model_runs; 2];
+        let asked = self.ask(device, runs, &mut generator)?;
         let (answers, rough) = model(device, &asked.questions)?;
         let observed = self.observe(device, &asked, &answers)?;
         let response = &answers.response;
@@ -162,6 +169,13 @@ impl<'a> Trial<'a> {
         let (points, unseen_points) = self.question.points(&pair)?;
         let chosen = self.choose(&pair, &observed, &points)?;
         let thermometers = self.names(&chosen);
+        let repeated_choice = {
+            let mut generator = Generator::new(plan.seed ^ SECOND_DRAW);
+            let asked = self.ask(device, runs, &mut generator)?;
+            let (answers, _) = model(device, &asked.questions)?;
+            let observed = self.observe(device, &asked, &answers)?;
+            self.names(&self.choose(&pair, &observed, &points)?)
+        };
         let optical_warnings = self.question.optical_warnings(&rig);
         let (mut rough_thermometers, mut rough_corrections) = (None, None);
         if let Some(rough) = rough {
@@ -236,6 +250,7 @@ impl<'a> Trial<'a> {
             points: nominal.points.clone(),
             unseen_points,
             thermometers,
+            repeated_choice,
             scenario,
             beyond_runs: self.beyond_runs(),
             events: events.collect(),
@@ -346,8 +361,13 @@ impl<'a> Trial<'a> {
         beyond
     }
 
-    /// Draws the runs of a device. Those for the fit and those to judge it are independent.
-    fn ask(&self, device: &Device, generator: &mut Generator) -> Result<Asked, CompensationError> {
+    /// Draws the runs of a device. Of each event, the first number is for the fit and the second to judge it. Both are independent.
+    fn ask(
+        &self,
+        device: &Device,
+        [fit, judge]: [u32; 2],
+        generator: &mut Generator,
+    ) -> Result<Asked, CompensationError> {
         // The runs belong to the nominal device: every device meets loads of the same size.
         let mut draw = |events: &[Event], count, conditions: &Conditions| {
             let seed = generator.seed();
@@ -359,7 +379,7 @@ impl<'a> Trial<'a> {
             Ok::<Vec<_>, CompensationError>(runs.collect())
         };
         let conditions = &self.plan.conditions;
-        let mut runs = draw(&self.events, self.plan.runs, conditions)?;
+        let mut runs = draw(&self.events, fit, conditions)?;
         let fit = runs.len();
         // The error is large for a short time after an event. In a single run, a few states would meet or miss it by chance.
         let sections = 4 * (conditions.states - 1);
@@ -368,7 +388,7 @@ impl<'a> Trial<'a> {
             ..conditions.clone()
         };
         for event in &self.events {
-            runs.extend(draw(std::slice::from_ref(event), 1, &densely)?);
+            runs.extend(draw(std::slice::from_ref(event), judge, &densely)?);
         }
         if let Some(history) = &self.scenario.history {
             runs.push(RunQuestion {
@@ -378,7 +398,11 @@ impl<'a> Trial<'a> {
         }
         let settled = self.scenario.loads.of(device);
         let questions = DeviceQuestions { settled, runs };
-        Ok(Asked { questions, fit })
+        Ok(Asked {
+            questions,
+            fit,
+            judge: judge as usize,
+        })
     }
 
     /// The states of a device in all runs and in the scenario, from the answers to [`Self::ask`].
@@ -393,8 +417,9 @@ impl<'a> Trial<'a> {
             Some(_) => runs.pop().unwrap_or_default(),
             None => settled,
         };
-        let mut judge = runs.split_off(asked.fit);
-        judge.insert(0, of_scenario);
+        let judge = runs.split_off(asked.fit);
+        let judge = judge.chunks(asked.judge).map(<[_]>::concat);
+        let judge = std::iter::once(of_scenario).chain(judge).collect();
         Ok(Observed {
             fit: runs.concat(),
             judge,
@@ -514,7 +539,7 @@ impl<'a> Trial<'a> {
         let device = random_device(self.nominal, seed)
             .map_err(|error| Failure::Itself(error.to_string()))?;
         let asked = self
-            .ask(&device, &mut Generator::new(seed))
+            .ask(&device, [self.plan.runs, 1], &mut Generator::new(seed))
             .map_err(itself)?;
         let (answers, rough) =
             model(&device, &asked.questions).map_err(|error| itself(error.into()))?;

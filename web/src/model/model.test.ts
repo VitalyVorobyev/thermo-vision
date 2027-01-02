@@ -8,7 +8,7 @@ import type { Manifest } from "../kernel/types/device-manifest";
 import type { Scenario } from "../kernel/types/scenario";
 import type { BiasField, WarmUpReport } from "../kernel/types/warm-up-report";
 import { assumedShare, overTime, someOf } from "./answer";
-import { USE, placesOf, planOf } from "./correction";
+import { USE, otherDrawInWords, placesOf, planOf } from "./correction";
 import { read } from "./files";
 import { micrometres, signed, time } from "./format";
 import { inWords } from "./warnings";
@@ -186,6 +186,12 @@ test("a cavity needs the third version, and no thermometer", () => {
     coupling.id === "board_air" ? { ...coupling, to: "gap" } : coupling,
   ) as Manifest["thermal"]["couplings"];
   expect(inItsVersion({ ...device, thermal: { ...device.thermal, couplings } }).version).toBe(3);
+});
+
+test("another draw that chooses other places", () => {
+  const said = (again: string[]) => otherDrawInWords({ thermometers: ["a", "b"], repeated_choice: again });
+  expect([said(["a", "b"]), said(["b", "a"])]).toEqual([null, null]);
+  expect(said(["c", "b"])).toMatch(/^Another draw of the runs of the model chooses c, b\. /);
 });
 
 test("files", () => {
