@@ -230,9 +230,6 @@ pub enum FemError {
         /// Name of the region.
         region: String,
     },
-    /// The solver for changes over time did not start from the temperatures that it was given.
-    #[error("the solver does not start from the temperatures that it was given")]
-    OtherStart,
     /// A small model is for the device that it was made from, with other values of its quantities. This one has other parts, couplings or places.
     #[error(
         "the small model was made from a device that differs in more than the values of its quantities; make one for this device"

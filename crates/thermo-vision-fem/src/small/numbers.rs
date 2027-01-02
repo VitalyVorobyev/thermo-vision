@@ -176,11 +176,9 @@ impl<'d> Numbers<'d> {
                 region: region.clone(),
                 error,
             })?;
-            numbers
-                .conductivities
-                .push(solid.conductivity.tensor()[0][0]);
+            numbers.conductivities.push(solid.conducts());
             numbers.capacities.push(solid.capacity);
-            numbers.expansions.push(solid.expansion.tensor()[0][0]);
+            numbers.expansions.push(solid.expands());
         }
         for (id, area) in &places.joints {
             numbers.joints.push(per_area(coupling(device, id)?, *area));

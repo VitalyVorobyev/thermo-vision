@@ -61,6 +61,23 @@ pub(crate) struct Solid {
     pub(crate) capacity: Option<f64>,
 }
 
+impl Solid {
+    /// The conductivity in W/(m K).
+    pub(crate) fn conducts(&self) -> f64 {
+        constant(Conductivity::tensor(&self.conductivity, 300.0))
+    }
+
+    /// The expansion coefficient in 1/K.
+    pub(crate) fn expands(&self) -> f64 {
+        constant(Expansion::tensor(&self.expansion, 300.0))
+    }
+}
+
+/// The value of an isotropic tensor that is the same at all temperatures, as that of every material here.
+fn constant(tensor: Option<[[f64; 3]; 3]>) -> f64 {
+    tensor.expect("a tensor without a table is known at every temperature")[0][0]
+}
+
 /// A surface between two parts at which the temperature jumps.
 #[derive(Debug, Clone)]
 pub(crate) struct JointPlace<'d> {

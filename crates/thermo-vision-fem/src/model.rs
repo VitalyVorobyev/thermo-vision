@@ -393,10 +393,10 @@ impl MeshedDevice<'_> {
         let solids = || self.solids.iter();
         Ok(ElasticModel {
             elasticities: solids()
-                .map(|(name, s)| (name.clone(), s.elasticity))
+                .map(|(name, s)| (name.clone(), s.elasticity.clone()))
                 .collect(),
             expansions: solids()
-                .map(|(name, s)| (name.clone(), s.expansion))
+                .map(|(name, s)| (name.clone(), s.expansion.clone()))
                 .collect(),
             stress_free_temperatures: solids()
                 .map(|(name, _)| (name.clone(), STRESS_FREE))
@@ -433,7 +433,7 @@ impl MeshedDevice<'_> {
             conductivities: self
                 .solids
                 .iter()
-                .map(|(name, solid)| (name.clone(), solid.conductivity))
+                .map(|(name, solid)| (name.clone(), solid.conductivity.clone()))
                 .collect(),
             film_coefficients: places
                 .zip(films)
