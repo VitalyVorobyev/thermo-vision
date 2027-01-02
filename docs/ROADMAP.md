@@ -18,6 +18,7 @@ with and without a mesh; `compensate --mesh` works, and the book compares its re
 
 - Joints that give way. On a mesh, touching parts are glued. In the closed housing the board pushes on the lid through its spacers, which changes the error by up to 101 µm. Nothing in the interval covers this. A stiffness per joint with a range would.
 - Correlated inputs, such as one conductance for both feet, and tolerances of dimensions.
+- Meshes and small models in the browser. The crate `fem` is native only, because `faer` with `rayon` needs `atomic-wait`, which has no wasm. It takes a thermo-fem that works without threads.
 - Warnings for a narrow gap in a cavity, for two nodes of one flat wall without a common `wall`, and for a part whose single node hides its own resistance between two contacts.
 
 ## Out of scope
