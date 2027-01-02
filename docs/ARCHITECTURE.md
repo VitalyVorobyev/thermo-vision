@@ -82,8 +82,8 @@ a wildcard would ignore it silently. `ThermalResponse` counts as an input, since
 | `vision-mvg`, `vision-calibration-optim` 1.9 | compensation: rectification, least-squares fits with covariance; 136 packages, so only where needed |
 | `etendue-optics` (git tag) | `Lens`, `CameraOptics`, defocus and `blur_budget` |
 | `@vitavision/*` (npm, from lab-ui) | the studio's components, charts and 3D scene |
-| `thermo-fem` 0.4 (crates.io) | conduction and elasticity on a mesh, rigid fit of a face |
-| `thermo-fem-io` 0.4 (crates.io) | Gmsh files; only in the program |
+| `thermo-fem` 0.5 (crates.io) | conduction and elasticity on a mesh, rigid fit of a face |
+| `thermo-fem-io` 0.5 (crates.io) | Gmsh files; only in the program |
 
 Gaps and their state are in [`upstream.md`](upstream.md).
 

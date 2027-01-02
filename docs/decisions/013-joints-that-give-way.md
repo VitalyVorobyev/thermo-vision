@@ -14,7 +14,8 @@ The manifest gets version 4. The map stays as it is: it already gives each of th
 
 - **A part of the face that is clamped and a part that only touches** are two couplings on two surfaces. This matters more than the stiffness of the clamped part (`joints.md`, findings 1 and 2). No new field is needed for it.
 - **No range between bonded and sliding.** A clamped metal face is almost bonded until it slips. Which of both happens is not a random number with a 95 % range, so it does not belong into an interval. The report compares the two instead, one joint at a time.
-- **Sliding needs a normal stiffness** in thermo-fem. It is a numerical constant, so stiff that it does not matter, derived from the moduli next to it and the size of the face. The user does not see it.
+- **Sliding needs a normal stiffness** in thermo-fem. It is a numerical constant, $10^4 E/\sqrt A$ with the larger modulus of both parts. Less lets the joint give way, more costs digits where a slender or soft part carries it: $10^6$ was 0.9 % off for plates on a flexure of 0.15 mm and refused one of 0.1 mm. The user does not see it.
+- **Sliding only on one flat face** (5·10⁻⁵ rad, for rounding). The facets of a curved face hold a part that could turn, and the result would depend on the mesh. The library puts the nodes onto the plane, because even rounding hides a loose part from the solver.
 - **The network ignores the field.** A budget without a mesh has to say so, if a coupling has it: nothing that changes a result may be dropped in silence.
 
 **Limits.** Linear: a layer pulls as it pushes, nothing opens or slips under load. The layer itself does not expand, which is wrong for thick glue (`eliot-2010`); such a layer needs elements in the mesh.

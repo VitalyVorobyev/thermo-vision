@@ -45,7 +45,7 @@ area: number
 b: string
 coefficient: Quantity
 /**
- * How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+ * How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account.
  */
 holds?: (Hold | null)
 /**
@@ -64,7 +64,7 @@ a: string
 b: string
 conductance: Quantity
 /**
- * How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+ * How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account.
  */
 holds?: (Hold | null)
 /**

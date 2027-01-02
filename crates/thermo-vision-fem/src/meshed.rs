@@ -7,12 +7,13 @@ use thermo_fem::element::{ReferenceElement, TET4_FACES, Tet10, map_volume};
 use thermo_fem::material::{Conductivity, Elasticity, Expansion, MaterialError};
 use thermo_fem::mesh::{Elements, Mesh, Region, Surface};
 use thermo_fem::surface::SurfaceView;
-use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Material, NodeBody, Quantity};
+use thermo_vision_device::{AMBIENT, Coupling, Device, Film, Hold, Material, NodeBody, Quantity};
 use thermo_vision_graph::MechanicalTree;
 
 use crate::astray::astray;
 use crate::cavity::{Enclosure, Radiator, enclosures};
 use crate::groups::{data_of, named};
+use crate::hold::{STIFF, check_edges, check_left_out, flattened, nodes_on, plane_of};
 use crate::map::material_of;
 use crate::{AstrayFrame, FemError, MeshMap, Place};
 
@@ -31,6 +32,8 @@ pub struct MeshedDevice<'d> {
     /// Separated at the joints, and with the nodes that hold it.
     pub(crate) mesh: Mesh,
     pub(crate) solids: BTreeMap<String, Solid>,
+    /// Ids of the parts by the names of their regions.
+    pub(crate) part_of: BTreeMap<String, String>,
     pub(crate) films: Vec<FilmPlace<'d>>,
     /// Cavities that have walls in the mesh, in the order of the device.
     pub(crate) enclosures: Vec<Enclosure>,
@@ -54,6 +57,9 @@ pub struct MeshedDevice<'d> {
 pub(crate) struct Solid {
     /// Id of the material.
     pub(crate) material: String,
+    /// Young's modulus in Pa.
+    pub(crate) young: f64,
+    pub(crate) poisson: f64,
     pub(crate) conductivity: Conductivity,
     pub(crate) elasticity: Elasticity,
     pub(crate) expansion: Expansion,
@@ -78,7 +84,7 @@ fn constant(tensor: Option<[[f64; 3]; 3]>) -> f64 {
     tensor.expect("a tensor without a table is known at every temperature")[0][0]
 }
 
-/// A surface between two parts at which the temperature jumps.
+/// A surface between two parts at which the temperature jumps, and the displacement too if the joint gives way.
 #[derive(Debug, Clone)]
 pub(crate) struct JointPlace<'d> {
     pub(crate) coupling: &'d Coupling,
@@ -86,6 +92,10 @@ pub(crate) struct JointPlace<'d> {
     /// Conductance per area in W/(m² K).
     pub(crate) conductance: f64,
     pub(crate) sides: [Mean; 2],
+    /// Normal stiffness in N/m³ for a joint that slides, so large that it does not matter.
+    pub(crate) stiff: f64,
+    /// Names of the regions on its sides.
+    pub(crate) regions: [String; 2],
 }
 
 /// A surface that gives heat to the surroundings or to a cavity, in the mesh.
@@ -202,13 +212,6 @@ impl<'d> MeshedDevice<'d> {
     pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
         let manifest = device.manifest();
         map.check(device)?;
-        // Also one that the map leaves out: parts that touch in the mesh would be bonded there.
-        let mut couplings = manifest.thermal.couplings.iter();
-        if let Some(coupling) = couplings.find(|coupling| coupling.holds().is_some()) {
-            return Err(FemError::JointGivesWay {
-                coupling: coupling.id().to_owned(),
-            });
-        }
         let poses = if manifest.mechanics.is_some() {
             MechanicalTree::new(device)?.poses(&map.mesh_frame)?
         } else {
@@ -265,9 +268,25 @@ impl<'d> MeshedDevice<'d> {
         check_parts(device, map, mesh)?;
         let astray = astray(device, map, mesh, &origins);
         no_common_faces(mesh, couplings.iter().chain(&joints))?;
+        let giving = || {
+            joints
+                .iter()
+                .filter(|(coupling, _)| coupling.holds().is_some())
+        };
+        let sliding = giving().filter(|(c, _)| matches!(c.holds(), Some(Hold::Sliding {})));
+        let planes = sliding.map(|(coupling, surface)| plane_of(mesh, coupling, surface));
+        let planes = planes.collect::<Result<Vec<_>, _>>()?;
+        let flat;
+        let mesh = if planes.is_empty() {
+            mesh
+        } else {
+            flat = flattened(mesh, &planes)?;
+            &flat
+        };
 
         let names: Vec<&str> = joints.iter().map(|(_, surface)| *surface).collect();
-        let mesh = held(mesh)?;
+        let giving = giving().filter_map(|(_, name)| mesh.surface(name));
+        let mesh = held(mesh, giving)?;
         let mesh = if names.is_empty() {
             mesh
         } else {
@@ -277,6 +296,7 @@ impl<'d> MeshedDevice<'d> {
             device,
             mesh_frame: map.mesh_frame.clone(),
             solids: BTreeMap::new(),
+            part_of: BTreeMap::new(),
             films: Vec::new(),
             enclosures: Vec::new(),
             radiators: Vec::new(),
@@ -306,15 +326,24 @@ impl<'d> MeshedDevice<'d> {
             let view = view(&meshed.mesh, "coupling", coupling.id(), surface)?;
             let other = view.opposite();
             let other = other.expect("a surface between two parts has two sides");
+            let sides = [Mean::over(&view), Mean::over(&other)];
+            let regions = regions_at(&meshed.mesh, surface);
+            let moduli = regions.iter().map(|region| meshed.solids[region].young);
             meshed.joints.push(JointPlace {
                 coupling,
                 surface: surface.to_owned(),
                 conductance: per_area(coupling, area),
-                sides: [Mean::over(&view), Mean::over(&other)],
+                sides,
+                stiff: STIFF * moduli.fold(0.0, f64::max) / area.sqrt(),
+                regions,
             });
         }
         meshed.places(map)?;
         meshed.seamless = seamless(&meshed.mesh, map);
+        check_left_out(device, map, &meshed.seamless)?;
+        if meshed.joints.iter().any(|joint| joint.gives().is_some()) {
+            check_edges(&meshed.mesh, &meshed.part_of)?;
+        }
         Ok(meshed)
     }
 
@@ -348,6 +377,8 @@ impl<'d> MeshedDevice<'d> {
                 error,
             })?;
             self.solids.insert(entry.region.clone(), solid);
+            self.part_of
+                .insert(entry.region.clone(), entry.part.clone());
             let mut parts = self.device.manifest().parts.iter();
             let part = parts.find(|part| part.id == entry.part);
             let nodes = nodes_of(&self.mesh, region);
@@ -435,6 +466,9 @@ impl<'d> MeshedDevice<'d> {
             if let Some(entry) = map.frames.iter().find(|entry| entry.frame == frame.id) {
                 find_surface(&self.mesh, "frame", &frame.id, &entry.surface)?;
                 view(&self.mesh, "frame", &frame.id, &entry.surface)?;
+                self.check_sides("frame", &frame.id, &entry.surface, |joint| {
+                    joint.gives().is_some()
+                })?;
                 self.frames.push((frame.id.clone(), entry.surface.clone()));
             }
         }
@@ -443,20 +477,25 @@ impl<'d> MeshedDevice<'d> {
 
     /// A surface that has one temperature at each of its points.
     fn one_sided(&self, element: &'static str, id: &str, name: &str) -> Result<&Surface, FemError> {
+        self.check_sides(element, id, name, |_| true)
+    }
+
+    /// A surface that has no face in common with some of the joints.
+    fn check_sides(
+        &self,
+        element: &'static str,
+        id: &str,
+        name: &str,
+        counts: impl Fn(&JointPlace<'_>) -> bool,
+    ) -> Result<&Surface, FemError> {
         let surface = find_surface(&self.mesh, element, id, name)?;
         // A surface may overlap with a joint of another name.
-        let mut joints = self
-            .mesh
-            .surfaces()
-            .iter()
-            .filter(|s| self.mesh.is_split(s));
+        let joints = self.joints.iter().filter(|joint| counts(joint));
+        let mut facets = joints
+            .filter_map(|joint| self.mesh.surface(&joint.surface))
+            .flat_map(Surface::facets);
         let faces: BTreeSet<_> = surface.facets().iter().map(key).collect();
-        if joints.any(|joint| {
-            joint
-                .facets()
-                .iter()
-                .any(|facet| faces.contains(&key(facet)))
-        }) {
+        if facets.any(|facet| faces.contains(&key(facet))) {
             return Err(FemError::TwoSides {
                 element,
                 id: id.to_owned(),
@@ -638,6 +677,8 @@ pub(crate) fn solid(material: &Material) -> Result<Solid, MaterialError> {
     };
     Ok(Solid {
         material: material.id.clone(),
+        young: value(&material.elastic_modulus),
+        poisson: value(&material.poisson_ratio),
         conductivity: Conductivity::isotropic(value(&material.conductivity))?,
         elasticity: Elasticity::isotropic(
             value(&material.elastic_modulus),
@@ -703,7 +744,7 @@ fn surface_mean(
     Ok(Mean::over(&view(mesh, element, id, name)?))
 }
 
-fn nodes_of(mesh: &Mesh, region: &Region) -> Vec<usize> {
+pub(crate) fn nodes_of(mesh: &Mesh, region: &Region) -> Vec<usize> {
     let Elements::Tet10(all) = mesh.elements() else {
         return Vec::new();
     };
@@ -732,21 +773,68 @@ fn region_mean(mesh: &Mesh, region: &Region) -> Mean {
     Mean::new(weights.into_iter().collect(), volume)
 }
 
+/// Names of the regions on both sides of a surface between two parts.
+fn regions_at(mesh: &Mesh, surface: &str) -> [String; 2] {
+    let facets = mesh.surface(surface).into_iter().flat_map(Surface::facets);
+    let sides = facets
+        .take(1)
+        .flat_map(|facet| [Some(facet.face), facet.opposite]);
+    let mut names = sides.flatten().map(|face| {
+        let region = mesh.element_regions()[face.element];
+        mesh.regions()[region].name().to_owned()
+    });
+    let mut next = || {
+        names
+            .next()
+            .expect("a surface between two parts has two sides")
+    };
+    [next(), next()]
+}
+
 /// The mesh with three named nodes, far apart, that can hold it without a force.
-fn held(mesh: &Mesh) -> Result<Mesh, FemError> {
+///
+/// If a joint gives way, all three belong to one part, the one in which they span the largest triangle, so that the motions of a loose part are those against it. None of them is on
+/// the joint: such a node has a copy on the other side, both would be held, and the joint with them. What is left of a slender part with joints all around can be one line, which cannot
+/// hold anything, and then another part has to.
+pub(crate) fn held<'m>(
+    mesh: &'m Mesh,
+    giving: impl Iterator<Item = &'m Surface>,
+) -> Result<Mesh, FemError> {
     let mut data = data_of(mesh)?;
-    let holds = HOLDS.into_iter().zip(three_nodes(mesh.nodes()));
+    let on_joints: BTreeSet<usize> = giving.flat_map(|joint| nodes_on(mesh, joint)).collect();
+    let nodes = mesh.nodes();
+    let triangle = if on_joints.is_empty() {
+        let all: Vec<usize> = (0..nodes.len()).collect();
+        Some(three_nodes(nodes, &all).0)
+    } else {
+        let of_part = mesh.regions().iter().filter_map(|region| {
+            let all = nodes_of(mesh, region).into_iter();
+            let free: Vec<usize> = all.filter(|node| !on_joints.contains(node)).collect();
+            let (triangle, [length, height]) = three_nodes(nodes, &free);
+            (height > SLENDER * length).then_some((triangle, length * height))
+        });
+        let largest = of_part.reduce(|one, other| if other.1 > one.1 { other } else { one });
+        largest.map(|(triangle, _)| triangle)
+    };
+    let holds = HOLDS
+        .into_iter()
+        .zip(triangle.ok_or(FemError::NothingToHold)?);
     data.node_sets
         .extend(holds.map(|(name, node)| (name.to_owned(), vec![node])));
     Ok(Mesh::new(data)?)
 }
 
-/// Three nodes that span a large triangle.
-fn three_nodes(nodes: &[[f64; 3]]) -> [usize; 3] {
+/// Smallest height of the triangle that holds the mesh, as a part of its longest side. Below it, the height is rounding, or an error of the supports would be far larger at the other
+/// end.
+const SLENDER: f64 = 1e-4;
+
+/// Three of the candidates that span a large triangle, with its longest side and its height in metres.
+fn three_nodes(nodes: &[[f64; 3]], candidates: &[usize]) -> ([usize; 3], [f64; 2]) {
+    let first = candidates.first().copied().unwrap_or(0);
     let farthest = |distance: &dyn Fn(nalgebra::Vector3<f64>) -> f64| {
-        let mut best = (0, f64::NEG_INFINITY);
-        for (i, &node) in nodes.iter().enumerate() {
-            let distance = distance(node.into());
+        let mut best = (first, f64::NEG_INFINITY);
+        for &i in candidates {
+            let distance = distance(nodes[i].into());
             if distance > best.1 {
                 best = (i, distance);
             }
@@ -754,12 +842,15 @@ fn three_nodes(nodes: &[[f64; 3]]) -> [usize; 3] {
         best.0
     };
     let at = |node: usize| nalgebra::Vector3::from(nodes[node]);
-    let origin = at(0);
+    let origin = at(first);
     let first = farthest(&|x| (x - origin).norm_squared());
     let second = farthest(&|x| (x - at(first)).norm_squared());
     let edge = at(second) - at(first);
-    let third = farthest(&|x| edge.cross(&(x - at(first))).norm_squared());
-    [first, second, third]
+    let twice = |x: nalgebra::Vector3<f64>| edge.cross(&(x - at(first)));
+    let third = farthest(&|x| twice(x).norm_squared());
+    let length = edge.norm();
+    let height = twice(at(third)).norm() / length.max(f64::MIN_POSITIVE);
+    ([first, second, third], [length, height])
 }
 
 /// Pairs of parts with common faces after the mesh has been separated.

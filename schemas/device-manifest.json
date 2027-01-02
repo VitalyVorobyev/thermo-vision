@@ -114,7 +114,7 @@
                   "type": "null"
                 }
               ],
-              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet."
+              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account."
             },
             "id": {
               "description": "Unique name.",
@@ -160,7 +160,7 @@
                   "type": "null"
                 }
               ],
-              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet."
+              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account."
             },
             "id": {
               "description": "Unique name.",

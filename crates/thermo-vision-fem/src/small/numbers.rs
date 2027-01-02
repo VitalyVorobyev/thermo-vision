@@ -1,9 +1,11 @@
 //! What a device with other values has in common with the one of the mesh, and the numbers in which it differs.
 
+use thermo_fem::elastic::ElasticJoint;
 use thermo_vision_device::{Coupling, Device, Manifest, Material, Quantity};
 
 use crate::cavity::{Enclosure, Radiator, enclosures};
-use crate::meshed::{Skin, per_area, solid};
+use crate::hold::gives;
+use crate::meshed::{Skin, Solid, per_area, solid};
 use crate::{FemError, MeshedDevice};
 
 /// The farthest that a generator with 53 bits gets towards the end of a distribution. For a normal one, these are 8.2 standard deviations.
@@ -25,10 +27,18 @@ struct Reach {
 pub(super) struct Places {
     /// Each region with the id of its material.
     regions: Vec<(String, String)>,
-    /// Each joint with the id of its coupling and its area in the mesh in m².
-    joints: Vec<(String, f64)>,
+    joints: Vec<JointIn>,
     /// The same for each film.
     films: Vec<(String, f64)>,
+}
+
+struct JointIn {
+    /// Id of its coupling.
+    coupling: String,
+    /// Area in the mesh in m².
+    area: f64,
+    /// Normal stiffness in N/m³ if it slides. That of the device of the mesh is used for all, because it does not matter.
+    stiff: f64,
 }
 
 /// The numbers of a device that multiply the matrices, in the order of the device in the mesh.
@@ -39,6 +49,12 @@ pub(super) struct Numbers<'d> {
     pub(super) capacities: Vec<Option<f64>>,
     /// In 1/K.
     pub(super) expansions: Vec<f64>,
+    /// The materials of the regions as the solver takes them.
+    pub(super) solids: Vec<Solid>,
+    /// Bulk modulus and shear modulus in Pa.
+    pub(super) moduli: Vec<[f64; 2]>,
+    /// Normal and tangential stiffness in N/m³ of each joint that gives way.
+    pub(super) gives: Vec<[f64; 2]>,
     /// Per area in W/(m² K).
     pub(super) joints: Vec<f64>,
     pub(super) films: Vec<Skin<'d>>,
@@ -125,7 +141,11 @@ impl Places {
         let joints = meshed.joints.iter().map(|joint| {
             let surface = meshed.mesh.surface(&joint.surface);
             let area = surface.map_or(0.0, |surface| meshed.mesh.area(surface));
-            (joint.coupling.id().to_owned(), area)
+            JointIn {
+                coupling: joint.coupling.id().to_owned(),
+                area,
+                stiff: joint.stiff,
+            }
         });
         Self {
             regions: solids
@@ -148,14 +168,6 @@ impl Places {
             None => Ok(()),
         }
     }
-
-    /// Ids of the materials in the mesh, each once.
-    pub(super) fn materials(&self) -> Vec<&str> {
-        let mut ids: Vec<&str> = self.regions.iter().map(|(_, id)| id.as_str()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    }
 }
 
 impl<'d> Numbers<'d> {
@@ -165,6 +177,9 @@ impl<'d> Numbers<'d> {
             conductivities: Vec::new(),
             capacities: Vec::new(),
             expansions: Vec::new(),
+            solids: Vec::new(),
+            moduli: Vec::new(),
+            gives: Vec::new(),
             joints: Vec::new(),
             films: Vec::new(),
             enclosures: Vec::new(),
@@ -179,9 +194,18 @@ impl<'d> Numbers<'d> {
             numbers.conductivities.push(solid.conducts());
             numbers.capacities.push(solid.capacity);
             numbers.expansions.push(solid.expands());
+            numbers.moduli.push([
+                solid.young / (3.0 * (1.0 - 2.0 * solid.poisson)),
+                solid.young / (2.0 * (1.0 + solid.poisson)),
+            ]);
+            numbers.solids.push(solid);
         }
-        for (id, area) in &places.joints {
-            numbers.joints.push(per_area(coupling(device, id)?, *area));
+        for joint in &places.joints {
+            let coupling = coupling(device, &joint.coupling)?;
+            numbers.joints.push(per_area(coupling, joint.area));
+            if let Some(ElasticJoint { normal, tangential }) = gives(coupling, joint.stiff) {
+                numbers.gives.push([normal, tangential]);
+            }
         }
         for (id, area) in &places.films {
             numbers.films.push(Skin::new(coupling(device, id)?, *area));
@@ -192,7 +216,7 @@ impl<'d> Numbers<'d> {
     }
 }
 
-pub(super) fn material<'d>(device: &'d Device, id: &str) -> Result<&'d Material, FemError> {
+fn material<'d>(device: &'d Device, id: &str) -> Result<&'d Material, FemError> {
     let mut materials = device.manifest().materials.iter();
     materials
         .find(|material| material.id == id)

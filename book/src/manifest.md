@@ -146,7 +146,7 @@ the chapter on data.
 faces there is no need for a layer: their stiffness is so high that the result is almost the same as bonded (with 10¹³ N/m³ along the face, 2 % of the difference between bonded and free in an example, *estimated here*). That holds until they slip. Nobody knows which of the two happens in a given device. So compute both, and do not enter a stiffness in between.
 
 **Limits.** A joint pulls as it pushes, so no gap opens, and it has no friction that gives in at some load. A layer has no expansion of its own. For thick glue that is wrong ([Eliot et al. 2010](references.md#eliot-2010)): describe it as a part. A joint holds two different parts. A
-lump has no faces, and the surroundings hold nothing. **The programs read and check this field, but cannot compute it yet:** the network ignores it and says so in a warning, and a mesh computation refuses it.
+lump has no faces, and the surroundings hold nothing. A sliding face has to be flat, and a part needs something that [holds it](mesh.md#joints-that-give-way). **Only a mesh computes this field.** The network ignores it and says so in a warning.
 
 ## Mechanics
 

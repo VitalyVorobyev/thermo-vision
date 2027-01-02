@@ -19,13 +19,68 @@ pub enum FemError {
         "the mesh has linear tetrahedra, which bend far too little; make one with quadratic elements"
     )]
     LinearElements,
-    /// The description says that a joint gives way, which this version cannot compute on a mesh.
+    /// The map leaves out a joint that gives way, but its two parts touch in the mesh. They would be bonded there.
     #[error(
-        "the coupling `{coupling}` has the field `holds`; on a mesh all joints are bonded so far, so leave the field out to compute it that way"
+        "the coupling `{coupling}` has the field `holds` and is left out, but its parts touch in the mesh and would be bonded; give it a surface"
     )]
-    JointGivesWay {
+    JointLeftOut {
         /// Id of the coupling.
         coupling: String,
+    },
+    /// A sliding joint is not flat. The facets of a mesh hold a shaft or a ball that could turn, the less the finer they are, so the result would depend on the mesh.
+    #[error(
+        "the coupling `{coupling}` slides, but its surface `{surface}` is not one flat face: its normal turns by up to {angle:.1e} rad and its nodes are up to {distance:.1e} m from a plane, so the result would depend on the mesh; describe each flat face as a coupling of its own, or a curved one as a layer with two stiffnesses"
+    )]
+    SlidesOnCurve {
+        /// Id of the coupling.
+        coupling: String,
+        /// Name of the surface.
+        surface: String,
+        /// Largest angle between the normal at a point of the surface and the mean normal, in radians.
+        angle: f64,
+        /// Largest distance of a node from the plane through the centre, in metres. It says nothing if the angle is large.
+        distance: f64,
+    },
+    /// Two parts touch only along an edge or at a point, outside of every joint, in a device with joints that give way. There the mesh would hold them like a hinge, with a
+    /// resistance that depends on its elements.
+    #[error(
+        "the parts `{}` and `{}` touch only along an edge or at a point, at ({:.6}, {:.6}, {:.6}) m, outside of every joint; the mesh would hold them there like a hinge, the less the finer it is; leave a gap between them, or let them touch in a face that is a coupling", parts[0], parts[1], at[0], at[1], at[2]
+    )]
+    CommonEdge {
+        /// Ids of the parts.
+        parts: [String; 2],
+        /// A node that both have, in metres.
+        at: [f64; 3],
+    },
+    /// Every part has joints that give way on nearly all of its nodes, so no three nodes are left that can hold the mesh in space.
+    #[error(
+        "no part has three nodes outside of the joints that give way and not on one line; they are needed to hold the mesh in space, and smaller elements give more of them"
+    )]
+    NothingToHold,
+    /// Joints that slide leave a part free to move, so it has no place.
+    #[error(
+        "nothing holds `{}` against the other parts, because these joints slide: `{}`; free are: {}; let another joint hold it, or describe one of these as a layer with a stiffness along the face, or as bonded, without `holds`", parts.join("`, `"), joints.join("`, `"), motions.join(", ")
+    )]
+    LoosePart {
+        /// Id of the part, or of several that bonds and layers keep together. Parts that slide on it may move with it.
+        parts: Vec<String>,
+        /// Ids of the couplings by which these parts slide on others.
+        joints: Vec<String>,
+        /// The motions that nothing resists, in the axes of the mesh.
+        motions: Vec<String>,
+    },
+    /// Flat faces that slide and meet at a small angle, such as the flanks of a shallow groove, look to the solver like the facets of a round seat in which a part can turn. It cannot
+    /// tell both apart below about 55 degrees between their normals, so it refuses the device, although flat faces can hold it.
+    #[error(
+        "the joints `{}` slide on faces that meet at less than about 55 degrees, like the facets of a round seat, and it is in doubt whether they hold `{}`: {}; describe one of them as a layer with a stiffness along the face", joints.join("`, `"), parts.join("`, `"), motions.join(", ")
+    )]
+    DoubtfulSeat {
+        /// Ids of the couplings.
+        joints: Vec<String>,
+        /// Id of the part, or of several that bonds and layers keep together.
+        parts: Vec<String>,
+        /// The motions in doubt, in the axes of the mesh.
+        motions: Vec<String>,
     },
     /// A wall of a cavity is not in the mesh, but others are. The cavity cannot be computed without it, because all walls exchange heat.
     #[error(
@@ -131,10 +186,12 @@ pub enum FemError {
         /// Name of the region or surface.
         name: String,
     },
-    /// A node or a heat source is on a joint, whose two sides have different temperatures.
-    #[error("{element} `{id}`: the surface `{surface}` has two sides with different temperatures")]
+    /// A node or a heat source is on a joint, whose two sides have different temperatures, or a frame is on one whose sides move against each other.
+    #[error(
+        "{element} `{id}`: the surface `{surface}` is a joint, whose two sides differ; choose another face"
+    )]
     TwoSides {
-        /// `node` or `heat source`.
+        /// `node`, `heat source` or `frame`.
         element: &'static str,
         /// Its id.
         id: String,

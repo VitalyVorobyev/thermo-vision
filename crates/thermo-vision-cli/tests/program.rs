@@ -191,6 +191,43 @@ fn a_warm_up_on_a_mesh() {
     }
 }
 
+/// The stiffness of glue that is known to a factor of ten stands among the causes of the interval, and not only among the assumed values.
+#[test]
+fn glue_among_the_causes() {
+    let text = include_str!("../../../examples/closed-frame.json");
+    let mut device: Value = serde_json::from_str(text).unwrap();
+    device["version"] = 4.into();
+    let wide = |value: f64| {
+        serde_json::json!({ "value": value, "range": [value / 10.0, value * 10.0], "distribution": "lognormal",
+            "source": { "kind": "assumed", "reference": "glue for a test" } })
+    };
+    for coupling in device["thermal"]["couplings"].as_array_mut().unwrap() {
+        if coupling["id"] == "foot_left" {
+            // As soft as silicone.
+            coupling["holds"] = serde_json::json!({ "kind": "layer", "normal": wide(1e11), "tangential": wide(1e10) });
+        }
+    }
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("glued-frame.json");
+    std::fs::write(&path, device.to_string()).unwrap();
+    let arguments = [
+        "budget",
+        path.to_str().unwrap(),
+        FULL_POWER,
+        "--samples",
+        "200",
+    ];
+    let text = printed(&with(&arguments, &ON_MESH));
+    let (_, causes) = text
+        .split_once("Inputs whose ranges cause the interval")
+        .expect("it has an interval");
+    let (causes, _) = causes.split_once("Assumed values cause").unwrap();
+    println!("{causes}");
+    assert!(
+        causes.contains("thermal.couplings[foot_left].holds.tangential"),
+        "{causes}"
+    );
+}
+
 /// A device with a cavity goes through `check` and `warm-up` on its mesh. The book shows its budget.
 #[test]
 fn a_closed_housing_on_a_mesh() {

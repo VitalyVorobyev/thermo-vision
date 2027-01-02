@@ -1,6 +1,8 @@
 //! Devices made of blocks, with their meshes.
 #![allow(dead_code, reason = "each test file uses some of them")]
 
+pub mod bodies;
+pub mod pocket;
 pub mod row;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -192,7 +194,7 @@ pub fn link(id: &str, a: &str, b: &str, way: [f64; 3], mean: &[&str], gradient: 
 /// A valid device from its parts, in a room of 296.15 K.
 pub fn device(materials: Value, parts: Value, thermal: [Value; 3], mechanics: Value) -> Device {
     let [nodes, couplings, sources] = thermal;
-    let text = json!({ "version": 3, "name": "test", "materials": materials, "parts": parts,
+    let text = json!({ "version": 4, "name": "test", "materials": materials, "parts": parts,
         "thermal": { "ambient": { "reference_temperature": exact(ROOM) }, "nodes": nodes,
             "couplings": couplings, "sources": sources },
         "mechanics": mechanics, "cameras": [] });

@@ -4,6 +4,7 @@ use nalgebra::{DMatrix, DVector};
 
 use super::forms::{Form, Forms};
 use super::motion::Motions;
+use super::numbers::Numbers;
 use crate::meshed::NodeIn;
 use crate::{FemError, MeshedModel};
 
@@ -45,11 +46,11 @@ pub(super) enum NodeOf {
 }
 
 impl Matrices {
-    /// For fields that are the columns of a matrix, with one row per node of the mesh.
+    /// For fields that are the columns of a matrix, with one row per node of the mesh. `devices` are those whose elastic states are solved, that of the mesh first.
     pub(super) fn new(
         model: &MeshedModel<'_>,
         forms: &Forms,
-        materials: &[&str],
+        devices: &[Numbers<'_>],
         fields: &DMatrix<f64>,
     ) -> Result<Self, FemError> {
         let by_node = fields.transpose();
@@ -82,7 +83,7 @@ impl Matrices {
             films: films.collect(),
             sources,
             nodes: nodes.collect(),
-            motions: Motions::new(model, materials, fields)?,
+            motions: Motions::new(model, devices, fields)?,
         })
     }
 
@@ -91,7 +92,7 @@ impl Matrices {
         self.sources.nrows()
     }
 
-    /// The same for the first fields only.
+    /// The same for the first fields only, and for the elastic states of half of the devices.
     pub(super) fn first(&self, count: usize) -> Self {
         let cut = |matrix: &DMatrix<f64>| matrix.view((0, 0), (count, count)).into_owned();
         let all = |matrices: &[DMatrix<f64>]| matrices.iter().map(cut).collect();

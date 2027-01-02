@@ -24,8 +24,9 @@ use std::thread;
 
 use nalgebra::{Point3, Vector6};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use thermo_fem::mesh::Mesh;
-use thermo_vision_device::Device;
+use thermo_vision_device::{Device, VERSION};
 use thermo_vision_fem::{
     Estimate, MeshMap, MeshedDevice, MeshedModel, SmallDevice, SmallModel, SmallOptions,
 };
@@ -38,6 +39,8 @@ use thermo_vision_study::{
 
 /// The devices are the first ones from this seed on whose cameras the library accepts.
 const FIRST_SEED: u64 = 201;
+/// The same for the examples with glue. The devices from 201 on were in view when the number of elastic states was chosen.
+const FIRST_GLUED_SEED: u64 = 301;
 const DEVICES: usize = 8;
 
 struct Example {
@@ -46,7 +49,7 @@ struct Example {
     map: MeshMap,
     mesh: Mesh,
     scenario: Scenario,
-    /// Largest error of the depth, as a part of the largest one of the device over its warm-up.
+    /// Largest error of the depth of the devices with stored results, as a part of the largest one of the device over its warm-up.
     limit: f64,
     /// Smallest and largest power of a source in use, so that the scenario is inside.
     power: [f64; 2],
@@ -119,6 +122,57 @@ impl Example {
         ]
     }
 
+    /// Both, with some joints that are glued: the feet and heads of the spacers of the housing with epoxy, the feet of the frame with silicone. The ends of their
+    /// ranges differ by more than a factor of ten.
+    fn glued() -> [Self; 2] {
+        let [frame, housing] = Self::both();
+        let silicone = [1e11, 1e10];
+        let epoxy = [2.7e13, 3.4e12];
+        [
+            frame.with_glue("closed-frame-glued", &["foot_left", "foot_right"], silicone),
+            Self {
+                // Without the additional devices for the joints, a device is above this.
+                limit: 1e-3,
+                ..housing.with_glue(
+                    "closed-housing-glued",
+                    &["spacer_feet", "spacer_heads"],
+                    epoxy,
+                )
+            },
+        ]
+    }
+
+    /// `stiffness` along the normal and along the faces in N/m³.
+    fn with_glue(mut self, name: &'static str, joints: &[&str], stiffness: [f64; 2]) -> Self {
+        let mut manifest =
+            serde_json::to_value(self.device.manifest()).expect("the example is good");
+        manifest["version"] = json!(VERSION);
+        let [normal, tangential] = stiffness.map(|value| {
+            json!({ "value": value, "range": [value / 4.0, value * 4.0], "distribution": "lognormal",
+                "source": { "kind": "assumed", "reference": "glue for a test" } })
+        });
+        let couplings = manifest["thermal"]["couplings"]
+            .as_array_mut()
+            .expect("the example is good");
+        for coupling in couplings {
+            if joints.iter().any(|joint| coupling["id"] == *joint) {
+                coupling["holds"] =
+                    json!({ "kind": "layer", "normal": normal, "tangential": tangential });
+            }
+        }
+        self.device = Device::from_json(&manifest.to_string()).expect("the example is good");
+        self.name = name;
+        self
+    }
+
+    fn is_glued(&self) -> bool {
+        self.name.ends_with("-glued")
+    }
+
+    fn all() -> impl Iterator<Item = Self> {
+        Self::both().into_iter().chain(Self::glued())
+    }
+
     fn times(&self) -> &[f64] {
         &self
             .scenario
@@ -157,8 +211,10 @@ impl Example {
 
     /// Made once for all tests, since it takes seconds.
     fn small(&self) -> &'static SmallModel {
-        static MADE: [OnceLock<SmallModel>; 2] = [OnceLock::new(), OnceLock::new()];
-        let made = &MADE[usize::from(self.name == "closed-housing")];
+        static MADE: [OnceLock<SmallModel>; 4] = [const { OnceLock::new() }; 4];
+        let place =
+            usize::from(self.name.starts_with("closed-housing")) + 2 * usize::from(self.is_glued());
+        let made = &MADE[place];
         made.get_or_init(|| {
             self.with_model(&self.device, |model| {
                 SmallModel::new(model, SmallOptions::default()).expect("the example is good")
@@ -211,8 +267,8 @@ fn largest(one: &[f64], other: &[f64]) -> f64 {
 
 /// Every device stays within the limit, and the difference between the two small models covers the error of the depth and of the temperatures.
 #[test]
-fn random_devices_of_both_examples() {
-    for example in Example::both() {
+fn random_devices_of_all_examples() {
+    for example in Example::all() {
         let small = example.small();
         let all = example.read_stored();
         assert_eq!(all.len(), DEVICES);
@@ -708,6 +764,74 @@ fn intervals_from_the_whole_mesh() {
     }
 }
 
+/// The settled state of many devices by both models: the largest error of the depth, as a part of the largest depth error of the device over its warm-up, and how many
+/// devices have a larger error than the estimate. These numbers are in the book. The estimate does not cover every device, so their number is printed and not checked.
+#[test]
+#[ignore = "takes ten minutes"]
+fn settled_devices() {
+    const FIRST: u64 = 95001;
+    const SEEDS: u64 = 60;
+    // Each one needs a gigabyte for the closed housing.
+    const AT_ONCE: usize = 2;
+    // Among so many devices, some are farther off than the eight with stored results.
+    for (example, limit) in Example::all().zip([2e-4, 5e-3, 2e-4, 5e-3]) {
+        let example = &example;
+        let small = example.small();
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut found = vec![];
+            while let Some(seed) = (FIRST..FIRST + SEEDS).nth(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let device = random_device(&example.device, seed).unwrap();
+                let course = example.course(small, &device);
+                let depths = |(response, settled, course): &Course| {
+                    example.depths(&device, response, settled.clone(), course.clone())
+                };
+                let (Some(best), Some(rough)) = (depths(&course.best), depths(&course.rough))
+                else {
+                    continue;
+                };
+                // The settled state is the last one.
+                let from = best.len() - best.len() / (example.times().len() + 1);
+                let mut whole = course.best.clone();
+                whole.1 = example.with_model(&device, |model| {
+                    let loads = example.scenario.loads_of(&device).unwrap();
+                    model.full(&loads).unwrap().prediction
+                });
+                let whole = depths(&whole).expect("its cameras are possible");
+                let size = best
+                    .iter()
+                    .fold(0.0_f64, |size, depth| size.max(depth.abs()));
+                let error = largest(&best[from..], &whole[from..]) / size;
+                found.push((error, largest(&best[from..], &rough[from..]) / size, seed));
+            }
+            found
+        };
+        let mut all: Vec<(f64, f64, u64)> = thread::scope(|scope| {
+            let workers: Vec<_> = (0..AT_ONCE).map(|_| scope.spawn(work)).collect();
+            let found = workers.into_iter().flat_map(|it| it.join().unwrap());
+            found.collect()
+        });
+        all.sort_by(|one, other| one.0.total_cmp(&other.0));
+        let above = all.iter().filter(|(error, estimate, _)| error > estimate);
+        let above: Vec<_> = above.collect();
+        let (worst, _, seed) = all[all.len() - 1];
+        let mut estimates: Vec<f64> = all.iter().map(|one| one.1).collect();
+        estimates.sort_by(f64::total_cmp);
+        println!(
+            "{}: {} devices, error {:.4} % and {:.4} % ({seed}), estimate {:.4} % and {:.4} %; {} above it: {above:?}",
+            example.name,
+            all.len(),
+            100.0 * all[all.len() / 2].0,
+            100.0 * worst,
+            100.0 * estimates[all.len() / 2],
+            100.0 * estimates[all.len() - 1],
+            above.len(),
+        );
+        assert!(worst < limit);
+    }
+}
+
 /// The stored results are those of the library: the reference state, the settled one and the first minute of one of them.
 #[test]
 fn a_stored_result() {
@@ -754,9 +878,14 @@ fn no_random_device_is_refused() {
 #[ignore = "takes ten minutes or more and writes the results of the whole mesh"]
 fn make_the_stored_results() {
     const AT_ONCE: usize = 4;
-    for example in &Example::both() {
+    for example in &Example::all().collect::<Vec<_>>() {
         let small = example.small();
-        let accepted = (FIRST_SEED..).filter_map(|seed| {
+        let first = if example.is_glued() {
+            FIRST_GLUED_SEED
+        } else {
+            FIRST_SEED
+        };
+        let accepted = (first..).filter_map(|seed| {
             let device = random_device(&example.device, seed).ok()?;
             let (response, settled, course) = example.course(small, &device).best;
             // Whether its cameras are possible does not depend on the temperatures.

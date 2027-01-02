@@ -71,34 +71,88 @@ fn refused(changes: &[(&str, Value)]) -> String {
         .to_string()
 }
 
-/// Bonded instead of sliding would be a wrong result without a word. Also for a joint that the map leaves out, whose faces are then bonded.
-#[test]
-fn a_joint_that_gives_way() {
-    let contact = json!({ "kind": "contact", "coefficient": exact(1e4), "area": 1e-4 });
-    let screws = json!({ "kind": "conductance", "conductance": exact(1.0) });
-    for mut joint in [contact, screws] {
-        for (field, value) in [("id", "joint"), ("a", "first"), ("b", "second")] {
-            joint[field] = value.into();
-        }
-        joint["holds"] = json!({ "kind": "sliding" });
-        let mut device = serde_json::to_value(cubes().manifest()).expect("it can be written");
-        device["version"] = 4.into();
-        device["thermal"]["couplings"][0] = joint;
-        let device = Device::from_json(&device.to_string()).expect("it is valid");
-        let mesh = Mesh::new(good_data()).expect("the cells fit together");
+/// The cubes with a joint that slides, and a map that leaves it out.
+fn sliding_cubes() -> (Device, Value) {
+    let mut device = serde_json::to_value(cubes().manifest()).expect("it can be written");
+    device["thermal"]["couplings"][0]["holds"] = json!({ "kind": "sliding" });
+    let mut without = good_map();
+    without["couplings"] = json!([{ "coupling": "air", "surface": "left" }]);
+    without["left_out"]["couplings"] = json!(["screws", "joint"]);
+    (
+        Device::from_json(&device.to_string()).expect("it is valid"),
+        without,
+    )
+}
 
-        let mut without = good_map();
-        without["couplings"] = json!([{ "coupling": "air", "surface": "left" }]);
-        without["left_out"]["couplings"] = json!(["screws", "joint"]);
-        assert!(MeshedDevice::new(&cubes(), &map(&without), &mesh).is_ok());
-        for document in [good_map(), without] {
-            let coupling = "joint".to_owned();
-            assert_eq!(
-                MeshedDevice::new(&device, &map(&document), &mesh).err(),
-                Some(FemError::JointGivesWay { coupling })
-            );
-        }
-    }
+/// Bonded instead of sliding would be a wrong result without a word. So the map cannot leave out a joint that gives way where its parts touch. It can where they do not:
+/// then the mesh has no joint there, neither for heat nor for forces, as for any other coupling.
+#[test]
+fn a_sliding_joint_that_was_left_out() {
+    let (device, without) = sliding_cubes();
+    let without = map(&without);
+    let touching = Mesh::new(good_data()).unwrap();
+    assert!(MeshedDevice::new(&cubes(), &without, &touching).is_ok());
+    assert_eq!(
+        MeshedDevice::new(&device, &without, &touching).err(),
+        Some(FemError::JointLeftOut {
+            coupling: "joint".to_owned()
+        })
+    );
+    let apart = mesh(
+        [&[0.0, 0.01, 0.015, 0.025], &[0.0, 0.01], &[0.0, 0.01]],
+        &[
+            Block("first", LOW, [0.01, 1.0, 1.0]),
+            Block("second", [0.015, 0.0, 0.0], HIGH),
+        ],
+        &[
+            Plane("left", 0, 0.0, LOW, HIGH),
+            Plane("right", 0, 0.025, LOW, HIGH),
+        ],
+    );
+    assert!(MeshedDevice::new(&device, &without, &apart).is_ok());
+}
+
+/// Nothing holds a cube that only slides on another one: it has three ways to go.
+#[test]
+fn a_part_that_slides_away() {
+    let (device, _) = sliding_cubes();
+    let mesh = Mesh::new(good_data()).unwrap();
+    let meshed = MeshedDevice::new(&device, &map(&good_map()), &mesh).unwrap();
+    let error = MeshedModel::new(&meshed, "rig").map(|_| ()).unwrap_err();
+    println!("{error}");
+    let FemError::LoosePart {
+        parts,
+        joints,
+        motions,
+    } = error
+    else {
+        panic!("{error}")
+    };
+    assert_eq!(parts, ["second"]);
+    assert_eq!(joints, ["joint"]);
+    assert_eq!(motions[..2], ["translation along y", "translation along z"]);
+    assert!(motions.len() == 3 && motions[2].starts_with("rotation about x through"));
+}
+
+/// A frame on a joint that gives way would have two motions. On a bonded one it has one.
+#[test]
+fn a_frame_on_a_joint() {
+    let mut document = good_map();
+    document["frames"][0]["surface"] = json!("joint");
+    let (document, mesh) = (map(&document), Mesh::new(good_data()).unwrap());
+    assert!(MeshedDevice::new(&cubes(), &document, &mesh).is_ok());
+    let (device, _) = sliding_cubes();
+    let error = MeshedDevice::new(&device, &document, &mesh).unwrap_err();
+    assert!(
+        matches!(
+            error,
+            FemError::TwoSides {
+                element: "frame",
+                ..
+            }
+        ),
+        "{error}"
+    );
 }
 
 #[test]

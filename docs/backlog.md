@@ -7,24 +7,13 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 11: joints that give way
 
-### TV-061: thermo-fem with elastic joints
-
-Move the pin from 0.4 to 0.5, the release with `ElasticModel::joints` ([pull request 61](https://github.com/VitalyVorobyev/thermo-fem/pull/61)) and a check for parts that are free to turn on a curved face. TV-063 is developed against a local checkout
-until then, and is merged after it.
-
-**Done when** the pin is moved and no number of the book changes without a reason.
-
-### TV-063: joints in the mesh model and in the small model
-
-`MeshedModel` passes the field `holds` to thermo-fem instead of refusing it (`FemError::JointGivesWay`; the last sentences of "How a joint holds" in the book's `manifest.md` and "No computation takes it into account yet" in the schema go with it). A joint with `holds` that the map leaves out stays refused if its parts touch in the mesh, because they would be bonded. A sliding joint on a curved face needs care: thermo-fem often does not notice that a shaft or a ball is free to turn, and the result then depends on the mesh. Refuse what cannot be decided. The small model takes the elastic moduli by a first derivative ([D-012](decisions/012-small-model.md)), which fails for a stiffness that varies by decades. To try first: a reduced basis for the elastic problem too. Its matrix is exactly a sum of fixed
-matrices times numbers: two per material ($\lambda$ and $\mu$) and two per joint ($k_n$ and $k_t$). Project it on the unit-load solutions of each frame at a few values of these numbers, and solve the small system for each device. This would also replace the derivative in the moduli. Measure it on both examples against the full mesh before
-choosing, and update D-012.
-
-**Done when** random devices with a glued joint follow the full mesh as well as today, and the estimate of the small model covers the error.
-
 ### TV-064: which joint matters
 
-For each bonded joint of a device on a mesh, `budget --mesh` and `warm-up --mesh` say how the error changes if it slides instead. These are two limits, not an interval. A joint whose release leaves a part free is named, not skipped.
+For each bonded joint of a device on a mesh, `budget --mesh` and `warm-up --mesh` say how the error changes if the joint does not hold along its face. These are two limits, not an interval.
+
+- **Released** means stiff along the normal, with a tangential stiffness that goes to zero. `sliding` itself is refused at most joints of the closed housing, because nothing else holds the part. In the limit, the vanishing springs still centre it: the face expands freely around its middle.
+  Show that the small stiffness does not matter, and that the result is that of `sliding` where this is possible. Play of the screws is not in the number.
+- The released variants share the temperatures: one elastic factorisation for each joint, not one warm-up for each. Joints with `holds` are not released. Effects of several joints do not add up; say so.
 
 **Done when** the report names the joint with the largest change for the closed housing and the closed frame, and the book explains what to do with it.
 

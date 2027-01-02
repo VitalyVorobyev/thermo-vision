@@ -13,7 +13,7 @@ mod tests;
 use std::sync::Arc;
 
 use nalgebra::{DMatrix, DVector};
-use thermo_vision_device::Device;
+use thermo_vision_device::{Device, Hold};
 use thermo_vision_graph::{
     LoadPoint, Loads, Prediction, PredictionOverTime, ThermalNetwork, ThermalResponse,
 };
@@ -45,7 +45,8 @@ impl Grade {
 /// How a [`SmallModel`] is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmallOptions {
-    /// Number of devices whose temperature fields it knows: the one of the mesh, and others with each uncertain value at one end of its range.
+    /// Number of devices whose temperature fields and elastic states it knows: the one of the mesh, and others with each uncertain value at one end of its range. The elastic states
+    /// come from one more device for each uncertain stiffness of a joint, so usually two for a layer.
     pub devices: usize,
     /// Most temperature fields that it is made of. More are better and slower: the time for a device grows with the third power.
     pub fields: usize,
@@ -68,8 +69,8 @@ impl Default for SmallOptions {
 pub struct Estimate<T> {
     /// The result.
     pub best: T,
-    /// The result with half of the fields, ten times the error in time, radiation without the spread of the temperatures of a surface, and a cruder line for the
-    /// elastic moduli. For any quantity that follows from both, the difference is an estimate of the error of the better one. It is no bound, and it cannot see what both lack:
+    /// The result with half of the fields, ten times the error in time, radiation without the spread of the temperatures of a surface, and elastic states of half of the
+    /// devices. A model of a single device has the same states in both. For any quantity that follows from both, the difference is an estimate of the error of the better one. It is no bound, and it cannot see what both lack:
     /// compute some devices on the whole mesh too.
     pub rough: T,
 }
@@ -80,12 +81,15 @@ pub struct Estimate<T> {
 /// fields: conduction, joints, films that follow the mean temperature of their surface, radiation, cavities, heat capacity. So another conductivity, film or
 /// expansion is only another factor of a small matrix. The fields come from linear solutions on the mesh, no full one is needed.
 ///
+/// The deformation is made small in the same way. Its displacements are a sum of some tens to hundreds of elastic states on the mesh, and each elastic modulus and each
+/// stiffness of a joint that gives way is a factor of a small matrix.
+///
 /// Four things differ from [`MeshedModel`]:
 ///
 /// - the temperatures are as good as the fields,
 /// - radiation of a surface is a line through its mean temperature with a correction for the spread, so temperatures that vary by tens of kelvin over one
 ///   surface make it worse,
-/// - the motions follow the elastic moduli by their first derivative,
+/// - the motions are as good as the elastic states, and exact for the devices that these come from, the one of the mesh among them,
 /// - the steps in time are other ones, each with an estimated error of at most 1e-4 K.
 ///
 /// # Where it holds
@@ -94,11 +98,15 @@ pub struct Estimate<T> {
 /// which is 8.2 standard deviations of a normal one. A value that is farther away, or another one for an exact quantity, is an error, and so is a device that
 /// differs in more than values.
 ///
-/// Tested against the whole mesh, for two examples: devices drawn at random, and devices with one value at the farthest place that is allowed (for the larger
-/// example, those with the largest estimates). All values at their
-/// farthest places together are allowed too, but there the result was off by up to 29 %, and [`Estimate`] was often too small. No draw from
-/// independent distributions comes near to that. It can also be a little too small where there is hardly an error: for a few devices of the smaller example,
-/// both were about 0.005 % of the largest error of the measurement.
+/// Tested against the whole mesh, for a frame that carries two cameras and for a housing with a hot board, each bonded and with two glued joints. For 60 devices of each, drawn at random
+/// and settled, the error of a measured depth was at most 0.26 % of its largest value over the warm-up. For 6 of these 239 devices it was larger than [`Estimate`] says, by up to a factor of 4.5. So
+/// the estimate shows the size of an error but does not cover every device.
+///
+/// **Glue at the ends of its distribution is not computed well.** The stiffness of a layer is often known only to a factor, and 8.2 standard deviations are then a factor of hundreds
+/// to millions. With every value of the frame at such an end, the depth was off by up to 54 % with two glued joints, and by more than its own size with six whose
+/// stiffness is known to a factor of 30. A single stiffness can be enough: for a block between walls, a rotation was off by 18 % with one tangential stiffness at its upper end, and by
+/// eight times its size with one normal stiffness at its lower end. The estimate is no help there: it was too small for some of these devices. Such devices are allowed, because a draw can
+/// be there, but for a normal distribution the probability is about 1e-16 for each value. Compute them on the whole mesh.
 ///
 /// Powers and room temperatures are not limited. They change the coefficients of the films, so [`Estimate`] matters for them as well.
 ///
@@ -135,25 +143,41 @@ impl SmallModel {
         let places = Places::new(meshed);
         let domain = Domain::new(meshed.device);
         let mut state = seed;
-        let others: Result<Vec<Option<Device>>, _> = (1..devices)
-            .map(|_| domain.at_ends(|| next_bit(&mut state)))
-            .collect();
+        let mut at_ends = || domain.at_ends(|| next_bit(&mut state));
+        let others: Result<Vec<Option<Device>>, _> = (1..devices).map(|_| at_ends()).collect();
         let others: Vec<Device> = others?.into_iter().flatten().collect();
         let all: Vec<&Device> = std::iter::once(meshed.device).chain(&others).collect();
         let solutions = solutions(meshed, &forms, &places, &all)?;
-        let numbers = Numbers::new(&places, meshed.device)?;
-        let fields = main_components(&forms, &numbers, solutions, fields)?;
-        Self::from_fields(model, &forms, &fields)
+        // The stiffness of a joint is often known only to a factor, and its states change more than those of uncertain moduli. Each one can change them in its own way.
+        let stiffnesses = meshed
+            .joints
+            .iter()
+            .filter_map(|joint| match joint.coupling.holds() {
+                Some(Hold::Layer { normal, tangential }) => Some([normal, tangential]),
+                _ => None,
+            });
+        let uncertain = stiffnesses
+            .flatten()
+            .filter(|stiffness| stiffness.range[0] < stiffness.range[1]);
+        let more = uncertain.count();
+        let more: Result<Vec<Option<Device>>, _> = (0..more).map(|_| at_ends()).collect();
+        let more: Vec<Device> = more?.into_iter().flatten().collect();
+        let numbers = all.into_iter().chain(&more);
+        let numbers: Result<Vec<_>, _> = numbers.map(|one| Numbers::new(&places, one)).collect();
+        let numbers = numbers?;
+        let fields = main_components(&forms, &numbers[0], solutions, fields)?;
+        Self::from_fields(model, &forms, &numbers, &fields)
     }
 
     /// Of given fields, one per column. The first must be 1 everywhere.
     fn from_fields(
         model: &MeshedModel<'_>,
         forms: &Forms,
+        devices: &[Numbers<'_>],
         fields: &DMatrix<f64>,
     ) -> Result<Self, FemError> {
         let places = Places::new(model.meshed);
-        let best = Matrices::new(model, forms, &places.materials(), fields)?;
+        let best = Matrices::new(model, forms, devices, fields)?;
         let rough = best.first(fields.ncols().div_ceil(2));
         Ok(Self {
             domain: Domain::new(model.meshed.device),
@@ -173,7 +197,7 @@ impl SmallModel {
         let numbers = Arc::new(Numbers::new(&self.places, device)?);
         let [best, rough] = &self.matrices;
         let states = |matrices, grade| {
-            let balance = Balance::new(matrices, Arc::clone(&numbers), device, grade)?;
+            let balance = Balance::new(matrices, Arc::clone(&numbers), grade)?;
             States::new(balance, device, &self.nominal, grade)
         };
         Ok(SmallDevice {
