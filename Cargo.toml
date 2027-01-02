@@ -36,8 +36,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_path_to_error = "0.1"
 thermo-vision-device = { path = "crates/thermo-vision-device" }
-thermo-fem = "0.1"
-thermo-fem-io = "0.1"
+thermo-fem = "0.4"
+thermo-fem-io = "0.4"
 thermo-vision-fem = { path = "crates/thermo-vision-fem" }
 thermo-vision-graph = { path = "crates/thermo-vision-graph" }
 thermo-vision-optics = { path = "crates/thermo-vision-optics" }

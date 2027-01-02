@@ -339,7 +339,7 @@ impl MeshedDevice<'_> {
         let inside = largest(&mut self.solids.iter().map(|(name, solid)| {
             let region = self.mesh.region(name);
             let volume = region.map_or(0.0, |region| self.mesh.volume(region));
-            solid.conductivity.tensor()[0][0] * libm::cbrt(volume)
+            solid.conducts() * libm::cbrt(volume)
         }));
         let films = self.films.iter().zip(&field.films);
         let given = films.map(|(place, film)| {

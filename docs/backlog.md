@@ -9,8 +9,8 @@ starting point: correct it when the design shows something better. Numeric value
 
 ### TV-061: thermo-fem with elastic joints
 
-`ElasticModel::joints` with a normal and a tangential stiffness per area comes with [thermo-fem pull request 61](https://github.com/VitalyVorobyev/thermo-fem/pull/61), which its own session writes. Once a release has it, move the pin from 0.1 to that release. In
-between, thermo-fem has become able to start a transient from nodal temperatures, which replaces the counting of calls in `course.rs`. Compare all mesh results before and after, and explain what moves.
+Move the pin from 0.4 to 0.5, the release with `ElasticModel::joints` ([pull request 61](https://github.com/VitalyVorobyev/thermo-fem/pull/61)) and a check for parts that are free to turn on a curved face. TV-063 is developed against a local checkout
+until then, and is merged after it.
 
 **Done when** the pin is moved and no number of the book changes without a reason.
 

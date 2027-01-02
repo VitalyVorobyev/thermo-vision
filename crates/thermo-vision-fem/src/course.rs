@@ -1,10 +1,12 @@
 //! Temperatures and motions over time.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use thermo_fem::linsolve::SparseCholesky;
-use thermo_fem::thermal::{ThermalLoads, TransientConduction, Value};
+use thermo_fem::material::HeatCapacity;
+use thermo_fem::thermal::{
+    InitialTemperature, ThermalLoads, TransientConduction, TransientTemperature, Value,
+};
 use thermo_vision_device::{NodeBody, Part};
 use thermo_vision_graph::{LoadPoint, Loads, PredictionOverTime, ThermalNetwork, Warning};
 
@@ -27,8 +29,6 @@ const FINE: f64 = 0.01;
 const FIRST_PIECE: f64 = 1.0;
 /// A piece that must be shorter than this part of the first one tried at the same time will never be good enough.
 const SHORTEST: f64 = 1e-9;
-/// Largest difference in kelvin between the temperatures that the solver was given and those it starts from.
-const SAME: f64 = 1e-9;
 
 impl MeshedModel<'_> {
     /// The temperatures and motions at `times`, for loads that change with time. The device has settled under the first loads of `history`.
@@ -200,7 +200,7 @@ impl Trend {
 /// Follows a device through pieces of the time.
 struct Follower<'p> {
     meshed: &'p MeshedDevice<'p>,
-    capacities: BTreeMap<String, f64>,
+    capacities: BTreeMap<String, HeatCapacity>,
     /// Whether coefficients of films depend on temperatures, or there is a cavity.
     varies: bool,
     step_error: f64,
@@ -410,56 +410,38 @@ impl Follower<'_> {
             )
         };
 
-        // The solver asks for the temperature of one node after the other, but only tells the position, and at a joint two nodes share it.
-        let nodes = meshed.mesh.nodes();
-        let next = AtomicUsize::new(0);
-        let initial = |at: [f64; 3]| {
-            let node = next.fetch_add(1, Ordering::Relaxed);
-            if nodes.get(node) == Some(&at) {
-                start.field[node]
-            } else {
-                f64::NAN
-            }
-        };
-        let mut starts_there = false;
         let mut found = vec![Vec::new(); ends.len()];
-        let output = |state: &thermo_fem::thermal::TransientTemperature| {
-            if state.time == 0.0 {
-                starts_there = largest_difference(&state.values, &start.field) <= SAME
-                    && state.values.iter().all(|value| value.is_finite());
-            }
-            for (found, _) in found
-                .iter_mut()
-                .zip(ends)
-                .filter(|(_, end)| **end == state.time)
-            {
+        let output = |state: &TransientTemperature| {
+            let places = found.iter_mut().zip(ends);
+            for (found, _) in places.filter(|(_, end)| **end == state.time) {
                 found.clone_from(&state.values);
             }
         };
         conduction.solve_adaptive(
-            Value::Function(&initial),
+            InitialTemperature::Nodal(&start.field),
             &loads,
             ends,
             self.step_error,
             output,
         )?;
-        if starts_there && found.iter().all(|found| found.len() == start.field.len()) {
-            Ok(found)
-        } else {
-            Err(FemError::OtherStart)
-        }
+        Ok(found)
     }
 }
 
 impl MeshedDevice<'_> {
     /// Heat capacity per volume of each region in J/(m³ K).
-    fn capacities(&self) -> Result<BTreeMap<String, f64>, FemError> {
+    fn capacities(&self) -> Result<BTreeMap<String, HeatCapacity>, FemError> {
         let solids = self.solids.iter();
         let capacities = solids.map(|(region, solid)| {
             let missing = || FemError::NoCapacity {
                 region: region.clone(),
             };
-            Ok((region.clone(), solid.capacity.ok_or_else(missing)?))
+            let capacity = HeatCapacity::constant(solid.capacity.ok_or_else(missing)?);
+            let capacity = capacity.map_err(|error| FemError::Material {
+                region: region.clone(),
+                error,
+            })?;
+            Ok((region.clone(), capacity))
         });
         capacities.collect()
     }
