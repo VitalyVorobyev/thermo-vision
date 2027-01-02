@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use thermo_vision_device::{
-    Coupling, Device, Distribution, DocumentError, Film, Manifest, Problem, Quantity, Source,
+    Coupling, Device, Distribution, DocumentError, Film, Hold, Manifest, Problem, Quantity, Source,
     SourceKind,
 };
 
@@ -25,6 +25,26 @@ fn complete() -> Manifest {
     (ratio.value, ratio.range) = (0.33, [0.31, 0.35]);
     manifest.materials[0].elastic_modulus = Some(modulus);
     manifest.materials[0].poisson_ratio = Some(ratio);
+    manifest.version = 4;
+    // Those before hold a lump or nothing.
+    for coupling in &mut manifest.thermal.couplings[5..] {
+        if let Coupling::Contact {
+            holds,
+            coefficient: like,
+            ..
+        }
+        | Coupling::Conductance {
+            holds,
+            conductance: like,
+            ..
+        } = coupling
+        {
+            let (mut normal, mut tangential) = (like.clone(), like.clone());
+            (normal.value, normal.range) = (3e13, [1e13, 1e14]);
+            (tangential.value, tangential.range) = (3e12, [1e12, 1e13]);
+            *holds = Some(Hold::Layer { normal, tangential });
+        }
+    }
     for coupling in &mut manifest.thermal.couplings {
         if let Coupling::Surface { id, film, .. } = coupling
             && id == "board_air"
@@ -142,6 +162,7 @@ fn each_quantity_has_its_own_limits() {
             | "pupil_magnification_slope" => small,
             "elastic_modulus" => [1e3, 1e13],
             "poisson_ratio" => [0.0, 0.4999],
+            "normal" | "tangential" => [1e6, 1e16],
             "reference_temperature" => [100.0, 1000.0],
             "emissivity" => [0.0, 1.0],
             "reference_power" => [-1e30, 1e30],

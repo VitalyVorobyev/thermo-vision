@@ -77,6 +77,12 @@ pub(crate) const MODULUS: Rule = rule(
     1e13,
     "an elastic modulus is in pascal, from 1e3 to 1e13",
 );
+/// From a centimetre of soft foam to metal under high pressure. Glue in N/mm³ is below.
+pub(crate) const JOINT_STIFFNESS: Rule = rule(
+    1e6,
+    1e16,
+    "the stiffness of a joint is in N/m³, from 1e6 to 1e16",
+);
 /// At 0.5 a material keeps its volume, and its stiffness against a change of volume has no number. Foams and
 /// lattices with negative ratios are not built into camera devices.
 pub(crate) const POISSON_RATIO: Rule =

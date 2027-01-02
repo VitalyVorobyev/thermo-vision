@@ -550,6 +550,7 @@ impl<'d> ThermalNetwork<'d> {
         let mut warnings = Vec::new();
         let checks = self.node_checks(rise, ambient, &mut warnings);
         self.check_validity(rise, ambient, &mut warnings);
+        warnings.extend(self.unused_holds());
         (checks, warnings)
     }
 
@@ -619,6 +620,18 @@ impl<'d> ThermalNetwork<'d> {
             checks.push(check);
         }
         checks
+    }
+
+    /// What the description says about joints matters for motions, but not to this model. Without mechanics there are no motions.
+    fn unused_holds(&self) -> impl Iterator<Item = Warning> {
+        let moves = self.device().manifest().mechanics.is_some();
+        let holding = self
+            .couplings()
+            .iter()
+            .filter(move |coupling| moves && coupling.holds().is_some());
+        holding.map(|coupling| Warning::HoldNotUsed {
+            coupling: coupling.id().to_owned(),
+        })
     }
 
     /// Is every value used at temperatures for which it is meant?

@@ -154,6 +154,11 @@ pub enum Problem {
         /// The common part.
         part: String,
     },
+    /// A joint says how it holds, but it does not lie between two parts.
+    #[error(
+        "a joint holds two different parts together, and this coupling does not connect regions of two parts"
+    )]
+    HoldsNothing,
     /// No path of heat leads from a node to the surroundings, so it has no steady temperature.
     #[error("no path of heat leads from this node to the surroundings")]
     FloatingNode,

@@ -40,6 +40,19 @@ pub(crate) fn validate(manifest: &Manifest) -> Vec<Violation> {
     checker.violations
 }
 
+/// True if the ends are regions of two different parts. Unknown ends have an error of their own.
+fn is_between_parts(coupling: &Coupling, thermal: &Thermal) -> bool {
+    let (a, b) = coupling.ends();
+    let part_of = |id: &str| {
+        let node = thermal.nodes.iter().find(|node| node.id == id)?;
+        match &node.body {
+            NodeBody::Part { part, .. } => Some(part),
+            NodeBody::Lump { .. } | NodeBody::Cavity { .. } => None,
+        }
+    };
+    matches!((part_of(a), part_of(b)), (Some(a), Some(b)) if a != b)
+}
+
 /// The ids of one list with the positions of their elements.
 struct Index<'a> {
     kind: &'static str,
@@ -84,6 +97,9 @@ impl Checker {
                         newer(3, format!("thermal.couplings[{i}].{field}"), coupling.id());
                     }
                 }
+            }
+            if coupling.holds().is_some() {
+                newer(4, format!("thermal.couplings[{i}].holds"), coupling.id());
             }
         }
     }
@@ -483,6 +499,9 @@ impl Checker {
                     }
                 }
                 self.different_ends(at, a, b);
+            }
+            if coupling.holds().is_some() && !is_between_parts(coupling, thermal) {
+                self.report_at(at, "holds", Problem::HoldsNothing);
             }
             match coupling {
                 Coupling::Conduction {

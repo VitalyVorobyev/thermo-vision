@@ -19,7 +19,7 @@ materials ◄── parts ◄──┬── thermal:   nodes, couplings, source
 
 All numbers are in SI units and temperatures in kelvin. The library refuses unknown fields: a misspelled name would otherwise be a value that silently has no effect.
 
-The newest `version` is 3, which has cavities. Version 2 is the same without them, and version 1 also has no `poisson_ratio` in its materials. Both are still read. A document may say the lowest number that has all its
+The newest `version` is 4, in which a joint can have [`holds`](#how-a-joint-holds). Version 3 is the same without it, version 2 also has no cavities, and version 1 no `poisson_ratio` in its materials. All are still read. A document may say the lowest number that has all its
 fields, so that older programs read it too.
 
 ## A value is more than a number
@@ -107,6 +107,46 @@ the room.
   thermometer in the air, add a lump with a surface of its own.
 - In a gap below about 10 mm, the air conducts and the film must be `given`, as [explained here](heat.md#cavities).
 - [On a mesh](mesh.md#how-it-is-solved), every wall of the cavity needs a surface there. The cavity itself has no place.
+
+### How a joint holds
+
+A `contact` or a `conductance` between two parts is also a place where one part can force the other. The network knows nothing of that. On a [mesh](mesh.md), the two faces are bonded: they move together as if they were one
+piece. The field `holds` says something else:
+
+| `holds` | The two faces | For |
+|---|---|---|
+| left out | move together | tight screws over the whole face, hard and thin glue, or nothing better known |
+| `{ "kind": "sliding" }` | stay together, but slide on each other without friction | a slot, a loose screw |
+| `{ "kind": "layer", "normal": …, "tangential": … }` | give way in proportion to the stress, in N/m³ | glue |
+
+```json
+{
+  "kind": "contact",
+  "id": "sensor_glue",
+  "a": "sensor",
+  "b": "housing",
+  "area": 0.0001,
+  "coefficient": { "value": 2000.0, "range": [1000.0, 4000.0], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "0.1 mm of epoxy" } },
+  "holds": {
+    "kind": "layer",
+    "normal": { "value": 2.7e13, "range": [1.0e13, 1.2e14], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "epoxy 2216, 0 to 24 °C" } },
+    "tangential": { "value": 3.4e12, "range": [1.5e12, 1.5e13], "distribution": "lognormal", "source": { "kind": "assumed", "reference": "epoxy 2216, 0 to 24 °C" } }
+  }
+}
+```
+
+For glue of the thickness $t$ with the moduli $E$ and $G$ and Poisson's ratio $\nu$, the stiffness along the faces is $G/t$. Along the normal it is at least $E/t$, and for a pad much wider than thick
+
+$$k_n = \frac{1-\nu}{(1+\nu)(1-2\nu)}\,\frac{E}{t}$$
+
+because such a layer cannot give way to its sides ([Hesebeck 2015](references.md#hesebeck-2015)). For a hard glue this is a factor of two to three. For silicone with $\nu$ near 0.5 it can be more than a hundred, and the shape of the pad decides. [Typical values](data.md#stiffness-of-joints) are in
+the chapter on data.
+
+**What matters more than these numbers** is which part of the face is clamped. A screw presses only near its hole. So describe the clamped ring and the rest of the face as two couplings, each with its own surface in the mesh, and let the rest slide. Do not leave it out: faces that touch in a mesh without a coupling [are bonded](mesh.md#a-wrong-map), and pass heat without resistance. Between clamped metal
+faces there is no need for a layer: their stiffness is so high that the result is almost the same as bonded (with 10¹³ N/m³ along the face, 2 % of the difference between bonded and free in an example, *estimated here*). That holds until they slip. Nobody knows which of the two happens in a given device. So compute both, and do not enter a stiffness in between.
+
+**Limits.** A joint pulls as it pushes, so no gap opens, and it has no friction that gives in at some load. A layer has no expansion of its own. For thick glue that is wrong ([Eliot et al. 2010](references.md#eliot-2010)): describe it as a part. A joint holds two different parts. A
+lump has no faces, and the surroundings hold nothing. **The programs read and check this field, but cannot compute it yet:** the network ignores it and says so in a warning, and a mesh computation refuses it.
 
 ## Mechanics
 

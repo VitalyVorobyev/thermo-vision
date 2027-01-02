@@ -151,6 +151,12 @@ temperature: number
  * @maxItems 2
  */
 valid: [number, number]
+} | {
+/**
+ * Id of the coupling.
+ */
+coupling: string
+kind: "hold_not_used"
 })
 
 /**

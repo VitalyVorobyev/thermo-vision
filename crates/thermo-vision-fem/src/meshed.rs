@@ -185,6 +185,13 @@ impl<'d> MeshedDevice<'d> {
     pub fn new(device: &'d Device, map: &MeshMap, mesh: &Mesh) -> Result<Self, FemError> {
         let manifest = device.manifest();
         map.check(device)?;
+        // Also one that the map leaves out: parts that touch in the mesh would be bonded there.
+        let mut couplings = manifest.thermal.couplings.iter();
+        if let Some(coupling) = couplings.find(|coupling| coupling.holds().is_some()) {
+            return Err(FemError::JointGivesWay {
+                coupling: coupling.id().to_owned(),
+            });
+        }
         let poses = if manifest.mechanics.is_some() {
             MechanicalTree::new(device)?.poses(&map.mesh_frame)?
         } else {

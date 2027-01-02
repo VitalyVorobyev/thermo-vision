@@ -75,6 +75,30 @@ Steel without a grade, Invar, circuit boards, adhesives and plastics have no rec
 | Steel on steel, in air | 2 000 to 3 700 W/(m²K) | Lienhard & Lienhard |
 | One small screw at 1.1 N m | about 1 W/K (nickel-plated, vacuum) | [Hasselström & Nilsson (2012)](references.md#hasselstrom-2012) |
 
+## Stiffness of joints
+
+For the field `holds` of [a joint](manifest.md#how-a-joint-holds), per area of the face that is glued or clamped:
+
+| Joint | Along the face, N/m³ | Along the normal, N/m³ | Source |
+|---|---|---|---|
+| Epoxy 3M 2216, 0.1 mm, 24 °C | 3.4 × 10¹² | 2.7 × 10¹³ for a pad of 5 mm | [data sheet](references.md#3m-2216) ($G$ = 342 MPa); $\nu$ = 0.43 from Frater |
+| The same at 0 °C | 1.5 × 10¹³ | 1.2 × 10¹⁴ | the same ($G$ = 1500 MPa) |
+| Acrylate Norland NOA 61, UV-cured, 0.1 mm | 3.7 × 10¹² | 2.2 × 10¹³ | [data sheet](references.md#norland-noa61) ($E$ = 1.03 GPa); $\nu$ = 0.4 assumed |
+| Silicone, 0.1 to 1 mm | 1.4 × 10¹⁰ to 1.4 × 10⁹ | 10¹⁰ to 7 × 10¹² | [Larson](references.md#larson-silicone) ($E$ about 4 MPa); $\nu$ from 0.45 to 0.499 assumed |
+| Titanium alloy on itself, ground and dry, 70 MPa, before it slips | 3.5 × 10¹³ to 2.2 × 10¹⁴ | 5.6 × 10¹³ to 4.5 × 10¹⁴ | [Mulvihill et al. (2013)](references.md#mulvihill-2013), two methods; almost proportional to the pressure |
+| Aluminium on aluminium, 1 to 5 MPa | not measured | 4 × 10¹³ to 8 × 10¹³ | [Taghizadeh & Dwyer-Joyce (2021)](references.md#taghizadeh-2021), read from a plot |
+| Circuit board under a small screw | not known | not known | no source found |
+
+The values for glue are computed from the moduli. Two things are not in them. Flexible epoxies soften inside the temperature range of a camera: between 0 and 24 °C, 2216 loses a factor of four. And the moduli are for short loads. During a slow change of temperature
+glue creeps and is softer (*hypothesis*: we found no value).
+
+How soft is soft? On a length of
+
+$$\ell = \frac{1}{\sqrt{k_t \left(\frac{1}{E_1 t_1} + \frac{1}{E_2 t_2}\right)}}$$
+
+from its end, a glued strip gives way; further inside, both layers move together ([Chen & Nelson 1979](references.md#chen-1979), without bending; $E_i$ and $t_i$ are moduli and thicknesses of the layers). For a board of 1.6 mm, held on both sides by 2 mm of aluminium, this is 35 mm for a silicone with $k_t$ = 10¹⁰ N/m³, more than half the length of a small board, and 2 mm for
+the epoxy at 24 °C. So epoxy acts almost as if the parts were one piece, and with silicone the ends of a board of 50 mm still slide on the aluminium by 86 % of what they would without glue (*computed here*).
+
 ## Rules for the library
 
 - Every value has a source, a range and the temperature for which it holds.

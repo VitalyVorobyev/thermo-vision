@@ -1,7 +1,7 @@
 //! The linear response against closed forms (evidence A) and against the full model.
 
 use thermo_vision_device::{
-    Coupling, Device, Film, Frame, Gradient, Joint, Layer, LinkBody, Manifest, NodeBody,
+    Coupling, Device, Film, Frame, Gradient, Hold, Joint, Layer, LinkBody, Manifest, NodeBody,
     WeightedNode,
 };
 use thermo_vision_graph::{
@@ -569,6 +569,80 @@ fn predictions_check_the_air_and_the_couplings() {
     assert_eq!(kinds(0.1, 430.0, 0.0), ["emissivity", "air"]);
     assert_eq!(kinds(0.1, 160.0, 0.0), ["emissivity", "air"]);
     assert_eq!(kinds(1.5, 296.15, 40.0), ["turbulent"]);
+}
+
+/// The network gives the same numbers whatever a joint says, and names it, also in a warm-up. Without mechanics nothing moves, and there
+/// is nothing to say.
+#[test]
+fn a_joint_that_gives_way_is_named() {
+    let text = include_str!("../../../examples/stereo-rig.json");
+    let mut manifest = Device::from_json(text).unwrap().into_manifest();
+    manifest.version = 4;
+    for coupling in &mut manifest.thermal.couplings {
+        if let Coupling::Contact { holds, .. } = coupling {
+            *holds = Some(Hold::Sliding {});
+        }
+        // Both kinds of a joint.
+        if let Coupling::Contact {
+            id,
+            a,
+            b,
+            coefficient,
+            holds,
+            ..
+        } = coupling
+            && id == "mount_right"
+        {
+            *coupling = Coupling::Conductance {
+                id: id.clone(),
+                a: a.clone(),
+                b: b.clone(),
+                conductance: coefficient.clone(),
+                holds: holds.take(),
+            };
+        }
+    }
+    let sliding = Device::new(manifest.clone()).unwrap();
+    let mut without = manifest.clone();
+    for coupling in &mut without.thermal.couplings {
+        if let Coupling::Contact { holds, .. } | Coupling::Conductance { holds, .. } = coupling {
+            *holds = None;
+        }
+    }
+    let bonded = Device::new(without).unwrap();
+    let ignored = |warnings: &[Warning]| {
+        let named = warnings.iter().filter_map(|warning| match warning {
+            Warning::HoldNotUsed { coupling } => Some(coupling.clone()),
+            _ => None,
+        });
+        named.collect::<Vec<_>>()
+    };
+    let now = loads(303.15, &[4.0, 1.0, 1.0]);
+    let of = |device: &Device| {
+        let model = LinearModel::new(device, "rig", &[]).unwrap();
+        let predicted = model.predict(&now).unwrap();
+        let later = LoadPoint {
+            time: 60.0,
+            loads: now.clone(),
+        };
+        let over_time = model.full_over_time(&[later], &[600.0]).unwrap();
+        (model.response().clone(), predicted, over_time)
+    };
+    let (of_bonded, predicted_bonded, later_bonded) = of(&bonded);
+    let (of_sliding, predicted_sliding, later_sliding) = of(&sliding);
+    assert_eq!(of_bonded.steady, of_sliding.steady);
+    assert_eq!(predicted_bonded.motions, predicted_sliding.motions);
+    assert_eq!(later_bonded.motions, later_sliding.motions);
+    let both = ["mount_left", "mount_right"];
+    assert_eq!(ignored(&of_sliding.warnings), both);
+    assert_eq!(ignored(&predicted_sliding.warnings), both);
+    assert_eq!(ignored(&later_sliding.warnings), both);
+    assert!(ignored(&of_bonded.warnings).is_empty());
+
+    (manifest.mechanics, manifest.cameras) = (None, Vec::new());
+    let device = Device::new(manifest).unwrap();
+    let state = ThermalNetwork::new(&device).steady(&now).unwrap();
+    assert!(ignored(&state.warnings).is_empty());
 }
 
 #[test]

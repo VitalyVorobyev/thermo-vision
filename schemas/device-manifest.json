@@ -105,6 +105,17 @@
               "$ref": "#/$defs/Quantity",
               "description": "Contact conductance in W/(m² K)."
             },
+            "holds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hold"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet."
+            },
             "id": {
               "description": "Unique name.",
               "type": "string"
@@ -139,6 +150,17 @@
             "conductance": {
               "$ref": "#/$defs/Quantity",
               "description": "Conductance in W/K."
+            },
+            "holds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Hold"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet."
             },
             "id": {
               "description": "Unique name.",
@@ -362,6 +384,49 @@
         "reference_power"
       ],
       "type": "object"
+    },
+    "Hold": {
+      "description": "How a joint holds the faces of two parts, if they are not bonded. It is linear: it pulls as it pushes, and nothing opens or slips under load.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The faces stay together but slide on each other without friction.",
+          "properties": {
+            "kind": {
+              "const": "sliding",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A thin layer between the faces, such as glue. It gives way in proportion to the stress and does not expand itself.",
+          "properties": {
+            "kind": {
+              "const": "layer",
+              "type": "string"
+            },
+            "normal": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Stress per displacement of the faces along their normal, in N/m³. With the modulus `E`, Poisson's ratio `ν` and\nthe thickness `t`, it lies between `E/t` for a narrow strip and `(1-ν)/((1+ν)(1-2ν)) E/t` for a wide pad."
+            },
+            "tangential": {
+              "$ref": "#/$defs/Quantity",
+              "description": "Stress per displacement along the faces, in N/m³: `G/t` with the shear modulus `G`."
+            }
+          },
+          "required": [
+            "kind",
+            "normal",
+            "tangential"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Joint": {
       "additionalProperties": false,
@@ -1167,8 +1232,8 @@
       "description": "The thermal network."
     },
     "version": {
-      "description": "Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities. A document may say a lower number if\nit has nothing that came later.",
-      "maximum": 3,
+      "description": "Version of the document format. Version 2 added Poisson's ratio of materials, version 3 cavities, version 4 joints that give way. A document may say a lower number if\nit has nothing that came later.",
+      "maximum": 4,
       "minimum": 1,
       "type": "integer"
     }

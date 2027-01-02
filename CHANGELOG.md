@@ -5,6 +5,10 @@ file formats.
 
 ## [Unreleased]
 
+- A device can say how a joint holds its two parts: the couplings `contact` and `conductance` have the optional field `holds`, `sliding` or a `layer` with a stiffness along the faces and along their normal. The [chapter on describing a device](https://vitalyvorobyev.github.io/thermo-vision/manifest.html#how-a-joint-holds) explains it, and [typical values](https://vitalyvorobyev.github.io/thermo-vision/data.html#stiffness-of-joints) have their sources. **No result uses it yet:** the thermal network ignores it with the new warning `hold_not_used`, and a mesh computation refuses it (`FemError::JointGivesWay`).
+- The device manifest has version 4. Versions 1 to 3 are still read, but the new field is refused in them.
+- New in the library: `Hold`, `Coupling::holds`, the field `holds` of `Coupling::Contact` and `Coupling::Conductance`, `Problem::HoldsNothing` and `Warning::HoldNotUsed`. A `match` or a coupling that is written out needs the new name.
+
 ## [0.6.0] - 2027-01-02
 
 The error over time has an interval, with the thermal network and on a mesh. Where thermometers should sit can be computed on a mesh, too. A small model made from the mesh computes the many devices that this takes. And `compensate` finds the best set of thermometers for each number of them.

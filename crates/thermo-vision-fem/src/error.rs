@@ -19,6 +19,14 @@ pub enum FemError {
         "the mesh has linear tetrahedra, which bend far too little; make one with quadratic elements"
     )]
     LinearElements,
+    /// The description says that a joint gives way, which this version cannot compute on a mesh.
+    #[error(
+        "the coupling `{coupling}` has the field `holds`; on a mesh all joints are bonded so far, so leave the field out to compute it that way"
+    )]
+    JointGivesWay {
+        /// Id of the coupling.
+        coupling: String,
+    },
     /// A wall of a cavity is not in the mesh, but others are. The cavity cannot be computed without it, because all walls exchange heat.
     #[error(
         "the coupling `{coupling}` is a wall of the cavity `{cavity}` and left out; the other walls are in the mesh, so it needs a place too"

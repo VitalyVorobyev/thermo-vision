@@ -332,6 +332,42 @@ test("another kind of a coupling keeps its name, and an optional value can be re
   await compare(page);
 });
 
+test("how a joint holds can be said, and the page says that it does not use it", async ({ page }) => {
+  await page.goto("./");
+  await settled(page);
+  const before = await page.getByTestId("error").innerText();
+  await page.getByRole("treeitem", { name: "Couplings", exact: true }).click();
+  await page.getByRole("treeitem", { name: "mount_left", exact: true }).click();
+  const form = page.getByRole("complementary", { name: "Device" });
+  const ignored = page.getByText("Coupling mount_left: how this joint holds its parts is not taken into account.");
+  await expect(ignored).toHaveCount(0);
+
+  const holds = form.getByRole("switch", { name: /holds/i });
+  await holds.click();
+  await expect(ignored).toBeVisible();
+  await compare(page);
+
+  await form.getByText("layer", { exact: true }).click();
+  await expect(page.getByRole("treeitem", { name: /mount_left/ })).toContainText("fault");
+  for (const [name, value] of [
+    ["normal", 2e13],
+    ["tangential", 3e12],
+  ] as const) {
+    const quantity = page.locator(`[data-field="holds.${name}"]`);
+    await quantity.getByLabel("value").fill(String(value));
+    await quantity.getByLabel("95 % from").fill(String(value / 2));
+    await quantity.getByLabel("to", { exact: true }).fill(String(value * 2));
+    await expect(quantity.getByText(/^assumed/).first()).toBeVisible();
+  }
+  await compare(page);
+  await page.getByRole("radio", { name: "z", exact: true }).check({ force: true });
+  await expect(page.getByTestId("error")).toHaveText(before);
+
+  await holds.click();
+  await expect(ignored).toHaveCount(0);
+  await compare(page);
+});
+
 test("a cavity is computed and edited", async ({ page }) => {
   await page.goto("./");
   const device = manifest();
