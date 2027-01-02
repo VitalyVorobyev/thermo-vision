@@ -27,16 +27,16 @@ between, thermo-fem has become able to start a transient from nodal temperatures
 
 ### TV-062: how a device describes a joint
 
-Needs a decision page. On a mesh, a pair of touching faces is bonded today. It shall be one of: bonded, sliding, or a layer with two stiffnesses per area, each with range and source. Values belong to the manifest, places to the map
-([D-009](decisions/009-mesh-map.md)). Open: a field of the thermal coupling that already names both parts and has its surface in the map, or an entry of its own in `mechanics`; what the network says to it, which does not use it; whether the version of the manifest rises.
-Findings that the design must respect ([`literature/joints.md`](literature/joints.md)): a clamped metal face is almost bonded until it slips, so a range of stiffness is not what is uncertain there. Glue covers the range between bonded and free.
+The field `holds` of a coupling, as in [D-013](decisions/013-joints-that-give-way.md): manifest version 4, schema, validation, the forms of the page, `check`, the list of assumed values, and a note of the network that it ignores the field. A table of typical values with sources
+([`literature/joints.md`](literature/joints.md), section 2) belongs into the book.
 
 **Done when** the schema, the validation with a test per error, and the book section exist.
 
 ### TV-063: joints in the mesh model and in the small model
 
-`MeshedModel` passes the joints to thermo-fem. In the small model, motions enter by the first derivative in the elastic moduli ([D-012](decisions/012-small-model.md)); the stiffness of glue can vary by decades, where a line fails. Options: fields of
-the elastic solution at several stiffnesses, or an exact update for a joint of few modes. Measure on both examples before choosing.
+`MeshedModel` passes the joints to thermo-fem. The small model takes the elastic moduli by a first derivative ([D-012](decisions/012-small-model.md)), which fails for a stiffness that varies by decades. To try first: a reduced basis for the elastic problem too. Its matrix is exactly a sum of fixed
+matrices times numbers: two per material ($\lambda$ and $\mu$) and two per joint ($k_n$ and $k_t$). Project it on the unit-load solutions of each frame at a few values of these numbers, and solve the small system for each device. This would also replace the derivative in the moduli. Measure it on both examples against the full mesh before
+choosing, and update D-012.
 
 **Done when** random devices with a glued joint follow the full mesh as well as today, and the estimate of the small model covers the error.
 
