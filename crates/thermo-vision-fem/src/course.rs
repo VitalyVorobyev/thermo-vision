@@ -11,7 +11,6 @@ use thermo_vision_graph::{LoadPoint, Loads, PredictionOverTime, ThermalNetwork, 
 use crate::cavity::Facing;
 use crate::faced::{Curve, Faced, Found, Gain, Path, State, agree};
 use crate::map::material_of;
-use crate::meshed::FilmPlace;
 use crate::one_thread::on_one_thread;
 use crate::{FemError, MeshedDevice, MeshedModel};
 
@@ -71,8 +70,7 @@ impl MeshedModel<'_> {
         let follower = Follower {
             meshed,
             capacities: meshed.capacities()?,
-            varies: meshed.has_cavities()
-                || meshed.films.iter().any(FilmPlace::depends_on_temperature),
+            varies: meshed.has_cavities() || meshed.depends_on_temperature(),
             step_error,
             piece_error,
         };
@@ -164,7 +162,7 @@ impl MeshedModel<'_> {
 }
 
 /// The loads at a time between two points.
-fn between(from: &LoadPoint, to: &LoadPoint, time: f64) -> Loads {
+pub(crate) fn between(from: &LoadPoint, to: &LoadPoint, time: f64) -> Loads {
     if time >= to.time {
         return to.loads.clone();
     }
@@ -307,8 +305,8 @@ impl Follower<'_> {
         let films = self.meshed.films.iter().zip(&means);
         films
             .map(|(film, &mean)| {
-                let air = film.cavity.map_or(room, |cavity| airs[cavity]);
-                film.state(mean, air).coefficient
+                let air = film.skin.cavity.map_or(room, |cavity| airs[cavity]);
+                film.skin.state(mean, air).coefficient
             })
             .collect()
     }
@@ -401,11 +399,11 @@ impl Follower<'_> {
             fluxes: tables(&areas),
             sources: tables(&volumes),
             ..meshed.surroundings(
-                |film| match film.cavity {
+                |film| match film.skin.cavity {
                     Some(cavity) => Value::History(&airs[cavity]),
                     None => Value::Table(&ambient),
                 },
-                |film| match film.radiator {
+                |film| match film.skin.radiator {
                     Some(wall) => Value::History(&radiant[wall]),
                     None => Value::Table(&ambient),
                 },

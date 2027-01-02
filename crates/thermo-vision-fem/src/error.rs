@@ -225,6 +225,35 @@ pub enum FemError {
     /// The solver for changes over time did not start from the temperatures that it was given.
     #[error("the solver does not start from the temperatures that it was given")]
     OtherStart,
+    /// A small model is for the device that it was made from, with other values of its quantities. This one has other parts, couplings or places.
+    #[error(
+        "the small model was made from a device that differs in more than the values of its quantities; make one for this device"
+    )]
+    OtherDevice,
+    /// A value is farther from the one that a small model was made with than its distribution can lead.
+    #[error(
+        "{place} is {value}, and the small model was made for values from {from} to {to}; make one with this value"
+    )]
+    OutOfReach {
+        /// Path of the quantity in the description, like `thermal.couplings[2].coefficient`.
+        place: String,
+        /// Its value, in the unit of the quantity.
+        value: f64,
+        /// The smallest value that is possible.
+        from: f64,
+        /// The largest one.
+        to: f64,
+    },
+    /// A small model needs at least one device and two fields to be made from.
+    #[error(
+        "a small model needs at least one device and two fields, and it got {devices} and {fields}"
+    )]
+    NoFields {
+        /// Number of devices.
+        devices: usize,
+        /// Number of fields.
+        fields: usize,
+    },
     /// The system gave no thread for the solvers.
     #[error("no thread for the solvers: {what}")]
     NoThread {

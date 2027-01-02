@@ -127,7 +127,7 @@ impl MeshedDevice<'_> {
         for _ in 0..MOST_ROUNDS {
             let (mut heat, mut slope) = (0.0, 0.0);
             for &(film, wall) in &walls {
-                let place = &self.films[film];
+                let place = &self.films[film].skin;
                 let state = place.state(wall, air);
                 heat += place.area * state.coefficient * (wall - air);
                 slope += place.area * state.per_kelvin_of_air(wall - air);

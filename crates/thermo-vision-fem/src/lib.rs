@@ -33,6 +33,7 @@ mod model;
 mod one_thread;
 mod report;
 mod settle;
+mod small;
 mod state;
 
 pub use astray::AstrayFrame;
@@ -46,3 +47,4 @@ pub use map::{
 pub use meshed::{MeshedDevice, SizeCheck};
 pub use model::{MeshedModel, MeshedState};
 pub use report::{FrameFace, MeshReport};
+pub use small::{Estimate, SmallModel, SmallOptions};

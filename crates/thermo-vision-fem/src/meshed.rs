@@ -52,6 +52,8 @@ pub struct MeshedDevice<'d> {
 /// Material of a region.
 #[derive(Debug, Clone)]
 pub(crate) struct Solid {
+    /// Id of the material.
+    pub(crate) material: String,
     pub(crate) conductivity: Conductivity,
     pub(crate) elasticity: Elasticity,
     pub(crate) expansion: Expansion,
@@ -69,17 +71,23 @@ pub(crate) struct JointPlace<'d> {
     pub(crate) sides: [Mean; 2],
 }
 
-/// A surface that gives heat to the surroundings or to a cavity.
+/// A surface that gives heat to the surroundings or to a cavity, in the mesh.
 #[derive(Debug, Clone)]
 pub(crate) struct FilmPlace<'d> {
-    pub(crate) coupling: &'d Coupling,
+    pub(crate) skin: Skin<'d>,
     pub(crate) surface: String,
+    pub(crate) mean: Mean,
+}
+
+/// How a surface gives its heat.
+#[derive(Debug, Clone)]
+pub(crate) struct Skin<'d> {
+    pub(crate) coupling: &'d Coupling,
     pub(crate) law: Law<'d>,
     /// Zero if it does not radiate.
     pub(crate) emissivity: f64,
     /// Area in the mesh in m².
     pub(crate) area: f64,
-    pub(crate) mean: Mean,
     /// Position of the cavity that it faces. Otherwise it faces the room.
     pub(crate) cavity: Option<usize>,
     /// Position among the radiators, if it radiates to the walls of a cavity.
@@ -91,6 +99,26 @@ pub(crate) enum Law<'d> {
     /// A coefficient in W/(m² K).
     Constant(f64),
     Film(&'d Film),
+}
+
+impl<'d> Skin<'d> {
+    /// Of a coupling that faces the air, without its cavity.
+    pub(crate) fn new(coupling: &'d Coupling, area: f64) -> Self {
+        let (law, emissivity) = match coupling {
+            Coupling::Surface {
+                film, emissivity, ..
+            } => (Law::Film(film), emissivity.value),
+            other => (Law::Constant(per_area(other, area)), 0.0),
+        };
+        Self {
+            coupling,
+            law,
+            emissivity,
+            area,
+            cavity: None,
+            radiator: None,
+        }
+    }
 }
 
 /// Where a heat source is, and its volume in m³ or area in m².
@@ -241,24 +269,14 @@ impl<'d> MeshedDevice<'d> {
         meshed.parts(map)?;
         for (coupling, surface) in couplings {
             let area = meshed.area(coupling, surface)?;
-            let (law, emissivity) = match coupling {
-                Coupling::Surface {
-                    film, emissivity, ..
-                } => (Law::Film(film), emissivity.value),
-                other => (Law::Constant(per_area(other, area)), 0.0),
-            };
             meshed.films.push(FilmPlace {
-                coupling,
+                skin: Skin::new(coupling, area),
                 surface: surface.to_owned(),
-                law,
-                emissivity,
-                area,
                 mean: surface_mean(&meshed.mesh, "coupling", coupling.id(), surface)?,
-                cavity: None,
-                radiator: None,
             });
         }
-        (meshed.enclosures, meshed.radiators) = enclosures(device, &mut meshed.films)?;
+        let skins = meshed.films.iter_mut().map(|film| &mut film.skin);
+        (meshed.enclosures, meshed.radiators) = enclosures(device, &mut skins.collect::<Vec<_>>())?;
         for (coupling, surface) in joints {
             let area = meshed.area(coupling, surface)?;
             let view = view(&meshed.mesh, "coupling", coupling.id(), surface)?;
@@ -577,7 +595,7 @@ fn key(facet: &thermo_fem::mesh::Facet) -> [Option<(usize, usize)>; 2] {
 }
 
 /// Conductance per area in W/(m² K) of a coupling that has no film.
-fn per_area(coupling: &Coupling, area: f64) -> f64 {
+pub(crate) fn per_area(coupling: &Coupling, area: f64) -> f64 {
     match coupling {
         Coupling::Contact { coefficient, .. } => coefficient.value,
         Coupling::Conductance { conductance, .. } => conductance.value / area,
@@ -587,7 +605,7 @@ fn per_area(coupling: &Coupling, area: f64) -> f64 {
     }
 }
 
-fn solid(material: &Material) -> Result<Solid, MaterialError> {
+pub(crate) fn solid(material: &Material) -> Result<Solid, MaterialError> {
     let value = |quantity: &Option<Quantity>| {
         let quantity = quantity.as_ref();
         quantity
@@ -595,6 +613,7 @@ fn solid(material: &Material) -> Result<Solid, MaterialError> {
             .value
     };
     Ok(Solid {
+        material: material.id.clone(),
         conductivity: Conductivity::isotropic(value(&material.conductivity))?,
         elasticity: Elasticity::isotropic(
             value(&material.elastic_modulus),

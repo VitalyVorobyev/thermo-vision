@@ -25,7 +25,7 @@ const NEAR: f64 = 1.0;
 /// Natural convection begins to grow at this difference in kelvin instead of zero.
 const FLAT: f64 = 1e-9;
 /// Difference in kelvin up to which a wall has the temperature of the air.
-const SAME: f64 = 1e-6;
+pub(crate) const SAME: f64 = 1e-6;
 /// Distance in kelvin of a device that has the temperature of its room, up to rounding.
 const AT_REST: f64 = 1e-11;
 /// A step in kelvin that does not matter.
@@ -104,7 +104,7 @@ impl MeshedDevice<'_> {
                 for ((place, film), &difference) in
                     self.films.iter().zip(&mut field.films).zip(&guess.0)
                 {
-                    if place.cavity.is_some() && difference.abs() <= SAME {
+                    if place.skin.cavity.is_some() && difference.abs() <= SAME {
                         *film = film.held();
                     }
                 }
@@ -129,6 +129,7 @@ impl MeshedDevice<'_> {
         let mut guess = means.clone();
         for (row, film) in self.films.iter().enumerate() {
             let air = film
+                .skin
                 .cavity
                 .map_or(loads.ambient_temperature, |cavity| self.airs(means)[cavity]);
             guess[row] -= air;
@@ -146,7 +147,8 @@ impl MeshedDevice<'_> {
             .map(|(film, &difference)| {
                 // Without it, the search would follow rounding where a wall has the temperature of the air, because the slope has no limit there.
                 let beyond = (difference.abs() - FLAT).max(0.0).copysign(difference);
-                film.state_at(beyond, facing.air(film) + 0.5 * difference)
+                film.skin
+                    .state_at(beyond, facing.air(film) + 0.5 * difference)
             })
             .collect();
         let field = self.field(films, facing, loads)?;
@@ -185,6 +187,7 @@ impl MeshedDevice<'_> {
         }
         for (row, film) in self.films.iter().enumerate() {
             let air = film
+                .skin
                 .cavity
                 .map_or(0.0, |cavity| guess[airs + cavity] - from.0[airs + cavity]);
             guess[row] += part * step[row] - air;
@@ -340,8 +343,8 @@ impl MeshedDevice<'_> {
         }));
         let films = self.films.iter().zip(&field.films);
         let given = films.map(|(place, film)| {
-            let radiation = place.emissivity * STEFAN_BOLTZMANN * 4.0 * warmest.powi(3);
-            place.area * (film.coefficient + radiation)
+            let radiation = place.skin.emissivity * STEFAN_BOLTZMANN * 4.0 * warmest.powi(3);
+            place.skin.area * (film.coefficient + radiation)
         });
         let least = given.fold(f64::INFINITY, f64::min);
         let estimate = f64::EPSILON * (warmest * inside / least).max(radiation_at(warmest));

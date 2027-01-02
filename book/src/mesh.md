@@ -425,6 +425,61 @@ needs the fine mesh, not the heat. With a board that cannot push, both meshes di
 
 **What is missing?** The model has one conductivity for the board, that [along it](data.md#what-the-ranges-mean). Across it, the board conducts much worse, so its middle is about 0.6 K warmer than its surfaces. The electronics heat all of the board alike, and a real one has warm and cold places.
 
+## A small model made from the mesh
+
+An interval over time, or a comparison of a thousand variants, needs the whole warm-up of many devices. On the mesh, one warm-up of the [closed housing](#try-it-a-board-in-a-closed-housing) takes more than two minutes of processor time. Three ways are open:
+
+| Way | For | Against |
+|---|---|---|
+| Curves over each input, as [above](#an-interval-from-few-solutions) | simple, good enough for a settled state where the inputs act independently | up to 21 % off for the warm-up of the closed housing, where the effects of contacts and films do not add up |
+| A network of a few nodes, or any other function, fitted to full solutions | fast | needs many full solutions, and its error is known only where it was fitted |
+| **The equations of the mesh for a few fields** | needs no full solution, and is made for new powers, films and materials | must be made again for another shape |
+
+**Our choice** is the third. The library has it as `SmallModel`; the program does not use it yet.
+
+**What it is.** The temperatures are a sum of fixed fields on the mesh,
+
+$$T(x, t) = T_0 + \sum_n a_n(t)\,v_n(x) ,$$
+
+and only the amounts $a_n$ are unknown: 80 numbers instead of 10 000. The finite elements ask that each node of the mesh gets as much heat as it stores. Here each field does, which is the same equation, multiplied with $v_n$ and added up over all nodes. Everything that belongs to the shape becomes a small matrix that is
+computed once: one for the conduction in each part, one for its heat capacity, one for each joint and each film. The values of a device only multiply these matrices. So another conductivity or film costs no work on the mesh.
+
+**Where the fields come from.** Heat enters at the sources and at the surfaces, and spreads from there. For constant coefficients, one linear solution gives the field of one source or of one film, for one time constant. The library computes them for six time constants from some seconds to infinity, for the device and for seven others, in
+which each uncertain value lies at one end of its range. That makes 1056 solutions for the closed housing, in a few seconds. Their main components are the fields. The first field is the same everywhere, so a device that has the temperature of its room is exact. Machine tools are made smaller
+[in a related way](references.md#hernandez-becerro-2020).
+
+**The same physics, with three exceptions:**
+
+- **Radiation** is a line through the mean temperature $\bar T$ of each surface, plus $6\,\bar T^2$ times the variance of the temperature, which is what the bend of $T^4$ adds on average. Where on the surface it is added, the model does not know. This error falls with the square of the differences within a surface.
+- **Elastic moduli** change the motions by their first derivative. Expansions and temperatures count exactly.
+- **Steps in time** have an error of at most $10^{-4}$ K each by their own estimate. The coefficients of the films follow in each step, so the time needs no pieces.
+
+**Motions** are linear in the temperatures. A solution for each field and each part would take thousands of them. The other way round it takes six per frame: a unit load on the face of the frame strains the device, and the work of these stresses on the thermal expansion of a field is the motion of the frame (reciprocity). The result is the same up to rounding.
+
+**How far is it off?** The model always answers twice. The second answer comes from a model that is worse in everything: half of the fields, ten times the error in time, radiation without the variance, a cruder line for the moduli. The difference between both answers, for the same device and question, is the estimate of the
+error. Here are random devices from the ranges, over a warm-up of two hours and in the settled state (*computed here*). None of them gave fields to the model. Most were in view while its details were chosen, but the last eight of each example were not. Their worst errors are 0.005 % and 0.33 %, those of the others 0.006 % and 0.23 %. Errors are parts of the largest depth error of each device:
+
+| | Closed frame, 3200 nodes | Closed housing, 10 000 nodes |
+|---|---|---|
+| Devices compared with the whole mesh | 70 | 63 |
+| Error of the depth: median, worst | 0.003 %, 0.006 % | 0.05 %, 0.33 % |
+| Its estimate: median, worst | 0.007 %, 0.011 % | 0.9 %, 2.7 % |
+| Worst temperature | 0.4 mK | 29 mK |
+| Devices whose error is larger than its estimate | none | none |
+| Time to make the model | 1 s | 10 s |
+| Time for a warm-up, both answers: small model, mesh | 0.02 s, 16 s | 0.06 s, 140 s |
+
+This compares two models of this library with each other. It says nothing about what both assume.
+
+**When not to trust it:**
+
+- The estimate is no bound. It covered the error of all devices in the table. But it cannot see what both answers lack, so solve a few random devices on the whole mesh as well.
+- A value can be as far from the middle as a random draw can ever get, 8 standard deviations. Further away, or for a device that differs in more than its values, the library returns an error. With one value at such an end, the error was at most 0.07 % for the closed frame (64 cases), and 1.7 % for the 13 cases of the closed housing with the largest estimates.
+  The estimate covered it. With all values at such ends at once, it was up to 29 %, and the estimate was too small for 6 of 16 devices. Random draws do not get there.
+- Temperatures that differ by tens of kelvin within one surface make radiation worse.
+- The model has no warnings about films or materials outside of their ranges. Ask the whole mesh once.
+- Another shape, mesh, joint or coupling needs a new small model.
+
 ## What supports it
 
 These cases run as tests (*computed here*):
@@ -460,6 +515,10 @@ These cases run as tests (*computed here*):
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Interval from curves, with the network in place of the mesh | each random device computed | table above |
+| Small model: a body of one temperature with a film, heated at once or steadily | closed form with one time constant | 0.02 mK of 218 K |
+| Small model: a body with a film that also radiates | closed form | below 10⁻⁷ |
+| Small model: two boxes with cavities, over time and settled | the whole mesh | 0.3 mK, 2.6 mK of 74 K |
+| Small model: random devices of both examples | the whole mesh | [table above](#a-small-model-made-from-the-mesh) |
 
 **The closed frame** consists of two beams and two posts of 4 mm × 4 mm, 200 mm apart and 100 mm high. The right post is warmer in its middle and becomes longer by $\delta$. The upper beam tilts, and all four parts bend against it. For beams with stiff corners, with the span $L$ and
 the height $H$, the upper left corner turns against the lower left one by
@@ -485,7 +544,7 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
 - **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.
-- **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time and no study of a correction from a mesh.
+- **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time from the program and no study of a correction from a mesh.
 - **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side, or a wall of a cavity that neither radiates nor gets heat. The response to a source on such a wall is only a rough number.
 - **Cavities** have the [limits of the network](heat.md#cavities): one temperature for the air, and nobody knows which walls see each other. In addition, the radiation from a warm spot of a wall spreads over the whole opposite wall. Pieces with a common `wall` do not change that. An inner surface without a cavity gives its heat to the room, so the other inner walls get none of it.
