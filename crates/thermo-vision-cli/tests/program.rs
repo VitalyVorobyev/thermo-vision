@@ -305,7 +305,7 @@ fn intervals_from_a_mesh() {
     ));
     for expected in [
         "A small model made from the mesh computed the random devices. ",
-        " For 8 others, it differed from the whole mesh by less than 0.1 µm, 0.0 % of the width of the interval,",
+        " For 8 others, it differed from the whole mesh by less than 0.1 µm,\n0.0 % of the width of the widest interval, and",
         "  thermal.couplings[foot_left].coefficient  ",
     ] {
         assert!(text.contains(expected), "{text}");

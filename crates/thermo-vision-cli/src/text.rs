@@ -588,15 +588,14 @@ fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, what: &str) -> S
         let error = found.largest_difference.position[axis as usize];
         let part = if widest > 0.0 {
             format!(
-                ", {:.1} % of the width of the widest interval",
+                ",\n{:.1} % of the width of the widest interval",
                 100.0 * error / widest
             )
         } else {
             String::new()
         };
         text += &format!(
-            " For {} others, it differed from the whole mesh by {}{part},\n\
-             and for the nominal one by {}.",
+            " For {} others, it differed from the whole mesh by {}{part}, and for the nominal one by {}.",
             found.checked,
             size(&found.largest_difference),
             size(&found.nominal_difference),
@@ -944,8 +943,8 @@ mod tests {
     fn how_good_a_small_model_is() {
         let good = said(0.0, false);
         assert!(good.ends_with(
-            " For 2 others, it differed from the whole mesh by less than 0.1 µm, 0.0 % of the width of the widest interval,\n\
-             and for the nominal one by less than 0.1 µm."
+            " For 2 others, it differed from the whole mesh by less than 0.1 µm,\n\
+             0.0 % of the width of the widest interval, and for the nominal one by less than 0.1 µm."
         ), "{good}");
         let bad = said(1e-5, false);
         assert!(
@@ -960,8 +959,8 @@ mod tests {
         assert_eq!(
             each,
             "\nA small model made from the mesh computed the random devices. By its own estimate, its error moves the ends of\n\
-             all intervals here by up to 1.0 µm. For 2 others, it differed from the whole mesh by up to 2.0 µm, 2.0 % of the width of the widest interval,\n\
-             and for the nominal one by up to 3.0 µm."
+             all intervals here by up to 1.0 µm. For 2 others, it differed from the whole mesh by up to 2.0 µm,\n\
+             2.0 % of the width of the widest interval, and for the nominal one by up to 3.0 µm."
         );
         let failed = said(0.0, true);
         assert!(failed.ends_with(

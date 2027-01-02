@@ -251,7 +251,7 @@ fn check_of(
     [best, rough]: [&(dyn Fn(f64) -> f64 + Sync); 2],
 ) -> (FastModelCheck, f64) {
     let scenario = on_the_bar(WARM_ROOM);
-    let exact = BudgetUncertainty::new(&device(), &scenario, FEW).unwrap();
+    let exact = BudgetUncertainty::new(&device(), &scenario, FEW).expect("it has an interval");
     let whole = width(&exact.full, 2);
     let fast = |device: &Device, it: Settled| {
         let by = |part: f64| Vector3::new(0.0, 0.0, part * whole);
@@ -261,8 +261,8 @@ fn check_of(
             shifted(it, by(rough(power))),
         ])
     };
-    let found = budget(&scenario, 4, checks, fast, |_, it| Ok(it)).unwrap();
-    (found.fast_model.unwrap(), whole)
+    let found = budget(&scenario, 4, checks, fast, |_, it| Ok(it)).expect("it has an interval");
+    (found.fast_model.expect("there are two models"), whole)
 }
 
 /// An error of the nominal device alone, of the random devices alone, and one that the largest of them has. Each is seen where it belongs, and is enough for a doubt.
