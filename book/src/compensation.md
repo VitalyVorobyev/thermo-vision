@@ -198,6 +198,21 @@ Correction fitted to 12 runs of the device itself
 ...
 ```
 
+**Two kinds of runs.** A run on a real device takes hours, so each device gets only two of each kind for its own correction (`--runs`). A run of the model costs only computing time. So the nominal model gets twenty of each kind (`--model-runs`), to choose the places and to fit the correction that needs no measurement, and twenty more to judge a choice.
+
+Why twenty? With few runs, the choice depends on the draw. We counted how many draws give the usual four places (*computed here*):
+
+| Runs of each kind | 2 | 5 | 10 | 20 |
+|---|---|---|---|---|
+| Example rig | 31 of 32 | 31 of 32 | 32 of 32 | 32 of 32 |
+| [Closed frame](mesh.md#try-it-two-cameras-on-a-closed-frame), network | 23 of 32 | 30 of 32 | 63 of 64 | 92 of 96 |
+| [Closed housing](mesh.md#try-it-a-board-in-a-closed-housing), network | 20 of 32 | 27 of 32 | 64 of 64 | 96 of 96 |
+| Closed housing, mesh | – | – | 29 of 32 | 32 of 32 |
+
+Your device can need more. But more runs do not help if several sets are almost equally good. The closed frame is nearly the same on the left and on the right: its network takes the right post instead of the left one in 3 of 48 draws even with forty runs. On its mesh, twenty runs still give three sets, and all of them leave 19 µm. So the program repeats the choice with a second draw of the runs. If this gives other places, in whatever order, the output names them. `--nodes` with one of the two sets then tells what it leaves. The same places twice are a good sign, but no proof.
+
+The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter has an example where four places of the network are good on the mesh too, but three are not, and one where neither is.
+
 A second table follows, for a correction from the nominal model alone. Read four things from the output:
 
 1. **How many thermometers?** Stop where the next column gains less than it costs. If the part that does not repeat is known, look at the last row, which contains it: the squares add up, so a small gain vanishes in it.
@@ -257,9 +272,9 @@ For the [example above](#try-it-on-your-device), with 0.2 K for the room and 0.1
 | Inputs of the correction | No thermometer on the device | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|---|
 | thermometers alone | 151.6 (198.9) | 13.6 (29.8) | 6.7 (23.7) | 2.7 (4.1) | 2.1 (3.0) |
-| known loads | 10.0 (12.5) | 3.2 (4.5) | 2.1 (4.1) | 1.5 (1.9) | 1.4 (1.9) |
-| thermometers alone, nominal model | 151.6 (198.9) | 22.9 (34.7) | 20.4 (34.1) | 17.6 (31.9) | 17.9 (32.1) |
-| known loads, nominal model | 21.6 (35.2) | 19.6 (34.5) | 19.4 (32.7) | 18.2 (32.5) | 18.0 (32.8) |
+| known loads | 10.0 (12.5) | 3.2 (4.5) | 2.1 (4.1) | 1.5 (1.9) | 1.3 (1.8) |
+| thermometers alone, nominal model | 151.6 (198.9) | 23.5 (34.4) | 19.6 (34.3) | 17.8 (32.0) | 17.9 (32.4) |
+| known loads, nominal model | 21.4 (35.5) | 19.5 (34.3) | 19.3 (32.4) | 17.9 (32.3) | 17.9 (32.3) |
 
 - **Without any thermometer on the device, the known loads remove more than nine tenths of the error**, if each device is calibrated. They need a thermometer in the air and the powers, which the electronics often know.
 - **They replace about two thermometers.** One on the device in addition leaves 3.2 µm; without the loads, three leave 2.7 µm.

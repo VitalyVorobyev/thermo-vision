@@ -10,7 +10,7 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `thermo-vision response device.json` | What do 1 K of ambient temperature and 1 W of each heat source do to each camera? |
 | `thermo-vision budget device.json scenario.json` | How wrong is a measurement in this scenario, and what causes it? |
 | `thermo-vision warm-up device.json scenario.json` | How does the error change until the device has settled? The scenario needs a `history` |
-| `thermo-vision compensate device.json scenario.json` | How much of the error could a correction from a few thermometers remove, and where should they sit? [More](compensation.md#try-it-on-your-device) |
+| `thermo-vision compensate device.json scenario.json` | How much of the error could a correction from a few thermometers remove, and where should they sit? [More](compensation.md#try-it-on-your-device), also [on a mesh](mesh.md#where-should-the-thermometers-sit) |
 
 | Option | For | Meaning |
 |---|---|---|
@@ -18,18 +18,19 @@ It does no calculation of its own: the JSON has the numbers of the library.
 | `--faces REGION` | `mesh` | instead of the list, the faces of this region with area, centre, direction, and the region that they touch. Can be repeated. The JSON has those of all regions |
 | `--axis x`, `y` or `z` | `budget`, `warm-up`, `compensate` | the axis of the frame along which the table shows the error. `z`, the default, is the depth if the frame is `first_camera` |
 | `--samples 1000` | `budget`, `warm-up` | number of random devices for the [interval](uncertainty.md), from 146 to 1 000 000; `0` leaves it out. On a mesh, a [small model](mesh.md#an-interval-on-a-mesh) computes them, and a few others are computed on the whole mesh to compare. This can take minutes for a `warm-up` |
-| `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget`, `warm-up` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |
+| `--mesh device.msh`, `--mesh-map map.json` | `check`, `response`, `budget`, `warm-up`, `compensate` | compute the device with [finite elements](mesh.md#try-it-two-cameras-on-a-closed-frame) on this mesh. The result then also says how well the mesh fits, in the JSON as `mesh` |
 | `--datum FRAME` | `response` | the frame against which motions are measured; without it, the base of the device. On a mesh where the base has no place, the first frame of the map |
 | `--times 60,600` | `response` | also these times in seconds after a sudden change; not with a mesh |
 | `--room-celsius 15,35` | `compensate`, required | lowest and highest temperature of the room in use |
 | `--power-percent 70,130` | `compensate`, required | smallest and largest power of each heat source in use, relative to its reference power |
 | `--hours 4` | `compensate`, required | how long the device is watched after each event |
 | `--noise-kelvin 0.05` | `compensate`, required | standard deviation of the reading of a thermometer |
-| `--nodes a,b,c` | `compensate` | where a thermometer can sit; without it, at every node |
+| `--nodes a,b,c` | `compensate` | where a thermometer can sit; without it, at every node but cavities. On a mesh, the nodes that have no place in it are left out too, and the output names them |
 | `--most 4` | `compensate` | the most thermometers to use on the device; `0` is possible with known loads |
 | `--room-noise-kelvin 0.2`, `--power-noise-watts 0.1` | `compensate` | the device [knows its loads](compensation.md#when-does-a-memory-pay) while in use, with this standard deviation |
 | `--memory-minutes 5,20,80` | `compensate` | time constants of the slow copies of the known loads |
-| `--runs 2` | `compensate` | calibration runs for each kind of event |
+| `--runs 2` | `compensate` | calibration runs of each device itself, for each kind of event |
+| `--model-runs 20` | `compensate` | runs of the nominal model for each kind of event. They choose the places and give the correction without a measurement, and [cost only computing time](compensation.md#try-it-on-your-device) |
 | `--devices 40` | `compensate` | number of random devices that play the real one, at least 10 |
 
 An error goes to the error output with the names of the files, and the program ends with the code 1. A wrong command line gives the code 2.

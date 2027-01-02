@@ -159,6 +159,7 @@ fn plan() -> CompensationPlan {
             duration: 14_400.0,
             states: 2,
         },
+        model_runs: 2,
         runs: 1,
         devices: 10,
         seed: 0,

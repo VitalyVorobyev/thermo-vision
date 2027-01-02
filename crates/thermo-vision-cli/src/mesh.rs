@@ -11,6 +11,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use clap::Args;
+use rayon::prelude::*;
 use serde::Serialize;
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
@@ -21,8 +22,9 @@ use thermo_vision_fem::{
 use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
 use thermo_vision_optics::OpticsError;
 use thermo_vision_study::{
-    Budget, BudgetUncertainty, PropagationError, Sampling, Scenario, StudyError, TwoModels, WarmUp,
-    WarmUpUncertainty,
+    Budget, BudgetUncertainty, CompensationError, CompensationModels, CompensationPlan,
+    CompensationStudy, DeviceAnswers, DeviceQuestions, PropagationError, Sampling, Scenario,
+    StudyError, TwoModels, WarmUp, WarmUpUncertainty,
 };
 
 use crate::{Result, in_file, read};
@@ -70,6 +72,9 @@ pub(crate) const CHECKS: u32 = 8;
 
 /// The same for a warm-up, where each of them can take minutes.
 pub(crate) const CHECKS_OVER_TIME: u32 = 4;
+
+/// The same for a correction, where the nominal device is compared over time as well.
+pub(crate) const CHECKS_OF_CORRECTION: u32 = 2;
 
 pub(crate) fn processors() -> NonZeroUsize {
     thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
@@ -257,6 +262,63 @@ impl OnMesh {
         WarmUpUncertainty::of_models(device, scenario, sampling, &models)
     }
 
+    /// Whether a node of the device has no place in the mesh.
+    pub(crate) fn leaves_out(&self, node: &str) -> bool {
+        self.map.left_out.nodes.iter().any(|id| id == node)
+    }
+
+    /// The study of a correction: all devices by the small model, and a few of them on the whole mesh.
+    pub(crate) fn compensation(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        plan: &CompensationPlan,
+        nominal: &Nominal<Settled>,
+        small: &SmallModel,
+        progress: &Progress,
+    ) -> std::result::Result<CompensationStudy, CompensationError> {
+        let fast = |device: &Device, questions: &DeviceQuestions| {
+            let found = small.device(device).and_then(|device| {
+                let settled = device.settled(&questions.settled)?;
+                // The nominal device is alone and has many runs.
+                let runs = questions.runs.par_iter();
+                let runs = runs.map(|run| device.over_time(&run.history, &run.times));
+                // All of them first: of several errors, the first run tells its own, whatever the threads do.
+                let runs: Vec<_> = runs.collect();
+                let runs = runs.into_iter().collect::<std::result::Result<_, _>>()?;
+                Ok(answers(&device.response(), settled, runs))
+            });
+            self.both(found, progress)
+        };
+        let slow = |device: &Device, questions: &DeviceQuestions| {
+            let datum = scenario.datum(device)?;
+            let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
+                let model = MeshedModel::new(&meshed, datum)?;
+                let runs = questions.runs.iter();
+                let runs = runs.map(|run| model.full_over_time(&run.history, &run.times));
+                Ok(DeviceAnswers {
+                    runs: runs.collect::<std::result::Result<_, _>>()?,
+                    settled: model.full(&questions.settled)?.prediction,
+                    response: model.response().clone(),
+                })
+            });
+            progress.on_mesh();
+            found.map_err(|error| self.other_model(&error))
+        };
+        let models = CompensationModels {
+            fast,
+            slow,
+            checks: CHECKS_OF_CORRECTION,
+            fast_at_once: processors(),
+            slow_at_once: devices_at_once(nominal.memory),
+        };
+        let study = CompensationStudy::of_models(device, scenario, plan, &models);
+        study.map_err(|error| match error {
+            CompensationError::Study(error) => CompensationError::Study(self.left_out(error)),
+            other => other,
+        })
+    }
+
     /// Both answers of the small model.
     fn both<T>(
         &self,
@@ -375,6 +437,24 @@ impl Progress {
     }
 }
 
+/// What a small model says to all questions about a device, in its better and in its rougher version.
+fn answers(
+    response: &Estimate<&ThermalResponse>,
+    settled: Estimate<Prediction>,
+    runs: Vec<Estimate<PredictionOverTime>>,
+) -> Estimate<DeviceAnswers> {
+    let (best, rough) = runs.into_iter().map(|run| (run.best, run.rough)).unzip();
+    let of = |response: &ThermalResponse, settled, runs| DeviceAnswers {
+        response: response.clone(),
+        settled,
+        runs,
+    };
+    Estimate {
+        best: of(response.best, settled.best, best),
+        rough: of(response.rough, settled.rough, rough),
+    }
+}
+
 /// So the line is complete before a result or an error is printed.
 impl Drop for Progress {
     fn drop(&mut self) {
@@ -382,5 +462,56 @@ impl Drop for Progress {
             drop(end);
             let _ = thread.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use thermo_vision_graph::{LinearModel, LoadPoint, Loads};
+    use thermo_vision_study::RunQuestion;
+
+    use super::*;
+
+    /// Each answer has the parts of one version, and of each run in its place.
+    #[test]
+    fn both_answers_of_a_small_model() {
+        let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+        let of = |datum: &str, room: f64| {
+            let mut loads = Loads::reference(&device);
+            loads.ambient_temperature = room;
+            let run = |time: f64| RunQuestion {
+                history: vec![LoadPoint {
+                    time: 0.0,
+                    loads: loads.clone(),
+                }],
+                times: vec![time],
+            };
+            let questions = DeviceQuestions {
+                runs: vec![run(0.0), run(60.0)],
+                settled: loads.clone(),
+            };
+            let model = LinearModel::new(&device, datum, &[]).unwrap();
+            DeviceAnswers::of_network(&model, &questions).unwrap()
+        };
+        let (mut best, mut rough) = (of("rig", 300.0), of("lens_left", 310.0));
+        // Two runs that nobody confuses.
+        for (run, moved) in best.runs.iter_mut().chain(&mut rough.runs).zip(1..) {
+            run.motions[0][0][0] = f64::from(moved);
+        }
+        let response = Estimate {
+            best: &best.response,
+            rough: &rough.response,
+        };
+        let settled = Estimate {
+            best: best.settled.clone(),
+            rough: rough.settled.clone(),
+        };
+        let runs = best.runs.iter().zip(&rough.runs);
+        let runs = runs.map(|(best, rough)| Estimate {
+            best: best.clone(),
+            rough: rough.clone(),
+        });
+        let found = answers(&response, settled, runs.collect());
+        assert_eq!(found, Estimate { best, rough });
     }
 }

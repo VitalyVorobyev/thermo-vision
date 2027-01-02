@@ -10,7 +10,9 @@ mod numbers;
 #[cfg(test)]
 mod tests;
 
-use nalgebra::DMatrix;
+use std::sync::Arc;
+
+use nalgebra::{DMatrix, DVector};
 use thermo_vision_device::Device;
 use thermo_vision_graph::{
     LoadPoint, Loads, Prediction, PredictionOverTime, ThermalNetwork, ThermalResponse,
@@ -161,30 +163,52 @@ impl SmallModel {
         })
     }
 
-    /// The linear response of a device in its reference state, like [`MeshedModel::response`].
+    /// A device with other values, for several questions. Its reference state is solved only once, so this is faster than the other methods if there is more than one.
     ///
     /// # Errors
     ///
     /// [`FemError::OtherDevice`] and [`FemError::OutOfReach`] for a device that the model was not made for, and [`FemError::DoesNotSettle`].
+    pub fn device<'s>(&'s self, device: &'s Device) -> Result<SmallDevice<'s>, FemError> {
+        self.domain.check(device)?;
+        let numbers = Arc::new(Numbers::new(&self.places, device)?);
+        let [best, rough] = &self.matrices;
+        let states = |matrices, grade| {
+            let balance = Balance::new(matrices, Arc::clone(&numbers), device, grade)?;
+            States::new(balance, device, &self.nominal, grade)
+        };
+        Ok(SmallDevice {
+            best: states(best, Grade::Best)?,
+            rough: states(rough, Grade::Rough)?,
+            device,
+            places: &self.places,
+            numbers,
+        })
+    }
+
+    /// The linear response of a device in its reference state, like [`MeshedModel::response`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::device`].
     pub fn response(&self, device: &Device) -> Result<Estimate<ThermalResponse>, FemError> {
-        self.for_each(device, |states, _| Ok(states.response))
+        Ok(self.device(device)?.into_response())
     }
 
     /// The linear response of a device and its state after it has settled under some loads, like [`MeshedModel::full`].
     ///
     /// # Errors
     ///
-    /// Those of [`Self::response`], and loads that do not fit the device or are not possible.
+    /// Those of [`Self::device`], and loads that do not fit the device or are not possible.
     pub fn settled(
         &self,
         device: &Device,
         loads: &Loads,
     ) -> Result<Estimate<(ThermalResponse, Prediction)>, FemError> {
-        loads.check_for(device)?;
-        self.for_each(device, |states, _| {
-            let settled = states.settled(loads)?;
-            Ok((states.response, settled))
-        })
+        let device = self.device(device)?;
+        let settled = device.settled(loads)?;
+        Ok(device
+            .into_response()
+            .with(settled, |response, settled| (response, settled)))
     }
 
     /// The same with the course of the temperatures and motions at `times`, like [`MeshedModel::full_over_time`]. The device has settled under the first loads
@@ -192,7 +216,7 @@ impl SmallModel {
     ///
     /// # Errors
     ///
-    /// Those of [`Self::settled`], [`FemError::NoCapacity`], [`FemError::CourseStops`], and a history or times that are not possible.
+    /// Those of [`Self::settled`] and [`SmallDevice::over_time`].
     pub fn over_time(
         &self,
         device: &Device,
@@ -200,51 +224,106 @@ impl SmallModel {
         history: &[LoadPoint],
         times: &[f64],
     ) -> Result<Estimate<(ThermalResponse, Prediction, PredictionOverTime)>, FemError> {
-        loads.check_for(device)?;
-        let (first, _) = ThermalNetwork::new(device).check_times(history, times)?;
-        self.for_each(device, |states, step_error| {
-            self.places.check_capacities(states.numbers)?;
-            let settled = states.settled(loads)?;
-            let balance = &states.balance;
-            let start = balance.settle(&first.loads, Some(&states.reference))?;
-            let course = balance.follow(&start, history, times, step_error)?;
-            let course = PredictionOverTime::new(
-                course.iter().map(|now| balance.temperatures(now)).collect(),
-                course
-                    .iter()
-                    .map(|now| balance.motions(now, &states.reference))
-                    .collect(),
-                Vec::new(),
-            );
-            Ok((states.response, settled, course))
-        })
+        let device = self.device(device)?;
+        let settled = device.settled(loads)?;
+        let course = device.over_time(history, times)?;
+        let both = device
+            .into_response()
+            .with(settled, |response, settled| (response, settled));
+        Ok(both.with(course, |(response, settled), course| {
+            (response, settled, course)
+        }))
+    }
+}
+
+impl<T> Estimate<T> {
+    fn with<U, V>(self, other: Estimate<U>, join: impl Fn(T, U) -> V) -> Estimate<V> {
+        Estimate {
+            best: join(self.best, other.best),
+            rough: join(self.rough, other.rough),
+        }
+    }
+}
+
+/// A device with other values in a [`SmallModel`], whose reference state is known. [`SmallModel::device`] makes it.
+pub struct SmallDevice<'s> {
+    device: &'s Device,
+    places: &'s Places,
+    numbers: Arc<Numbers<'s>>,
+    best: States<'s>,
+    rough: States<'s>,
+}
+
+impl SmallDevice<'_> {
+    /// The linear response in the reference state, like [`MeshedModel::response`].
+    #[must_use]
+    pub fn response(&self) -> Estimate<&ThermalResponse> {
+        Estimate {
+            best: &self.best.response,
+            rough: &self.rough.response,
+        }
     }
 
-    /// The same question to both models. It gets the error allowed for a step in time.
-    fn for_each<T>(
+    fn into_response(self) -> Estimate<ThermalResponse> {
+        Estimate {
+            best: self.best.response,
+            rough: self.rough.response,
+        }
+    }
+
+    /// The state after the device has settled under some loads, like [`MeshedModel::full`].
+    ///
+    /// # Errors
+    ///
+    /// Loads that do not fit the device or are not possible, and [`FemError::DoesNotSettle`].
+    pub fn settled(&self, loads: &Loads) -> Result<Estimate<Prediction>, FemError> {
+        loads.check_for(self.device)?;
+        self.of_both(|states| states.settled(loads))
+    }
+
+    /// The temperatures and motions at `times`, like [`MeshedModel::full_over_time`]. The device has settled under the first loads of `history`.
+    ///
+    /// # Errors
+    ///
+    /// A history or times that are not possible, [`FemError::NoCapacity`], [`FemError::DoesNotSettle`] and [`FemError::CourseStops`].
+    pub fn over_time(
         &self,
-        device: &Device,
-        question: impl Fn(States<'_>, f64) -> Result<T, FemError>,
+        history: &[LoadPoint],
+        times: &[f64],
+    ) -> Result<Estimate<PredictionOverTime>, FemError> {
+        let (first, _) = ThermalNetwork::new(self.device).check_times(history, times)?;
+        self.places.check_capacities(&self.numbers)?;
+        self.of_both(|states| states.over_time(&first.loads, history, times))
+    }
+
+    /// The same question to both models.
+    fn of_both<T>(
+        &self,
+        question: impl Fn(&States<'_>) -> Result<T, FemError>,
     ) -> Result<Estimate<T>, FemError> {
-        self.domain.check(device)?;
-        let numbers = Numbers::new(&self.places, device)?;
-        let [best, rough] = &self.matrices;
-        let answer = |matrices, grade: Grade| {
-            let balance = Balance::new(matrices, &numbers, device, grade)?;
-            question(self.states(balance, &numbers, device)?, grade.step_error())
-        };
         Ok(Estimate {
-            best: answer(best, Grade::Best)?,
-            rough: answer(rough, Grade::Rough)?,
+            best: question(&self.best)?,
+            rough: question(&self.rough)?,
         })
     }
+}
 
-    fn states<'b>(
-        &self,
-        balance: Balance<'b>,
-        numbers: &'b Numbers<'b>,
+/// A device in one of the two models, with its reference state.
+struct States<'s> {
+    balance: Balance<'s>,
+    grade: Grade,
+    reference: DVector<f64>,
+    response: ThermalResponse,
+}
+
+impl<'s> States<'s> {
+    /// `nominal` is the response of the device of the mesh.
+    fn new(
+        balance: Balance<'s>,
         device: &Device,
-    ) -> Result<States<'b>, FemError> {
+        nominal: &ThermalResponse,
+        grade: Grade,
+    ) -> Result<Self, FemError> {
         let loads = Loads::reference(device);
         let reference = balance.settle(&loads, None)?;
         let response = ThermalResponse {
@@ -253,31 +332,42 @@ impl SmallModel {
             reference_loads: loads,
             after: Vec::new(),
             warnings: Vec::new(),
-            ..self.nominal.clone()
+            ..nominal.clone()
         };
-        Ok(States {
+        Ok(Self {
             balance,
-            numbers,
+            grade,
             reference,
             response,
         })
     }
-}
 
-/// A device in one of the two models, in its reference state.
-struct States<'b> {
-    balance: Balance<'b>,
-    numbers: &'b Numbers<'b>,
-    reference: nalgebra::DVector<f64>,
-    response: ThermalResponse,
-}
-
-impl States<'_> {
     fn settled(&self, loads: &Loads) -> Result<Prediction, FemError> {
         let settled = self.balance.settle(loads, Some(&self.reference))?;
         Ok(Prediction::new(
             self.balance.temperatures(&settled),
             self.balance.motions(&settled, &self.reference),
+            Vec::new(),
+        ))
+    }
+
+    /// Begins with the settled state under the `first` loads.
+    fn over_time(
+        &self,
+        first: &Loads,
+        history: &[LoadPoint],
+        times: &[f64],
+    ) -> Result<PredictionOverTime, FemError> {
+        let balance = &self.balance;
+        let start = balance.settle(first, Some(&self.reference))?;
+        let course = balance.follow(&start, history, times, self.grade.step_error())?;
+        let temperatures = course.iter().map(|now| balance.temperatures(now));
+        let motions = course
+            .iter()
+            .map(|now| balance.motions(now, &self.reference));
+        Ok(PredictionOverTime::new(
+            temperatures.collect(),
+            motions.collect(),
             Vec::new(),
         ))
     }

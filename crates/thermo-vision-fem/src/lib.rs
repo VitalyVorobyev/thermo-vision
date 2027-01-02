@@ -47,4 +47,4 @@ pub use map::{
 pub use meshed::{MeshedDevice, SizeCheck};
 pub use model::{MeshedModel, MeshedState};
 pub use report::{FrameFace, MeshReport};
-pub use small::{Estimate, SmallModel, SmallOptions};
+pub use small::{Estimate, SmallDevice, SmallModel, SmallOptions};

@@ -1,19 +1,21 @@
+mod check;
+mod tried;
+
+use std::num::NonZeroUsize;
+
 use nalgebra::{Point3, Vector3};
 use serde::{Deserialize, Serialize};
 use thermo_vision_device::{Device, DocumentError, NodeBody, Problem, read_json};
-use thermo_vision_graph::{LinearModel, LoadPoint, Warning};
-use thermo_vision_optics::{OpticsWarning, RigModel};
+use thermo_vision_graph::Warning;
+use thermo_vision_optics::OpticsWarning;
 
-use crate::assumed::{Moment, assumed_inputs};
-use crate::mean_square::MeanSquare;
+use tried::Trial;
+
 use crate::propagation::quantile;
-use crate::question::Question;
-use crate::random::Generator;
-use crate::trial::{error_after, error_before, error_from_noise, observe};
 use crate::violations::{Violations, unknown};
 use crate::{
-    AssumedInput, CompensationError, Conditions, DriftEstimator, Event, KnownLoads, NonRepeatable,
-    ObservedState, Placement, Run, Scenario, StudyError, Thermometers, random_device,
+    AssumedInput, CompensationError, CompensationModels, Conditions, CorrectionCheck,
+    DeviceAnswers, DeviceQuestions, Event, KnownLoads, NonRepeatable, Scenario, StudyError,
 };
 
 /// Fewer devices do not tell what one in ten exceeds.
@@ -22,10 +24,10 @@ const FEWEST_DEVICES: u32 = 10;
 /// More do not tell it better than the ranges of the manifest are known.
 const MOST_DEVICES: u32 = 10_000;
 
-/// Limit of [`CompensationPlan::runs`].
+/// Limit of [`CompensationPlan::runs`] and [`CompensationPlan::model_runs`].
 const MOST_RUNS: u32 = 1000;
 
-/// Limit of the number of states in all runs of one kind. A fit keeps all of them in memory.
+/// Limit of the number of states in all runs of one kind. A fit keeps all of them in memory, and the choice of the thermometers four times as many: about a gigabyte.
 const MOST_STATES_TO_FIT: u32 = 10_000;
 
 /// How a correction from thermometers shall be tried out on the computer.
@@ -44,9 +46,12 @@ pub struct CompensationPlan {
     pub noise: f64,
     /// What the device may meet in use. The runs are drawn from it for the nominal device, and all drawn devices meet the same loads. If the room always has the same temperature, there are no events that
     /// change it.
-    /// The fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
+    /// A fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
-    /// How many runs of each kind of event an estimator is fitted to, from 1 to 1000. Times the number of states in a run, it is at most 10000. One more of each judges it.
+    /// How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
+    /// states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: [`CompensationStudy::repeated_choice`] can show that it does.
+    pub model_runs: u32,
+    /// How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.
     pub runs: u32,
     /// How many devices are drawn, from 10 to 10000.
     pub devices: u32,
@@ -101,18 +106,20 @@ impl CompensationPlan {
         }
         violations.above_zero(self.noise, "noise");
         self.conditions.check("conditions.", &mut violations);
-        let possible = (1..=MOST_RUNS).contains(&self.runs);
-        violations.unless(possible, "runs", || Problem::NonPhysical {
-            value: self.runs.into(),
-            rule: "it must be from 1 to 1000",
-        });
-        let states = self.runs.saturating_mul(self.conditions.states);
-        violations.unless(!possible || states <= MOST_STATES_TO_FIT, "runs", || {
-            Problem::NonPhysical {
-                value: states.into(),
-                rule: "`runs` times `conditions.states` is at most 10000",
-            }
-        });
+        for (path, runs) in [("model_runs", self.model_runs), ("runs", self.runs)] {
+            let possible = (1..=MOST_RUNS).contains(&runs);
+            violations.unless(possible, path, || Problem::NonPhysical {
+                value: runs.into(),
+                rule: "it must be from 1 to 1000",
+            });
+            let states = runs.saturating_mul(self.conditions.states);
+            violations.unless(!possible || states <= MOST_STATES_TO_FIT, path, || {
+                Problem::NonPhysical {
+                    value: states.into(),
+                    rule: "times `conditions.states`, it must be at most 10000",
+                }
+            });
+        }
         let possible = (FEWEST_DEVICES..=MOST_DEVICES).contains(&self.devices);
         violations.unless(possible, "devices", || Problem::NonPhysical {
             value: self.devices.into(),
@@ -124,7 +131,7 @@ impl CompensationPlan {
 
 /// What a correction from thermometers can be expected to achieve for a stereo measurement.
 ///
-/// No real device is needed. The nominal device chooses the [places](Placement). Then other devices are drawn from the ranges of the
+/// No real device is needed. The nominal device chooses the [places](crate::Placement). Then other devices are drawn from the ranges of the
 /// manifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,
 /// and judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.
 ///
@@ -147,6 +154,7 @@ impl CompensationPlan {
 ///         duration: 14_400.0,
 ///         states: 4,
 ///     },
+///     model_runs: 10,
 ///     runs: 1,
 ///     devices: 10,
 ///     seed: 0,
@@ -171,6 +179,9 @@ pub struct CompensationStudy {
     pub unseen_points: usize,
     /// Ids of the nodes that were chosen, in the order of the choice.
     pub thermometers: Vec<String>,
+    /// The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
+    /// draw. The same places twice do not prove that it never does. This greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+    pub repeated_choice: Vec<String>,
     /// The error in the scenario itself: over its history if it has one, otherwise in its settled state.
     pub scenario: RemainingError,
     /// Loads of the scenario that no run reaches. No fit has seen them, so the error in the scenario comes from an extrapolation: it can
@@ -193,7 +204,10 @@ pub struct CompensationStudy {
     pub assumed: Vec<AssumedInput>,
     /// Ids of the joints that are assumed to carry nothing. All others are assumed neither to slip nor to open.
     pub released_joints: Vec<String>,
-    /// Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs.
+    /// How good the fast model is that computed the devices, see [`Self::of_models`]. `None` if all comes from the thermal network.
+    pub fast_model: Option<CorrectionCheck>,
+    /// Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in the runs of its correction. With a [fast
+    /// model](Self::of_models), the slow one tells them, for the scenario and the two settled states that [`Self::of_models`] describes.
     pub thermal_warnings: Vec<Warning>,
     /// Reasons to trust the drift of the two cameras less, for the nominal device.
     pub optical_warnings: Vec<OpticsWarning>,
@@ -278,354 +292,57 @@ impl Spread {
     }
 }
 
-/// What is the same for all devices.
-struct Trial<'a> {
-    nominal: &'a Device,
-    question: Question<'a>,
-    scenario: &'a Scenario,
-    events: Vec<Event>,
-    plan: &'a CompensationPlan,
-}
-
-/// An estimator and the positions of the readings that it uses. Without any, nothing is corrected.
-struct Correction {
-    readings: Vec<usize>,
-    estimator: Option<DriftEstimator>,
-}
-
-/// The states of one device.
-struct Observed {
-    fit: Vec<ObservedState>,
-    /// The scenario, then each event.
-    judge: Vec<Vec<ObservedState>>,
-    warnings: Vec<Warning>,
-}
-
-/// The errors of one device, for each case: the scenario and each event.
-struct OfDevice {
-    before: Vec<Vector3<f64>>,
-    nominal_model: Vec<Vec<Vector3<f64>>>,
-    own_runs: Vec<Vec<Vector3<f64>>>,
-}
-
 impl CompensationStudy {
     /// Tries a correction out.
     ///
     /// # Errors
     ///
-    /// Those of [`Budget::new`](crate::Budget::new) as [`CompensationError::Study`], and those of [`Thermometers::new`], [`Run::draw`] and
-    /// [`Placement::greedy`]; those of [`CompensationPlan::check`] as [`CompensationError::Invalid`]; and [`CompensationError::TooFewDevices`]. All nodes need a heat capacity.
+    /// Those of [`Budget::new`](crate::Budget::new) as [`CompensationError::Study`], and those of [`Thermometers::new`](crate::Thermometers::new),
+    /// [`Run::draw`](crate::Run::draw) and [`Placement::greedy`](crate::Placement::greedy); those of [`CompensationPlan::check`] as
+    /// [`CompensationError::Invalid`]; and [`CompensationError::TooFewDevices`]. All nodes need a heat capacity.
     pub fn new(
         device: &Device,
         scenario: &Scenario,
         plan: &CompensationPlan,
     ) -> Result<Self, CompensationError> {
-        let question = Question::new(device, scenario)?;
-        plan.check(device)?;
-        let too_few = |usable: u32, first: Option<String>| CompensationError::TooFewDevices {
-            usable,
-            // One failed device in ten is accepted, so that the result still stands for the ranges of the manifest.
-            fewest: FEWEST_DEVICES.max(plan.devices - plan.devices / 10),
-            first,
+        let trial = Trial::new(device, scenario, plan)?;
+        let network = |device: &Device, questions: &DeviceQuestions| {
+            let model = trial.question.model(device)?;
+            Ok((DeviceAnswers::of_network(&model, questions)?, None))
         };
-
-        let mut events = Event::all(device);
-        if plan.conditions.room[0] == plan.conditions.room[1] {
-            events.retain(|event| !matches!(event, Event::RoomStep | Event::RoomRamp));
-        }
-        let trial = Trial {
-            nominal: device,
-            question,
-            scenario,
-            events,
-            plan,
-        };
-        let mut generator = Generator::new(plan.seed);
-
-        let model = trial.question.model(device)?;
-        let response = model.response();
-        let rig = RigModel::new(device, response).map_err(StudyError::from)?;
-        let pair = trial.question.pair(&rig)?;
-        let (points, unseen_points) = trial.question.points(&pair)?;
-        let nominal = trial.observe(device, &model, &rig, &mut generator)?;
-        let judge = nominal.judge[1..].concat();
-        let placement = Placement::in_addition(
-            trial.given(),
-            &pair,
-            &nominal.fit,
-            &judge,
-            &points,
-            plan.noise,
-            plan.most,
-        )?;
-        // The position of a node follows those of the known loads.
-        let chosen: Vec<usize> = placement
-            .steps
-            .iter()
-            .map(|step| step.thermometer)
-            .collect();
-        let from_model = trial.fits(&nominal.fit, &chosen)?;
-
-        let mut errors = Vec::new();
-        let (mut failed, mut first_failure) = (0, None);
-        for _ in 0..plan.devices {
-            // One number for each device, so that a failure does not change the devices after it.
-            let seed = generator.seed();
-            match trial.device(seed, &chosen, &from_model, &points) {
-                Ok(found) => errors.push(found),
-                Err(reason) => {
-                    failed += 1;
-                    first_failure.get_or_insert(reason);
-                }
-            }
-        }
-        let usable = plan.devices - failed;
-        if usable < FEWEST_DEVICES || failed > plan.devices / 10 {
-            return Err(too_few(usable, first_failure));
-        }
-
-        let spread = |of: &dyn Fn(&OfDevice) -> Vector3<f64>| {
-            Spread::of(&errors.iter().map(of).collect::<Vec<_>>())
-        };
-        // `over` makes one number of those for all cases.
-        let remaining = |over: &dyn Fn(&[Vector3<f64>]) -> Vector3<f64>| RemainingError {
-            before: spread(&|device| over(&device.before)),
-            nominal_model: (0..=chosen.len())
-                .map(|set| spread(&|device| over(&device.nominal_model[set])))
-                .collect(),
-            own_runs: (0..=chosen.len())
-                .map(|set| spread(&|device| over(&device.own_runs[set])))
-                .collect(),
-        };
-        let events = trial.events.iter().enumerate();
-        let events = events.map(|(index, event)| EventError {
-            event: event.clone(),
-            error: remaining(&|cases| cases[1 + index]),
-        });
-        let warnings = response.warnings.iter().cloned();
-        Ok(Self {
-            plan: plan.clone(),
-            points,
-            unseen_points,
-            thermometers: chosen
-                .iter()
-                .map(|&position| plan.candidates[position - trial.given()].clone())
-                .collect(),
-            scenario: remaining(&|cases| cases[0]),
-            beyond_runs: trial.beyond_runs(),
-            events: events.collect(),
-            all_events: remaining(&|cases| {
-                let squares: Vector3<f64> = cases[1..].iter().map(|c| c.component_mul(c)).sum();
-                (squares / (cases.len() - 1) as f64).map(f64::sqrt)
-            }),
-            non_repeatable: scenario.non_repeatable.clone(),
-            devices: usable,
-            failed,
-            first_failure,
-            assumed: assumed_inputs(device, Moment::OverTime),
-            released_joints: response.released_joints.clone(),
-            thermal_warnings: Warning::worst(warnings.chain(nominal.warnings)),
-            optical_warnings: trial.question.optical_warnings(&rig),
-        })
-    }
-}
-
-impl Trial<'_> {
-    /// The loads of the scenario over time for this device: what the scenario does not list stays as in the reference state of the device.
-    fn history(&self, device: &Device) -> Vec<LoadPoint> {
-        let loads = self.scenario.loads.of(device);
-        match &self.scenario.history {
-            Some(history) => history.of(device, loads),
-            None => vec![LoadPoint { time: 0.0, loads }],
-        }
+        Ok(trial.carry_out(NonZeroUsize::MIN, &network)?.study)
     }
 
-    fn beyond_runs(&self) -> Vec<BeyondRuns> {
-        let conditions = &self.plan.conditions;
-        let history = self.history(self.nominal);
-        let sources = self.nominal.manifest().thermal.sources.iter().enumerate();
-        let ambient: Vec<f64> = history
-            .iter()
-            .map(|p| p.loads.ambient_temperature)
-            .collect();
-        let mut loads = vec![("ambient".to_owned(), ambient, conditions.room)];
-        for (index, source) in sources {
-            let powers = history.iter().map(|point| point.loads.source_powers[index]);
-            // Each source is off in some runs.
-            let range = [0.0, conditions.power[1] * source.reference_power.value];
-            loads.push((source.id.clone(), powers.collect(), range));
-        }
-        let mut beyond = Vec::new();
-        for (load, values, range) in loads {
-            let outside = |value: f64| (range[0] - value).max(value - range[1]);
-            let farthest = values
-                .into_iter()
-                .max_by(|a, b| outside(*a).total_cmp(&outside(*b)));
-            if let Some(value) = farthest.filter(|value| outside(*value) > 0.0) {
-                beyond.push(BeyondRuns { load, value, range });
-            }
-        }
-        beyond
-    }
-
-    /// The states of a device in the scenario and in its runs. Those for the fit and those to judge it are independent.
-    fn observe(
-        &self,
+    /// As [`Self::new`], for a model of the device that is too slow for a study, such as finite elements, with a fast one in its place.
+    ///
+    /// The fast model plays all devices: the nominal one, whose runs choose the thermometers and give the correction from the model, and the random
+    /// ones. So the whole study has one model of the physics, and only the numbers of the devices differ. The slow model checks it: in the scenario,
+    /// for the nominal device and a few random ones that the study does not know. The rougher answers of the fast model play all devices once more, to
+    /// see how far the numbers move. [`Self::fast_model`] tells both.
+    ///
+    /// The fast model need not know where its films and materials are valid. So [`Self::thermal_warnings`] come from the slow one, for the
+    /// nominal device in the scenario and in two settled states: the warmest room with the largest powers, and the coldest room with all sources off.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::new`], [`CompensationError::NoTemperature`], and [`StudyError::OtherResponse`] for answers that do not fit the questions.
+    /// If the slow model cannot compute a random device, this is no error.
+    pub fn of_models<F, S>(
         device: &Device,
-        model: &LinearModel<'_>,
-        rig: &RigModel<'_>,
-        generator: &mut Generator,
-    ) -> Result<Observed, CompensationError> {
-        let candidates: Vec<&str> = self.plan.candidates.iter().map(String::as_str).collect();
-        let thermometers = Thermometers::new(rig, &candidates)?;
-        let mut warnings = Vec::new();
-        let mut over_time = |history: &[LoadPoint], times: &[f64]| {
-            let (mut states, new) = observe(model, &thermometers, history, times)?;
-            self.with_loads(device, history, times, &mut states);
-            warnings.extend(new);
-            Ok::<_, CompensationError>(states)
+        scenario: &Scenario,
+        plan: &CompensationPlan,
+        models: &CompensationModels<F, S>,
+    ) -> Result<Self, CompensationError>
+    where
+        F: Fn(&Device, &DeviceQuestions) -> Result<[DeviceAnswers; 2], StudyError> + Sync,
+        S: Fn(&Device, &DeviceQuestions) -> Result<DeviceAnswers, StudyError> + Sync,
+    {
+        let trial = Trial::new(device, scenario, plan)?;
+        let fast = |device: &Device, questions: &DeviceQuestions| {
+            let [best, rough] = (models.fast)(device, questions)?;
+            Ok((best, Some(rough)))
         };
-        // The runs belong to the nominal device: every device meets loads of the same size.
-        let mut in_runs = |events: &[Event], count, conditions: &Conditions| {
-            let seed = generator.seed();
-            let runs = Run::draw_checked(self.nominal, events, conditions, count, seed)?;
-            let states = runs.iter().map(|run| over_time(&run.history, &run.times));
-            Ok::<_, CompensationError>(states.collect::<Result<Vec<_>, _>>()?.concat())
-        };
-        let conditions = &self.plan.conditions;
-        let fit = in_runs(&self.events, self.plan.runs, conditions)?;
-        // The error is large for a short time after an event. In a single run, a few states would meet or miss it by chance.
-        let sections = 4 * (conditions.states - 1);
-        let densely = Conditions {
-            states: sections + 1,
-            ..conditions.clone()
-        };
-        let mut judge = vec![Vec::new()];
-        for event in &self.events {
-            judge.push(in_runs(std::slice::from_ref(event), 1, &densely)?);
-        }
-        let settled = model.full(&self.scenario.loads.of(device));
-        let settled = settled.map_err(StudyError::from)?;
-        judge[0] = match &self.scenario.history {
-            Some(history) => over_time(&self.history(device), &history.times)?,
-            None => {
-                let state = thermometers.observe(&settled.temperatures, &settled.motions)?;
-                let (mut states, history) = ([state], self.history(device));
-                self.with_loads(device, &history, &[history[0].time], &mut states);
-                states.to_vec()
-            }
-        };
-        warnings.extend(settled.warnings);
-        Ok(Observed {
-            fit,
-            judge,
-            warnings,
-        })
+        let found = trial.carry_out(models.fast_at_once, &fast)?;
+        trial.check(found, fast, models)
     }
-
-    /// The number of readings that are no thermometers on the device. They are the first ones of each state.
-    fn given(&self) -> usize {
-        let loads = self.plan.known_loads.as_ref();
-        loads.map_or(0, |loads| loads.count(self.nominal))
-    }
-
-    /// The corrections with none, the first, the first two, … of the chosen thermometers.
-    fn fits(
-        &self,
-        states: &[ObservedState],
-        chosen: &[usize],
-    ) -> Result<Vec<Correction>, CompensationError> {
-        let of_first = |count: usize| {
-            let readings: Vec<usize> = (0..self.given())
-                .chain(chosen[..count].iter().copied())
-                .collect();
-            let estimator = match readings.len() {
-                0 => None,
-                _ => Some(DriftEstimator::fit(
-                    &only(states, &readings)?,
-                    self.plan.noise,
-                )?),
-            };
-            Ok(Correction {
-                readings,
-                estimator,
-            })
-        };
-        (0..=chosen.len()).map(of_first).collect()
-    }
-
-    /// Puts what the known loads show in front of the readings of the states at these times.
-    fn with_loads(
-        &self,
-        device: &Device,
-        history: &[LoadPoint],
-        times: &[f64],
-        states: &mut [ObservedState],
-    ) {
-        if let Some(loads) = &self.plan.known_loads {
-            let known = loads.readings(device, history, times, self.plan.noise);
-            for (state, mut readings) in states.iter_mut().zip(known) {
-                readings.append(&mut state.readings);
-                state.readings = readings;
-            }
-        }
-    }
-
-    /// Draws a device and corrects it. The error is a text, since it does not stop the study.
-    fn device(
-        &self,
-        seed: u64,
-        chosen: &[usize],
-        from_model: &[Correction],
-        points: &[Point3<f64>],
-    ) -> Result<OfDevice, String> {
-        let device = random_device(self.nominal, seed).map_err(|error| error.to_string())?;
-        let errors = || -> Result<OfDevice, CompensationError> {
-            let model = self.question.model(&device)?;
-            let rig = RigModel::new(&device, model.response()).map_err(StudyError::from)?;
-            let pair = self.question.pair(&rig)?;
-            let observed = self.observe(&device, &model, &rig, &mut Generator::new(seed))?;
-            let own = self.fits(&observed.fit, chosen)?;
-            let mean_square = MeanSquare::new(&pair, points)?;
-            // Without a correction, the error has no approximation.
-            let before = observed.judge.iter();
-            let before = before.map(|states| error_before(&pair, states, points));
-            let before = before.collect::<Result<Vec<_>, _>>()?;
-            let judge = |corrections: &[Correction]| {
-                let of_set = |Correction {
-                                  readings,
-                                  estimator,
-                              }: &Correction| {
-                    let Some(estimator) = estimator else {
-                        return Ok(before.clone());
-                    };
-                    let noise = error_from_noise(&mean_square, estimator, self.plan.noise)?;
-                    let of_case = |states: &Vec<ObservedState>| {
-                        let after = error_after(&mean_square, estimator, &only(states, readings)?)?;
-                        Ok(after.zip_map(&noise, |a, b| (a * a + b * b).sqrt()))
-                    };
-                    observed.judge.iter().map(of_case).collect()
-                };
-                let sets = corrections.iter().map(of_set);
-                sets.collect::<Result<_, CompensationError>>()
-            };
-            let (nominal_model, own_runs) = (judge(from_model)?, judge(&own)?);
-            Ok(OfDevice {
-                before,
-                nominal_model,
-                own_runs,
-            })
-        };
-        errors().map_err(|error| error.to_string())
-    }
-}
-
-fn only(
-    states: &[ObservedState],
-    thermometers: &[usize],
-) -> Result<Vec<ObservedState>, CompensationError> {
-    states
-        .iter()
-        .map(|state| state.only(thermometers))
-        .collect()
 }

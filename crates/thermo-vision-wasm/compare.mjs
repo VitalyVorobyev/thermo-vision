@@ -121,6 +121,7 @@ const plan = JSON.stringify({
   known_loads: { ambient_noise: 0.1, power_noise: 0.1, memory: [300] },
   noise: 0.1,
   conditions: { room: [290, 300], power: [0.5, 1.2], duration: 3600, states: 8 },
+  model_runs: 2,
   runs: 1,
   devices: 10,
   seed: 0,
@@ -132,7 +133,7 @@ refused(inPlan((it) => (it.more = 1)), "plan", true, "more");
 refused(inPlan((it) => (it.conditions.more = 1)), "plan", true, "conditions.more");
 refused(inPlan((it) => (it.known_loads.more = 1)), "plan", true, "known_loads.more");
 refused(inPlan((it) => (it.candidates = ["board", "board"])), "plan", false, "candidates[1]");
-refused(inPlan((it) => (it.conditions.states = 4294967295)), "plan", false, "conditions.states", "runs");
+refused(inPlan((it) => (it.conditions.states = 4294967295)), "plan", false, "conditions.states", "model_runs", "runs");
 
 refused(() => library.response(device, "nowhere", []), "datum", false);
 refused(() => library.response(device, undefined, [NaN]), "times", false);

@@ -102,6 +102,8 @@ enum Command {
         question: Question,
         #[command(flatten)]
         trial: Trial,
+        #[command(flatten)]
+        mesh: MeshFiles,
     },
 }
 
@@ -134,7 +136,7 @@ struct Trial {
     /// Standard deviation of the reading of a thermometer, in kelvin
     #[arg(long, value_parser = above_zero)]
     noise_kelvin: f64,
-    /// Nodes where a thermometer can sit, separated by commas [default: all nodes but cavities]
+    /// Nodes where a thermometer can sit, separated by commas [default: all nodes but cavities and, on a mesh, those without a place in it]
     #[arg(long, value_delimiter = ',')]
     nodes: Vec<String>,
     /// The device knows the temperature of the room and the power of each heat source while in use: standard deviation of the first, in
@@ -150,7 +152,10 @@ struct Trial {
     /// The most thermometers to use on the device; 0 is possible if the loads are known
     #[arg(long, default_value_t = 4)]
     most: u32,
-    /// Number of calibration runs for each kind of event
+    /// Number of runs of the model for each kind of event, which choose the thermometers and give the correction from the nominal model
+    #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    model_runs: u32,
+    /// Number of calibration runs of each device itself, for each kind of event
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..=1000))]
     runs: u32,
     /// Number of random devices that play the real one
@@ -180,12 +185,27 @@ fn above_zero(text: &str) -> std::result::Result<f64, String> {
 }
 
 impl Trial {
-    fn plan(&self, device: &Device) -> Result<CompensationPlan> {
+    /// The plan, and the nodes where no thermometer can sit because they have no place in the mesh.
+    fn plan(
+        &self,
+        device: &Device,
+        mesh: Option<&OnMesh>,
+    ) -> Result<(CompensationPlan, Vec<String>)> {
+        let owned = |ids: Vec<&str>| ids.into_iter().map(str::to_owned).collect::<Vec<_>>();
+        let nodes = device.manifest().thermal.nodes.iter();
+        let solid = nodes.filter(|node| !matches!(node.body, NodeBody::Cavity { .. }));
+        let solid = solid.map(|node| node.id.as_str());
+        let (without, with_place): (Vec<&str>, Vec<&str>) =
+            solid.partition(|id| mesh.is_some_and(|mesh| mesh.leaves_out(id)));
         let mut candidates = self.nodes.clone();
+        if let Some(node) = candidates.iter().find(|id| without.contains(&id.as_str())) {
+            return Err(format!(
+                "--nodes: `{node}` has no place in the mesh, so no thermometer can sit there"
+            )
+            .into());
+        }
         if candidates.is_empty() {
-            let nodes = device.manifest().thermal.nodes.iter();
-            let solid = nodes.filter(|node| !matches!(node.body, NodeBody::Cavity { .. }));
-            candidates.extend(solid.map(|node| node.id.clone()));
+            candidates = owned(with_place);
         }
         for (index, node) in candidates.iter().enumerate() {
             if candidates[..index].contains(node) {
@@ -198,7 +218,7 @@ impl Trial {
             power_noise,
             memory: self.memory_minutes.iter().map(|m| m * 60.0).collect(),
         });
-        Ok(CompensationPlan {
+        let plan = CompensationPlan {
             candidates,
             known_loads,
             most: self.most as usize,
@@ -209,10 +229,12 @@ impl Trial {
                 duration: self.hours * 3600.0,
                 states: STATES,
             },
+            model_runs: self.model_runs,
             runs: self.runs,
             devices: self.devices,
             seed: 0,
-        })
+        };
+        Ok((plan, owned(without)))
     }
 }
 
@@ -352,14 +374,27 @@ fn run(command: &Command) -> Result<String> {
                 Ok(text + &mesh.as_ref().map(text::mesh).unwrap_or_default())
             }
         }
-        Command::Compensate { question, trial } => {
+        Command::Compensate {
+            question,
+            trial,
+            mesh,
+        } => {
             let (device, scenario) = question.read()?;
-            let plan = trial.plan(&device)?;
-            let study = question.named(CompensationStudy::new(&device, &scenario, &plan))?;
+            let mesh = mesh.read()?;
+            let (plan, without_place) = trial.plan(&device, mesh.as_ref())?;
+            let (result, mesh) = match mesh {
+                Some(mesh) => question.compensate_on(&mesh, &device, &scenario, &plan)?,
+                None => {
+                    let study = CompensationStudy::new(&device, &scenario, &plan);
+                    (question.named(study)?, None)
+                }
+            };
             if question.json {
-                to_json(&study)
+                to_json(&WithMesh { result, mesh })
             } else {
-                Ok(text::compensate(&scenario.name, &study, question.axis))
+                let study =
+                    text::compensate(&scenario.name, &result, &without_place, question.axis);
+                Ok(study + &mesh.as_ref().map(text::mesh).unwrap_or_default())
             }
         }
     }
@@ -431,6 +466,28 @@ impl Question {
         });
         let report = WarmUpReport::new(warm_up, self.uncertainty(uncertainty)?);
         Ok((report, Some(found.report)))
+    }
+
+    /// The study of a correction for the device on a mesh.
+    fn compensate_on(
+        &self,
+        mesh: &OnMesh,
+        device: &Device,
+        scenario: &Scenario,
+        plan: &CompensationPlan,
+    ) -> Result<(CompensationStudy, Option<MeshReport>)> {
+        // An impossible plan is refused here, before a mesh is computed.
+        self.named(plan.check(device))?;
+        // The nominal device comes twice: settled, to make the small model, and over time.
+        let progress = Progress::new(2 + mesh::CHECKS_OF_CORRECTION);
+        let found = self.named(mesh.settled(device, scenario, true))?;
+        progress.on_mesh();
+        let study = found.small.as_ref().map(|small| {
+            let study = mesh.compensation(device, scenario, plan, &found, small, &progress);
+            self.named(study)
+        });
+        let study = study.ok_or("there is no small model of the mesh")??;
+        Ok((study, Some(found.report)))
     }
 
     /// How many random devices to compute, or `None` for 0. An impossible number is refused here, before a mesh is computed for minutes.

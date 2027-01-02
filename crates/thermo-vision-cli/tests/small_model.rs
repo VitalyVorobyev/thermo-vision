@@ -9,22 +9,31 @@
 //!
 //! `cargo test --release -p thermo-vision-cli --test small_model -- --ignored --nocapture intervals_from_the_whole_mesh`
 //!
+//! What a correction from a few thermometers leaves is compared too, after each event that it can meet:
+//!
+//! `cargo test --release -p thermo-vision-cli --test small_model -- --ignored --nocapture what_a_correction_leaves`
+//!
 //! No device here was looked at while the small model was made: its fields, options and equations were chosen with other seeds.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use nalgebra::Vector6;
+use nalgebra::{Point3, Vector6};
 use serde::{Deserialize, Serialize};
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
-use thermo_vision_fem::{Estimate, MeshMap, MeshedDevice, MeshedModel, SmallModel, SmallOptions};
-use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
+use thermo_vision_fem::{
+    Estimate, MeshMap, MeshedDevice, MeshedModel, SmallDevice, SmallModel, SmallOptions,
+};
+use thermo_vision_graph::{LoadPoint, Prediction, PredictionOverTime, ThermalResponse};
+use thermo_vision_optics::RigModel;
 use thermo_vision_study::{
-    Sampling, Scenario, StudyError, TwoModels, WarmUp, WarmUpUncertainty, random_device,
+    Conditions, DriftEstimator, Event, MeasurementFrame, ObservedState, Run, Sampling, Scenario,
+    StereoPair, StudyError, Thermometers, TwoModels, WarmUp, WarmUpUncertainty, random_device,
 };
 
 /// The devices are the first ones from this seed on whose cameras the library accepts.
@@ -39,6 +48,8 @@ struct Example {
     scenario: Scenario,
     /// Largest error of the depth, as a part of the largest one of the device over its warm-up.
     limit: f64,
+    /// Smallest and largest power of a source in use, so that the scenario is inside.
+    power: [f64; 2],
 }
 
 type Course = (ThermalResponse, Prediction, PredictionOverTime);
@@ -72,7 +83,7 @@ impl State {
 }
 
 impl Example {
-    fn read(name: &'static str, scenario: &str, limit: f64) -> Self {
+    fn read(name: &'static str, scenario: &str, limit: f64, power: [f64; 2]) -> Self {
         let path = |file: &str| {
             let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
             examples.join(file)
@@ -87,13 +98,24 @@ impl Example {
                 .expect("the example is good"),
             scenario: Scenario::from_json(&text(scenario)).expect("the example is good"),
             limit,
+            power,
         }
     }
 
     fn both() -> [Self; 2] {
         [
-            Self::read("closed-frame", "closed-frame-switched-on.json", 2e-4),
-            Self::read("closed-housing", "closed-housing-full-power.json", 5e-3),
+            Self::read(
+                "closed-frame",
+                "closed-frame-switched-on.json",
+                2e-4,
+                [0.5, 6.0],
+            ),
+            Self::read(
+                "closed-housing",
+                "closed-housing-full-power.json",
+                5e-3,
+                [0.5, 3.0],
+            ),
         ]
     }
 
@@ -133,9 +155,14 @@ impl Example {
         })
     }
 
-    fn small(&self) -> SmallModel {
-        self.with_model(&self.device, |model| {
-            SmallModel::new(model, SmallOptions::default()).expect("the example is good")
+    /// Made once for all tests, since it takes seconds.
+    fn small(&self) -> &'static SmallModel {
+        static MADE: [OnceLock<SmallModel>; 2] = [OnceLock::new(), OnceLock::new()];
+        let made = &MADE[usize::from(self.name == "closed-housing")];
+        made.get_or_init(|| {
+            self.with_model(&self.device, |model| {
+                SmallModel::new(model, SmallOptions::default()).expect("the example is good")
+            })
         })
     }
 
@@ -192,7 +219,7 @@ fn random_devices_of_both_examples() {
         let (mut errors, mut kelvins) = (vec![], vec![]);
         for (seed, full) in &all {
             let device = random_device(&example.device, *seed).unwrap();
-            let found = example.course(&small, &device);
+            let found = example.course(small, &device);
             let depths = |(response, settled, course): &Course| {
                 let found = example.depths(&device, response, settled.clone(), course.clone());
                 found.expect("the device was accepted before")
@@ -229,6 +256,290 @@ fn random_devices_of_both_examples() {
         errors.sort_by(f64::total_cmp);
         let worst_kelvin = kelvins.iter().copied().fold(0.0, f64::max);
         println!("{}: {errors:.3?} %, {worst_kelvin:.1} mK", example.name);
+    }
+}
+
+/// The depth error that a correction leaves of a device, by the small model and by the whole mesh.
+struct Left {
+    /// The root mean square of the depth error that is left, by both.
+    both: [f64; 2],
+    /// The root mean square of the difference of what is left, and what the small model estimates for it.
+    apart: f64,
+    estimate: f64,
+}
+
+/// Standard deviation of a reading in kelvin.
+const NOISE: f64 = 0.05;
+
+/// The thermometers that `compensate` chooses on the mesh of both examples, in these conditions.
+const CHOSEN: [&[&str]; 2] = [
+    &["housing_left", "base", "beam", "post_left"],
+    &["housing_left", "board", "housing_right", "lid"],
+];
+
+/// Both models may be apart by this in what a correction leaves, in metres. The largest difference is 0.023 µm for the closed frame and 0.32 µm for the closed
+/// housing, over the scenario and all events.
+const MOST_APART: [f64; 2] = [5e-8, 5e-7];
+
+impl Example {
+    /// What the device meets in use, as in the book. The power of a source is a part of its reference power.
+    fn conditions(&self, states: u32) -> Conditions {
+        Conditions {
+            room: [288.15, 308.15],
+            power: self.power,
+            duration: 14_400.0,
+            states,
+        }
+    }
+}
+
+/// A correction of one device, fitted to runs of this device by the small model.
+struct Corrected<'a> {
+    example: &'a Example,
+    device: &'a Device,
+    small: SmallDevice<'a>,
+    nodes: &'a [&'a str],
+    estimator: DriftEstimator,
+}
+
+impl<'a> Corrected<'a> {
+    fn new(
+        example: &'a Example,
+        small: &'a SmallModel,
+        device: &'a Device,
+        seed: u64,
+        nodes: &'a [&'a str],
+    ) -> Self {
+        let small = small.device(device).expect("the example is good");
+        let events = Event::all(&example.device);
+        let runs = Run::draw(&example.device, &events, &example.conditions(8), 2, seed)
+            .expect("the example is good");
+        let states = runs.iter().flat_map(|run| {
+            let course = small
+                .over_time(&run.history, &run.times)
+                .expect("the example is good")
+                .best;
+            seen(device, small.response().best, &course, nodes)
+        });
+        let estimator =
+            DriftEstimator::fit(&states.collect::<Vec<_>>(), NOISE).expect("the example is good");
+        Self {
+            example,
+            device,
+            small,
+            nodes,
+            estimator,
+        }
+    }
+
+    /// What is left in a run that the whole mesh has followed. It is computed with the full geometry, and not to first order as in the study.
+    fn left(
+        &self,
+        history: &[LoadPoint],
+        times: &[f64],
+        response: &ThermalResponse,
+        whole: &PredictionOverTime,
+    ) -> Left {
+        let Estimate { best, rough } = self.small.response();
+        let rig = RigModel::new(self.device, best).expect("the example is good");
+        let cameras = &self.example.scenario.cameras;
+        let frame = MeasurementFrame::FirstCamera;
+        let pair = StereoPair::new(&rig, &cameras.first, &cameras.second, frame)
+            .expect("the example is good");
+        let [low, high] = [
+            self.example.scenario.volume.min,
+            self.example.scenario.volume.max,
+        ];
+        let corners = (0..8).map(|corner| {
+            Point3::from([0, 1, 2].map(|axis| match corner >> axis & 1 {
+                0 => low[axis],
+                _ => high[axis],
+            }))
+        });
+        let corners: Vec<Point3<f64>> = corners.collect();
+        let of = |response, course| -> Vec<f64> {
+            let states = seen(self.device, response, course, self.nodes);
+            let depths = states.iter().flat_map(|state| {
+                let estimated = self
+                    .estimator
+                    .drift(&state.readings)
+                    .expect("the example is good");
+                let left = pair.remaining_bias(&state.drifts, &estimated, &corners);
+                left.expect("the example is good")
+                    .into_iter()
+                    .map(|bias| bias.position.z)
+            });
+            depths.collect()
+        };
+        let course = self
+            .small
+            .over_time(history, times)
+            .expect("the example is good");
+        let whole = of(response, whole);
+        let (best, rough) = (of(best, &course.best), of(rough, &course.rough));
+        let size = |errors: &[f64]| {
+            let squares: f64 = errors.iter().map(|error| error * error).sum();
+            (squares / errors.len() as f64).sqrt()
+        };
+        let apart = |other: &[f64]| {
+            let pairs = best.iter().zip(other);
+            size(&pairs.map(|(one, other)| one - other).collect::<Vec<_>>())
+        };
+        Left {
+            both: [size(&best), size(&whole)],
+            apart: apart(&whole),
+            estimate: apart(&rough),
+        }
+    }
+}
+
+/// The states of a device with its readings at some nodes.
+fn seen(
+    device: &Device,
+    response: &ThermalResponse,
+    course: &PredictionOverTime,
+    nodes: &[&str],
+) -> Vec<ObservedState> {
+    let rig = RigModel::new(device, response).expect("the example is good");
+    let thermometers = Thermometers::new(&rig, nodes).expect("the example is good");
+    let states = course.temperatures.iter().zip(&course.motions);
+    let states = states.map(|(temperatures, motions)| thermometers.observe(temperatures, motions));
+    states
+        .collect::<Result<_, _>>()
+        .expect("the example is good")
+}
+
+impl Left {
+    fn print(&self, name: &str) {
+        let [small, whole] = self.both;
+        println!(
+            "{name}: {:.3} µm left by the small model, {:.3} µm by the whole mesh; apart {:.4} µm ({:.2} %), estimate {:.4} µm",
+            1e6 * small,
+            1e6 * whole,
+            1e6 * self.apart,
+            100.0 * self.apart / whole,
+            1e6 * self.estimate
+        );
+    }
+
+    /// Checks it against a limit in metres for this example, and against a part of what is left for this device.
+    #[track_caller]
+    fn check(&self, name: &str, limit: f64, part: f64) {
+        let [small, whole] = self.both;
+        assert!(self.apart < limit, "{name}");
+        assert!(self.apart < part * whole, "{name}");
+        assert!((small - whole).abs() <= self.apart * (1.0 + 1e-9));
+        // The estimate is no bound. Differences of up to 12 nm exceed it for devices of the closed frame. The report does not count what is below 10 nm.
+        assert!(self.apart < self.estimate.max(1.5e-8), "{name}");
+    }
+}
+
+/// What a correction leaves is much smaller than the error itself, so the error of the small model weighs more there. Here it is, for some of the devices whose
+/// warm-up by the whole mesh is stored.
+#[test]
+fn what_a_correction_leaves() {
+    what_is_left_of([8, 2]);
+}
+
+#[test]
+#[ignore = "takes a minute"]
+fn what_a_correction_leaves_of_all_devices() {
+    what_is_left_of([DEVICES; 2]);
+}
+
+fn what_is_left_of(devices: [usize; 2]) {
+    let cases = Example::both().into_iter().zip(CHOSEN).zip(devices);
+    for (((example, nodes), devices), limit) in cases.zip(MOST_APART) {
+        let example = &example;
+        let small = example.small();
+        for (seed, full) in example.read_stored().iter().take(devices) {
+            let device = random_device(&example.device, *seed).expect("the example is good");
+            let corrected = Corrected::new(example, small, &device, *seed, nodes);
+            let (response, _, course) = full.course(corrected.small.response().best);
+            let history = example
+                .scenario
+                .history_of(&device)
+                .expect("the example is good");
+            let left = corrected.left(&history, example.times(), &response, &course);
+            let name = format!("{} {seed}", example.name);
+            left.print(&name);
+            // The limit of the report.
+            left.check(&name, limit, 0.1);
+            // Over the whole scenario, no device exceeds it.
+            assert!(left.apart < left.estimate, "{name}");
+        }
+    }
+}
+
+/// The same after each event that a correction can meet, and not only in the scenario: the room changes, or a single source goes on or off.
+#[test]
+#[ignore = "takes half an hour or more"]
+fn what_a_correction_leaves_after_each_event() {
+    const AT_ONCE: usize = 4;
+    const FIRST: u64 = 7001;
+    let cases = Example::both().into_iter().zip(CHOSEN).zip([4, 2]);
+    for (((example, nodes), devices), limit) in cases.zip(MOST_APART) {
+        let example = &example;
+        let small = example.small();
+        let events = Event::all(&example.device);
+        let accepted = (FIRST..).filter_map(|seed| {
+            let device = random_device(&example.device, seed).unwrap();
+            let response = small.response(&device).unwrap().best;
+            // Whether its cameras are possible.
+            let is_good = RigModel::new(&device, &response).is_ok();
+            is_good.then_some((seed, device))
+        });
+        let devices: Vec<(u64, Device)> = accepted.take(devices).collect();
+        let pairs = devices
+            .iter()
+            .flat_map(|(seed, device)| events.iter().map(move |event| (*seed, device, event)));
+        let pairs: Vec<(u64, &Device, &Event)> = pairs.collect();
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut found = vec![];
+            while let Some(&(seed, device, event)) = pairs.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let one = std::slice::from_ref(event);
+                // Other runs than those of the fit, and looked at as densely as in a study.
+                let run = Run::draw(
+                    &example.device,
+                    one,
+                    &example.conditions(29),
+                    1,
+                    seed + 1000,
+                );
+                let run = &run.unwrap()[0];
+                let (response, course) = example.with_model(device, |model| {
+                    let course = model.full_over_time(&run.history, &run.times).unwrap();
+                    (model.response().clone(), course)
+                });
+                let corrected = Corrected::new(example, small, device, seed, nodes);
+                let left = corrected.left(&run.history, &run.times, &response, &course);
+                found.push((format!("{} {seed} {event:?}", example.name), left));
+            }
+            found
+        };
+        let mut all: Vec<(String, Left)> = thread::scope(|scope| {
+            let workers: Vec<_> = (0..AT_ONCE).map(|_| scope.spawn(work)).collect();
+            let found = workers.into_iter().flat_map(|it| it.join().unwrap());
+            found.collect()
+        });
+        all.sort_by(|one, other| one.0.cmp(&other.0));
+        for (name, left) in &all {
+            left.print(name);
+        }
+        let above = all.iter().filter(|(_, left)| left.apart > left.estimate);
+        println!(
+            "{}: {} of {} above the estimate",
+            example.name,
+            above.count(),
+            all.len()
+        );
+        for (name, left) in &all {
+            // The report divides by the median of many devices, which is some micrometres for each event. One of these devices has only 0.5 µm left after a change of the
+            // room, and there the difference of 0.08 µm is 15 %.
+            left.check(name, limit, 0.2);
+        }
     }
 }
 
@@ -271,10 +582,10 @@ fn a_few_devices_in_the_intervals() {
     let [example, _] = Example::both();
     let small = example.small();
     let fast = |device: &Device| {
-        let Estimate { best, rough } = example.course(&small, device);
+        let Estimate { best, rough } = example.course(small, device);
         Ok([best, rough])
     };
-    let nominal = example.course(&small, &example.device).best;
+    let nominal = example.course(small, &example.device).best;
     let (point, points) = reported_point(&example, &nominal);
     let models = TwoModels {
         nominal,
@@ -294,7 +605,7 @@ fn a_few_devices_in_the_intervals() {
     let all = example.read_stored();
     let depths = all.iter().map(|(seed, full)| {
         let device = random_device(&example.device, *seed).unwrap();
-        let (response, settled, course) = full.course(&example.course(&small, &device).best.0);
+        let (response, settled, course) = full.course(&example.course(small, &device).best.0);
         example
             .depths(&device, &response, settled, course)
             .expect("the device was accepted before")
@@ -333,7 +644,7 @@ fn intervals_from_the_whole_mesh() {
     for (example, over_time) in Example::both().iter().zip([true, false]) {
         let small = example.small();
         let times = if over_time { example.times().len() } else { 0 };
-        let nominal = example.course(&small, &example.device).best;
+        let nominal = example.course(small, &example.device).best;
         let (point, points) = reported_point(example, &nominal);
         let next = AtomicUsize::new(0);
         let work = || {
@@ -343,7 +654,7 @@ fn intervals_from_the_whole_mesh() {
                 .nth(next.fetch_add(1, Ordering::Relaxed))
             {
                 let device = random_device(&example.device, seed).unwrap();
-                let fast = example.course(&small, &device).best;
+                let fast = example.course(small, &device).best;
                 let Some(fast_depths) =
                     example.depths(&device, &fast.0, fast.1.clone(), fast.2.clone())
                 else {
@@ -447,7 +758,7 @@ fn make_the_stored_results() {
         let small = example.small();
         let accepted = (FIRST_SEED..).filter_map(|seed| {
             let device = random_device(&example.device, seed).ok()?;
-            let (response, settled, course) = example.course(&small, &device).best;
+            let (response, settled, course) = example.course(small, &device).best;
             // Whether its cameras are possible does not depend on the temperatures.
             example.depths(&device, &response, settled, course)?;
             Some((seed, device))

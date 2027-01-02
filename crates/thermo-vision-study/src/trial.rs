@@ -1,7 +1,7 @@
 use nalgebra::{Point3, Vector3};
 use serde::{Deserialize, Serialize};
 use thermo_vision_device::{AMBIENT_RANGE, Device, Problem};
-use thermo_vision_graph::{LinearModel, LoadPoint, Loads, Warning};
+use thermo_vision_graph::{LinearModel, LoadPoint, Loads, PredictionOverTime};
 
 use crate::mean_square::MeanSquare;
 use crate::random::Generator;
@@ -211,23 +211,20 @@ impl Run {
         model: &LinearModel<'_>,
         thermometers: &Thermometers<'_, '_>,
     ) -> Result<Vec<ObservedState>, CompensationError> {
-        let (states, _) = observe(model, thermometers, &self.history, &self.times)?;
-        Ok(states)
+        let course = model.full_over_time(&self.history, &self.times);
+        let course = course.map_err(StudyError::from)?;
+        states(thermometers, &course)
     }
 }
 
-/// The states of a device over time by the full model, and the warnings about them.
-pub(crate) fn observe(
-    model: &LinearModel<'_>,
+/// What someone sees at each time of a course.
+pub(crate) fn states(
     thermometers: &Thermometers<'_, '_>,
-    history: &[LoadPoint],
-    times: &[f64],
-) -> Result<(Vec<ObservedState>, Vec<Warning>), CompensationError> {
-    let course = model.full_over_time(history, times);
-    let course = course.map_err(StudyError::from)?;
+    course: &PredictionOverTime,
+) -> Result<Vec<ObservedState>, CompensationError> {
     let states = course.temperatures.iter().zip(&course.motions);
     let states = states.map(|(temperatures, motions)| thermometers.observe(temperatures, motions));
-    Ok((states.collect::<Result<_, _>>()?, course.warnings))
+    states.collect()
 }
 
 impl Conditions {

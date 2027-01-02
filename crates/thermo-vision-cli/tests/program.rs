@@ -70,6 +70,13 @@ fn the_example_on_a_mesh() {
     assert_eq!(shown_commands(MESH_CHAPTER), 5);
 }
 
+/// `cargo test --release -p thermo-vision-cli --test program -- --ignored the_long_example_on_a_mesh`
+#[test]
+#[ignore = "takes five minutes or more"]
+fn the_long_example_on_a_mesh() {
+    assert_eq!(commands_in(MESH_CHAPTER, "```console,long\n"), 1);
+}
+
 const FRAME: &str = "examples/closed-frame.json";
 const FULL_POWER: &str = "examples/closed-frame-full-power.json";
 const ON_MESH: [&str; 4] = [
@@ -504,7 +511,12 @@ fn a_mesh_that_does_not_fit() {
 /// Runs them and returns their number.
 #[track_caller]
 fn shown_commands(document: &str) -> usize {
-    let blocks = document.split("```console\n").skip(1);
+    commands_in(document, "```console\n")
+}
+
+#[track_caller]
+fn commands_in(document: &str, fence: &str) -> usize {
+    let blocks = document.split(fence).skip(1);
     let mut commands = 0;
     for block in blocks {
         let (block, _) = block.split_once("```").expect("the block has an end");
@@ -1155,6 +1167,7 @@ fn compensate_as_json() {
         "camera_left,bar_right_front",
     ]);
     arguments.extend(["--most", "1", "--runs", "1", "--devices", "10"]);
+    arguments.extend(["--model-runs", "3"]);
     arguments.extend(["--room-noise-kelvin", "0.2", "--power-noise-watts", "0.3"]);
     arguments.extend(["--memory-minutes", "10,30"]);
     let found: Value = serde_json::from_str(&printed(&arguments)).unwrap();
@@ -1176,6 +1189,7 @@ fn compensate_as_json() {
             duration: 7200.0,
             states: 8,
         },
+        model_runs: 3,
         runs: 1,
         devices: 10,
         seed: 0,
@@ -1309,6 +1323,64 @@ fn compensate_leaves_out_cavities() {
         error.contains("the node `gap` is a cavity; a thermometer needs a solid body"),
         "{error}"
     );
+}
+
+/// A short run of the closed frame, whose right post has no place for a thermometer. The report compares the small model with the whole mesh.
+#[test]
+fn compensate_on_a_mesh() {
+    let map = changed_map("without-a-node.json", |map| {
+        let mut map: Value = serde_json::from_str(map).unwrap();
+        let nodes = map["nodes"].as_array_mut().unwrap();
+        nodes.retain(|entry| entry["node"] != "post_right");
+        map["left_out"]["nodes"] = serde_json::json!(["post_right"]);
+        map.to_string()
+    });
+    let mut command = vec!["compensate", FRAME, FULL_POWER, "--hours", "0.01"];
+    command.extend(["--room-celsius", "20,20", "--power-percent", "50,600"]);
+    command.extend(["--noise-kelvin", "0.05", "--most", "2"]);
+    command.extend(["--runs", "1", "--model-runs", "1", "--devices", "10"]);
+    let network: Value = serde_json::from_str(&printed(&with(&command, &["--json"]))).unwrap();
+    assert!(network["fast_model"].is_null() && network.get("mesh").is_none());
+
+    command.extend(["--mesh", ON_MESH[1], "--mesh-map", &map]);
+    let error = refused(&with(&command, &["--nodes", "beam,post_right"]));
+    let expected =
+        "error: --nodes: `post_right` has no place in the mesh, so no thermometer can sit there\n";
+    assert_eq!(error, expected);
+
+    // What only the mesh adds to the text: the node without a place, how good the small model is, and the mesh itself.
+    let text = printed(&command);
+    for part in [
+        "at 5 possible places\n",
+        "\nNo place in the mesh, so no thermometer: post_right\n\nCorrection fitted to",
+        "\nA small model made from the mesh computed all devices.",
+        " For the nominal device and 2 random ones, what is left differs",
+        "\nComputed with finite elements: 3410 nodes,",
+    ] {
+        assert!(text.contains(part), "{part} {text}");
+    }
+    assert!(!text.contains("Careful"), "{text}");
+
+    let study: Value = serde_json::from_str(&printed(&with(&command, &["--json"]))).unwrap();
+    let expected = ["base", "post_left", "beam", "housing_left", "housing_right"];
+    assert_eq!(study["plan"]["candidates"], serde_json::json!(expected));
+    assert_eq!(study["mesh"]["nodes"], 3410);
+    let check = &study["fast_model"];
+    assert_eq!(
+        (&check["checked"], &check["failed"]),
+        (&2.into(), &0.into())
+    );
+    assert_eq!(check["doubtful"], false, "{check}");
+    assert_eq!(check["rough_thermometers"], study["thermometers"]);
+    let corrected = ["nominal_model", "own_runs"].into_iter();
+    let corrected = corrected.flat_map(|fit| check[fit].as_array().unwrap());
+    for error in corrected.chain([&check["before"]]) {
+        println!("{error}");
+        // Two models that differ in everything do not agree to the last digit.
+        let depth = error["largest_difference"][2].as_f64().unwrap();
+        assert!(depth > 1e-11 && depth < 1e-7, "{depth}");
+        assert!(error["difference_part"].as_f64().unwrap() < 0.02);
+    }
 }
 
 #[test]
