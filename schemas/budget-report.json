@@ -761,7 +761,7 @@
       "properties": {
         "epipolar_error": {
           "$ref": "#/$defs/UncertainNumber",
-          "description": "The [epipolar error](StereoBias::epipolar_error) in pixels."
+          "description": "The [epipolar error](crate::StereoBias::epipolar_error) in pixels."
         },
         "position": {
           "description": "Measured minus true position along x, y and z, in metres.",

@@ -555,7 +555,7 @@ epipolar_error: UncertainNumber
 position: [UncertainNumber, UncertainNumber, UncertainNumber]
 }
 /**
- * The [epipolar error](StereoBias::epipolar_error) in pixels.
+ * The [epipolar error](crate::StereoBias::epipolar_error) in pixels.
  */
 export interface UncertainNumber {
 /**
