@@ -264,6 +264,10 @@ const CHOSEN: [&[&str]; 2] = [
     &["housing_right", "board", "housing_left", "lid"],
 ];
 
+/// Both models may be apart by this in what a correction leaves, in metres. The largest difference is 0.02 µm for the closed frame and 0.32 µm for the closed
+/// housing, over the scenario and all events.
+const MOST_APART: [f64; 2] = [5e-8, 5e-7];
+
 fn conditions(states: u32) -> Conditions {
     Conditions {
         room: [288.15, 308.15],
@@ -402,11 +406,12 @@ impl Left {
         );
     }
 
-    /// Checks it against the limit of the report, where the two models may be apart by 0.2 of what is left.
+    /// Checks it against a limit in metres for this example, and against that of the report, where the two models may be apart by 0.2 of what is left.
     #[track_caller]
-    fn check(&self, name: &str) {
+    fn check(&self, name: &str, limit: f64) {
         let [small, whole] = self.both;
-        // The closed frame stays below 0.3 %. The closed housing comes close: up to 15 %, where a correction leaves only half a micrometre.
+        // The part alone says little: it reaches 15 % where a correction leaves only half a micrometre.
+        assert!(self.apart < limit, "{name}");
         assert!(self.apart < 0.2 * whole, "{name}");
         assert!((small - whole).abs() <= self.apart * (1.0 + 1e-9));
         // The estimate is no bound. Differences of a few nanometres exceed it for some devices, by a factor of up to 3. The report does not count what is below
@@ -429,7 +434,9 @@ fn what_a_correction_leaves_of_all_devices() {
 }
 
 fn what_is_left_of(devices: [usize; 2]) {
-    for ((example, nodes), devices) in Example::both().iter().zip(CHOSEN).zip(devices) {
+    let cases = Example::both().into_iter().zip(CHOSEN).zip(devices);
+    for (((example, nodes), devices), limit) in cases.zip(MOST_APART) {
+        let example = &example;
         let small = example.small();
         for (seed, full) in example.read_stored().iter().take(devices) {
             let device = random_device(&example.device, *seed).expect("the example is good");
@@ -442,7 +449,7 @@ fn what_is_left_of(devices: [usize; 2]) {
             let left = corrected.left(&history, example.times(), &response, &course);
             let name = format!("{} {seed}", example.name);
             left.print(&name);
-            left.check(&name);
+            left.check(&name, limit);
         }
     }
 }
@@ -453,7 +460,9 @@ fn what_is_left_of(devices: [usize; 2]) {
 fn what_a_correction_leaves_after_each_event() {
     const AT_ONCE: usize = 4;
     const FIRST: u64 = 7001;
-    for ((example, nodes), devices) in Example::both().iter().zip(CHOSEN).zip([4, 2]) {
+    let cases = Example::both().into_iter().zip(CHOSEN).zip([4, 2]);
+    for (((example, nodes), devices), limit) in cases.zip(MOST_APART) {
+        let example = &example;
         let small = example.small();
         let events = Event::all(&example.device);
         let accepted = (FIRST..).filter_map(|seed| {
@@ -504,7 +513,7 @@ fn what_a_correction_leaves_after_each_event() {
             all.len()
         );
         for (name, left) in &all {
-            left.check(name);
+            left.check(name, limit);
         }
     }
 }
