@@ -10,7 +10,7 @@ use nalgebra::DVector;
 use thermo_vision_device::{Coupling, Device, NodeBody};
 use thermo_vision_graph::{CavitySurface, air_capacity, cavity_exchange};
 
-use crate::meshed::{FilmPlace, view};
+use crate::meshed::{FilmPlace, Skin, view};
 use crate::{FemError, MeshedDevice};
 
 /// Radiation is counted in `T⁴` divided by this number in K³. Near 300 K, its change is that of the temperature in kelvin.
@@ -65,19 +65,23 @@ pub(crate) struct Facing {
 impl Facing {
     /// The temperature of the air at a film.
     pub(crate) fn air(&self, film: &FilmPlace<'_>) -> f64 {
-        film.cavity.map_or(self.room, |cavity| self.airs[cavity])
+        film.skin
+            .cavity
+            .map_or(self.room, |cavity| self.airs[cavity])
     }
 
     /// The temperature that a surface radiates to.
     pub(crate) fn surroundings(&self, film: &FilmPlace<'_>) -> f64 {
-        film.radiator.map_or(self.room, |wall| self.radiant[wall])
+        film.skin
+            .radiator
+            .map_or(self.room, |wall| self.radiant[wall])
     }
 }
 
 /// The cavities of a device and their radiating walls, which are noted in `films`. A cavity without any wall in the mesh is left out like them.
 pub(crate) fn enclosures(
     device: &Device,
-    films: &mut [FilmPlace<'_>],
+    films: &mut [&mut Skin<'_>],
 ) -> Result<(Vec<Enclosure>, Vec<Radiator>), FemError> {
     let thermal = &device.manifest().thermal;
     let air = air_capacity(thermal.ambient.reference_temperature.value);
@@ -166,7 +170,7 @@ impl MeshedDevice<'_> {
         let mut slopes = vec![DVector::zeros(count); changes.len()];
         for (row, radiator) in self.radiators.iter().enumerate() {
             let film = &self.films[radiator.film];
-            let id = film.coupling.id();
+            let id = film.skin.coupling.id();
             let view = view(&self.mesh, "coupling", id, &film.surface)?;
             let value = |field: &[f64], point| {
                 view.value(field, point).map_err(|error| FemError::Surface {
@@ -195,9 +199,15 @@ impl MeshedDevice<'_> {
 
     /// The radiation that arrives at each radiator, if they emit this on average.
     pub(crate) fn arriving(&self, emitted: &[f64]) -> impl Iterator<Item = f64> {
-        self.radiators.iter().map(|radiator| {
-            let from = radiator.from.iter();
-            from.map(|&(wall, weight)| weight * emitted[wall]).sum()
-        })
+        let radiators = self.radiators.iter();
+        radiators.map(|radiator| radiator.arriving(emitted))
+    }
+}
+
+impl Radiator {
+    /// The radiation that arrives here, if the radiators emit this on average.
+    pub(crate) fn arriving(&self, emitted: &[f64]) -> f64 {
+        let from = self.from.iter();
+        from.map(|&(wall, weight)| weight * emitted[wall]).sum()
     }
 }

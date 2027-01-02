@@ -8,7 +8,7 @@ use thermo_vision_device::Film;
 use thermo_vision_graph::{Coefficient, Loads};
 
 use crate::cavity::{Facing, per_radiation, radiation_at, temperature_of};
-use crate::meshed::{FilmPlace, Law, view};
+use crate::meshed::{FilmPlace, Law, Skin, view};
 use crate::{FemError, MeshedDevice};
 
 /// Largest difference in kelvin between an unknown and the one that follows from the field. Each round squares it.
@@ -30,8 +30,8 @@ pub(crate) struct Field<'m> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FilmState {
     pub(crate) coefficient: f64,
-    per_kelvin: f64,
-    per_kelvin_of_ambient: f64,
+    pub(crate) per_kelvin: f64,
+    pub(crate) per_kelvin_of_ambient: f64,
 }
 
 /// A number that the solver takes as given and that follows from the unknowns: the coefficient of a film, the temperature of the air in a cavity, or
@@ -137,12 +137,12 @@ impl MeshedDevice<'_> {
             let facing = self.facing(&unknowns, loads.ambient_temperature);
             let films = self.films.iter().zip(&unknowns);
             let films = films
-                .map(|(film, &mean)| film.state(mean, facing.air(film)))
+                .map(|(film, &mean)| film.skin.state(mean, facing.air(film)))
                 .collect();
             let field = self.field(films, facing, loads)?;
             let difference = self.film_means(&field.temperatures) - &unknowns;
             change = difference.amax();
-            if change <= SETTLED || !self.films.iter().any(FilmPlace::depends_on_temperature) {
+            if change <= SETTLED || !self.depends_on_temperature() {
                 return Ok(field);
             }
             let influences = self.influences(&field, loads)?;
@@ -196,7 +196,7 @@ impl MeshedDevice<'_> {
         value: impl Fn(usize) -> f64,
     ) -> f64 {
         let walls = || self.enclosures[cavity].walls.iter();
-        let weight = |film: usize| self.films[film].area * field.films[film].coefficient;
+        let weight = |film: usize| self.films[film].skin.area * field.films[film].coefficient;
         let sum: f64 = walls().map(|&film| weight(film) * value(film)).sum();
         sum / walls().map(|&film| weight(film)).sum::<f64>()
     }
@@ -220,8 +220,8 @@ impl MeshedDevice<'_> {
         let of_room =
             |place: Option<usize>| Value::Uniform(if place.is_none() { ambient } else { 0.0 });
         let change = self.loads(
-            |film| of_room(film.cavity),
-            |film| of_room(film.radiator),
+            |film| of_room(film.skin.cavity),
+            |film| of_room(film.skin.radiator),
             &powers,
         );
         let mut change = field.respond(self, loads, &change)?;
@@ -256,7 +256,7 @@ impl MeshedDevice<'_> {
                 per_unknown: vec![(index, film.per_kelvin)],
                 per_kelvin_of_room: 0.0,
             };
-            match place.cavity {
+            match place.skin.cavity {
                 Some(cavity) => influence
                     .per_unknown
                     .push((self.air_row(cavity), film.per_kelvin_of_ambient)),
@@ -285,7 +285,7 @@ impl MeshedDevice<'_> {
         let one_if = |is: bool| Value::Uniform(if is { 1.0 } else { 0.0 });
         for cavity in 0..self.enclosures.len() {
             let change = self.loads(
-                |film| one_if(film.cavity == Some(cavity)),
+                |film| one_if(film.skin.cavity == Some(cavity)),
                 |_| none(),
                 &no_powers,
             );
@@ -299,7 +299,7 @@ impl MeshedDevice<'_> {
         for (index, radiator) in self.radiators.iter().enumerate() {
             let change = self.loads(
                 |_| none(),
-                |film| one_if(film.radiator == Some(index)),
+                |film| one_if(film.skin.radiator == Some(index)),
                 &no_powers,
             );
             let here = per_radiation(field.facing.radiant[index]);
@@ -376,12 +376,13 @@ impl MeshedDevice<'_> {
         let means = self.film_means(&field.temperatures);
         for (cavity, enclosure) in self.enclosures.iter().enumerate() {
             let row = self.air_row(cavity);
-            let conductance = |film: usize| self.films[film].area * field.films[film].coefficient;
+            let conductance =
+                |film: usize| self.films[film].skin.area * field.films[film].coefficient;
             let all: f64 = enclosure.walls.iter().map(|&film| conductance(film)).sum();
             for &film in &enclosure.walls {
                 let state = field.films[film];
                 let difference = means[film] - field.facing.airs[cavity];
-                let per_coefficient = self.films[film].area * difference / all;
+                let per_coefficient = self.films[film].skin.area * difference / all;
                 matrix[(row, film)] -= per_coefficient * state.per_kelvin;
                 matrix[(row, row)] -= per_coefficient * state.per_kelvin_of_ambient;
             }
@@ -416,6 +417,13 @@ impl MeshedDevice<'_> {
         Err(FemError::CavityNotCooled {
             cavity: self.enclosures[cavity].id.clone(),
         })
+    }
+
+    /// Whether the coefficient of any film follows the temperatures.
+    pub(crate) fn depends_on_temperature(&self) -> bool {
+        self.films
+            .iter()
+            .any(|film| film.skin.depends_on_temperature())
     }
 
     pub(crate) fn has_cavities(&self) -> bool {
@@ -465,8 +473,8 @@ impl FilmState {
     }
 }
 
-impl FilmPlace<'_> {
-    pub(crate) fn depends_on_temperature(&self) -> bool {
+impl Skin<'_> {
+    fn depends_on_temperature(&self) -> bool {
         matches!(self.law, Law::Film(Film::Natural { .. }))
     }
 
@@ -522,7 +530,7 @@ impl Lookup {
         place: &FilmPlace<'_>,
         field: &[f64],
     ) -> Result<Self, FemError> {
-        let (element, id) = ("coupling", place.coupling.id());
+        let (element, id) = ("coupling", place.skin.coupling.id());
         let view = view(&meshed.mesh, element, id, &place.surface)?;
         let value = |sample: &SurfaceSample| {
             let value = view.value(field, sample.point);

@@ -85,6 +85,13 @@ pub(crate) struct Motions {
     residuals: Vec<f64>,
 }
 
+/// The rigid motion of the face of a frame in the axes of the mesh, in radians and metres. The rotation is about the centre.
+pub(crate) struct FaceMotion {
+    pub(crate) centre: Vector3<f64>,
+    pub(crate) rotation: Vector3<f64>,
+    pub(crate) translation: Vector3<f64>,
+}
+
 impl<'m> MeshedModel<'m> {
     /// Computes the response of a device, with motions relative to the frame `datum`.
     ///
@@ -289,18 +296,35 @@ impl<'m> MeshedModel<'m> {
             temperature: Some(&temperature),
             ..Default::default()
         })?;
-        let mut absolute = Vec::with_capacity(self.poses.len());
+        let mut faces = Vec::with_capacity(self.poses.len());
         let mut residuals = Vec::with_capacity(self.poses.len());
-        for ((id, surface), pose) in self.meshed.frames.iter().zip(&self.poses) {
+        for (id, surface) in &self.meshed.frames {
             let fit = self.meshed.rigid_fit(id, surface, &displacement.values)?;
-            let rotation = Vector3::from(fit.rotation) / scale;
-            let from_centre = pose.translation.vector - Vector3::from(fit.centroid);
-            let translation = Vector3::from(fit.translation) / scale + rotation.cross(&from_centre);
-            // From the axes of the mesh into those of the frame.
-            let to_frame = pose.rotation.inverse();
-            absolute.push((to_frame * rotation, to_frame * translation));
+            faces.push(FaceMotion {
+                centre: fit.centroid.into(),
+                rotation: Vector3::from(fit.rotation) / scale,
+                translation: Vector3::from(fit.translation) / scale,
+            });
             residuals.push(fit.residual / scale);
         }
+        Ok(Motions {
+            relative: self.relative(&faces),
+            residuals,
+        })
+    }
+
+    /// Motions of the frames relative to the datum that follow from those of their faces.
+    pub(crate) fn relative(&self, faces: &[FaceMotion]) -> Vec<Vector6<f64>> {
+        let frames = faces.iter().zip(&self.poses);
+        let absolute: Vec<_> = frames
+            .map(|(face, pose)| {
+                let from_centre = pose.translation.vector - face.centre;
+                let translation = face.translation + face.rotation.cross(&from_centre);
+                // From the axes of the mesh into those of the frame.
+                let to_frame = pose.rotation.inverse();
+                (to_frame * face.rotation, to_frame * translation)
+            })
+            .collect();
         let (datum_rotation, datum_translation) = absolute[self.datum];
         let relative = absolute
             .iter()
@@ -321,16 +345,13 @@ impl<'m> MeshedModel<'m> {
                     translation.z,
                 )
             });
-        Ok(Motions {
-            relative: relative.collect(),
-            residuals,
-        })
+        relative.collect()
     }
 }
 
 impl MeshedDevice<'_> {
     /// The rigid motion of the face of a frame.
-    fn rigid_fit(
+    pub(crate) fn rigid_fit(
         &self,
         frame: &str,
         surface: &str,
@@ -354,7 +375,7 @@ impl MeshedDevice<'_> {
     }
 
     /// The elastic bodies, held at three nodes in six directions.
-    fn elasticity(&self) -> Result<ElasticModel, FemError> {
+    pub(crate) fn elasticity(&self) -> Result<ElasticModel, FemError> {
         let at = |name: &str| {
             let set = self.mesh.node_set(name);
             let node = set.expect("the nodes were named before").nodes()[0];
@@ -389,7 +410,7 @@ impl MeshedDevice<'_> {
     pub(crate) fn warnings(&self, field: &[f64], facing: &Facing, over_time: bool) -> Vec<Warning> {
         let of = |mean: &Mean| mean.of(field);
         let films = self.films.iter().flat_map(|film| {
-            Warning::of_coupling(film.coupling, &[of(&film.mean)], facing.air(film))
+            Warning::of_coupling(film.skin.coupling, &[of(&film.mean)], facing.air(film))
         });
         let joints = self.joints.iter().flat_map(|joint| {
             let [one, other] = &joint.sides;
@@ -407,7 +428,7 @@ impl MeshedDevice<'_> {
     /// The thermal model for given coefficients of the films.
     pub(crate) fn conduction(&self, films: impl Iterator<Item = f64>) -> ConductionModel {
         let places = self.films.iter();
-        let radiating = places.clone().filter(|film| film.emissivity > 0.0);
+        let radiating = places.clone().filter(|film| film.skin.emissivity > 0.0);
         ConductionModel {
             conductivities: self
                 .solids
@@ -419,7 +440,7 @@ impl MeshedDevice<'_> {
                 .map(|(place, film)| (place.surface.clone(), film))
                 .collect(),
             emissivities: radiating
-                .map(|film| (film.surface.clone(), film.emissivity))
+                .map(|film| (film.surface.clone(), film.skin.emissivity))
                 .collect(),
             conductances: self
                 .joints
@@ -458,7 +479,7 @@ impl MeshedDevice<'_> {
         surroundings: impl Fn(&FilmPlace<'_>) -> Value<'v>,
     ) -> ThermalLoads<'v> {
         let places = self.films.iter();
-        let radiating = places.clone().filter(|film| film.emissivity > 0.0);
+        let radiating = places.clone().filter(|film| film.skin.emissivity > 0.0);
         ThermalLoads {
             ambient: places
                 .map(|film| (film.surface.clone(), air(film)))

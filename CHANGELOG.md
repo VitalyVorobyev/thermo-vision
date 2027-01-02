@@ -8,6 +8,8 @@ file formats.
 - `warm-up` gives a 95 % interval for the error at each time and for the largest error on the way, and says which inputs cause them at which time. It has the option `--samples` of `budget`; `--samples 0` leaves the intervals out. On a mesh there are none. The [chapter on uncertainty](https://vitalyvorobyev.github.io/thermo-vision/uncertainty.html#over-time) explains them, and the page in the browser shows them as a band.
 - **The JSON of `warm-up` has another form**: what it had before is now in `warm_up`, beside `uncertainty`, as for a budget. `warm_up` has the new field `worst_point`. Its schema is `warm-up-report.json` instead of `warm-up.json`. `warmUp` of `thermo-vision-wasm` gives the same, and takes a sampling as its third argument.
 - New in the library: `WarmUpUncertainty`, `UncertainStep`, `WarmUpReport` and `WarmUp::worst_point`.
+- New in the library: `SmallModel`, made from a `MeshedModel` with `SmallOptions`. It gives the response, the settled state and the warm-up of a device with other values of its uncertain inputs in some hundredths of a second instead of minutes, each as an `Estimate`: the result and that of a rougher model, whose difference estimates the error. [How good it is](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#a-small-model-made-from-the-mesh). The program does not use it yet.
+- New: `FemError::OtherDevice`, `FemError::OutOfReach` and `FemError::NoFields`.
 
 ## [0.5.0] - 2027-01-01
 
