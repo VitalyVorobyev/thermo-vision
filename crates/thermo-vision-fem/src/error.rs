@@ -21,7 +21,7 @@ pub enum FemError {
     LinearElements,
     /// The map leaves out a joint that gives way, but its two parts touch in the mesh. They would be bonded there.
     #[error(
-        "the coupling `{coupling}` has the field `holds` and is left out, but its parts touch in the mesh and would be bonded; give it a surface"
+        "the coupling `{coupling}` has the field `holds` and is left out, but its parts touch in the mesh and would be bonded; give it a surface, or if they touch at another coupling, give that one its surface"
     )]
     JointLeftOut {
         /// Id of the coupling.
@@ -59,7 +59,7 @@ pub enum FemError {
     NothingToHold,
     /// Joints that slide leave a part free to move, so it has no place.
     #[error(
-        "nothing holds `{}` against the other parts, because these joints slide: `{}`; free are: {}; let another joint hold it, or describe one of these as a layer with a stiffness along the face, or as bonded, without `holds`", parts.join("`, `"), joints.join("`, `"), motions.join(", ")
+        "nothing holds `{}` against the other parts, because these joints slide: `{}`; free are: {}; parts that only slide on it may move along, so not each of these joints has to be a cause; let another joint hold it, or describe one of these as a layer with a stiffness along the face, or as bonded, without `holds`", parts.join("`, `"), joints.join("`, `"), motions.join(", ")
     )]
     LoosePart {
         /// Id of the part, or of several that bonds and layers keep together. Parts that slide on it may move with it.
@@ -70,7 +70,7 @@ pub enum FemError {
         motions: Vec<String>,
     },
     /// Flat faces that slide and meet at a small angle, such as the flanks of a shallow groove, look to the solver like the facets of a round seat in which a part can turn. It cannot
-    /// tell both apart below about 55 degrees between their normals, so it refuses the device, although flat faces can hold it.
+    /// tell both apart below about 55 degrees between their normals, so it refuses the device if nothing else prevents the turn, although flat faces can hold it.
     #[error(
         "the joints `{}` slide on faces that meet at less than about 55 degrees, like the facets of a round seat, and it is in doubt whether they hold `{}`: {}; describe one of them as a layer with a stiffness along the face", joints.join("`, `"), parts.join("`, `"), motions.join(", ")
     )]

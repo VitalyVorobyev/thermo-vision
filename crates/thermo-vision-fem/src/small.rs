@@ -99,7 +99,7 @@ pub struct Estimate<T> {
 /// differs in more than values.
 ///
 /// Tested against the whole mesh, for a frame that carries two cameras and for a housing with a hot board, each bonded and with two glued joints. For 60 devices of each, drawn at random
-/// and settled, the error of a measured depth was at most 0.26 % of its largest value over the warm-up. For 6 of these 239 devices it was larger than [`Estimate`] says, by up to a factor of 4.5. So
+/// and settled, the error of a measured depth was at most 0.26 % of its largest value over the warm-up. For 6 of these 239 devices it was larger than [`Estimate`] says, by up to a factor of 4.4. So
 /// the estimate shows the size of an error but does not cover every device.
 ///
 /// **Glue at the ends of its distribution is not computed well.** The stiffness of a layer is often known only to a factor, and 8.2 standard deviations are then a factor of hundreds

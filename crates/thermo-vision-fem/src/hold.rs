@@ -18,8 +18,8 @@ use crate::{FemError, MeshMap, MeshedDevice};
 ///
 /// It lies between two errors. A pressure closes the joint by a part of what it shortens a block as high as the face is wide, and that part is the inverse of this number. And the
 /// solver loses digits in proportion to it, because it compares the joint with the softest way in which the device can bend, and a slender flexure or a soft wall is far softer than a block.
-/// Over blocks, thin plates, shims, flexures down to 0.1 mm and walls of rubber, 10⁴ keeps both errors of the motions below 4 · 10⁻⁵. At 10⁵ the thinnest flexure is off by 8 · 10⁻⁴, and at
-/// 10⁶ the solver refuses some of these devices.
+/// Over blocks, thin plates, shims, walls of rubber and plates of 50 mm on flexures 40 mm long and down to 0.1 mm thick, 10⁴ keeps both errors of the motions below 10⁻⁴. At 10⁵ the thinnest flexure
+/// is off by 8 · 10⁻⁴, and at 10⁶ the solver refuses some of these devices. Longer flexures of this thickness are off by up to 5 · 10⁻⁴ or refused, whatever this number is: bonded ones lose digits too.
 pub(crate) const STIFF: f64 = 1e4;
 
 /// Largest angle in radians between the normal of a sliding face and that of its plane, and largest distance from the plane as a part of the size of the face.
@@ -54,7 +54,7 @@ pub(crate) struct Plane {
 
 /// Puts the nodes of sliding faces on their planes, which [`plane_of`] has found to be closer than `FLAT`.
 ///
-/// Facets that rounding has tilted would hold the parts along the face. That is little, but the solver takes it for a hold, and then a loose part is no error any more.
+/// Facets that rounding has tilted would hold the parts along the face. That is little, but more than soft glue elsewhere: a block on a floor was off by up to 1.6 % without this.
 pub(crate) fn flattened(mesh: &Mesh, planes: &[Plane]) -> Result<Mesh, FemError> {
     let mut data = data_of(mesh)?;
     for _ in 0..SWEEPS {
@@ -156,7 +156,7 @@ pub(crate) fn check_left_out(
 /// Checks that no two parts touch only along an edge or at a point, in a mesh that has been separated at its joints.
 ///
 /// They share the nodes there, which makes a hinge of no width. Its resistance to a turn is one of the elements, and becomes nothing if they get smaller. At a joint, every part has
-/// nodes of its own, so only edges outside of all joints count.
+/// nodes of its own, so only edges outside of all joints count. A part that touches itself along an edge is not found.
 pub(crate) fn check_edges(mesh: &Mesh, part_of: &BTreeMap<String, String>) -> Result<(), FemError> {
     let Elements::Tet10(all) = mesh.elements() else {
         return Ok(());
@@ -179,7 +179,6 @@ pub(crate) fn check_edges(mesh: &Mesh, part_of: &BTreeMap<String, String>) -> Re
         }
     }
     for (node, elements) in &elements_at {
-        // Regions that a chain of common faces at the node links to the first one.
         let faces_at = |element: usize| {
             let faces = TET10_FACES
                 .iter()
@@ -189,33 +188,37 @@ pub(crate) fn check_edges(mesh: &Mesh, part_of: &BTreeMap<String, String>) -> Re
                 face
             })
         };
-        let mut linked: BTreeSet<[usize; 6]> = faces_at(elements[0]).collect();
-        let mut others = elements[1..].to_vec();
-        loop {
-            let before = others.len();
-            others.retain(|&element| {
-                let touches = faces_at(element).any(|face| linked.contains(&face));
-                if touches {
-                    linked.extend(faces_at(element));
+        // Elements that a chain of common faces at the node links to each other, with their regions. The order of the elements does not matter.
+        let mut groups: Vec<(BTreeSet<[usize; 6]>, BTreeSet<usize>)> = Vec::new();
+        for &element in elements {
+            let mut faces: BTreeSet<_> = faces_at(element).collect();
+            let mut inside = BTreeSet::from([regions[element]]);
+            groups.retain(|(known, others)| {
+                let apart = known.is_disjoint(&faces);
+                if !apart {
+                    faces.extend(known);
+                    inside.extend(others);
                 }
-                !touches
+                apart
             });
-            if others.len() == before {
-                break;
-            }
+            groups.push((faces, inside));
         }
-        let one = regions[elements[0]];
-        if let Some(other) = others
-            .into_iter()
-            .map(|element| regions[element])
-            .find(|&other| other != one)
-        {
+        let pairs = groups.iter().enumerate().flat_map(|(at, (_, one))| {
+            let apart = groups[at + 1..]
+                .iter()
+                .filter(|(_, other)| one.is_disjoint(other));
+            apart.filter_map(|(_, other)| {
+                let [one, other] = [*one.first()?, *other.first()?];
+                Some([one.min(other), one.max(other)])
+            })
+        });
+        if let Some(pair) = pairs.min() {
             let part = |region: usize| {
                 let name = mesh.regions()[region].name();
                 part_of.get(name).map_or(name, String::as_str).to_owned()
             };
             return Err(FemError::CommonEdge {
-                parts: [part(one.min(other)), part(one.max(other))],
+                parts: pair.map(part),
                 at: mesh.nodes()[*node],
             });
         }

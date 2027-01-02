@@ -8,7 +8,7 @@ use common::bodies::{
 use common::pocket::{layer, sliding};
 use common::*;
 use serde_json::Value;
-use thermo_fem::mesh::{Mesh, Triangles};
+use thermo_fem::mesh::{Elements, Mesh, Triangles};
 use thermo_vision_fem::{FemError, MeshedDevice};
 
 /// The same for all parts, unless a test says otherwise.
@@ -609,7 +609,8 @@ fn a_mesh_with_few_digits() {
     let apart = (6..12).map(|i| (found[i] - exact[i]).abs() * if i < 9 { 0.02 } else { 1.0 });
     let apart = apart.fold(0.0, f64::max) / size;
     println!("{apart:.1e}");
-    assert!(apart < 2e-3);
+    // Without putting the nodes on the plane, it is a thousand times more.
+    assert!(apart < 1e-5);
     // Ten times worse is no flat face any more.
     let bent = on_a_floor(true).shaken(10.0 * off).motions().unwrap_err();
     assert!(matches!(bent, FemError::SlidesOnCurve { .. }), "{bent}");
@@ -647,4 +648,82 @@ fn on_a_flat_plate(count: usize) -> Case {
         )],
         &[("low", Plane("below", 2, 0.0, LOW, HIGH))],
     )
+}
+
+/// A cap is bonded to one of two arms of a part, and both arms touch along a vertical edge. That the cap also has this edge in common with the other arm says nothing, whatever
+/// element comes first in the file.
+#[test]
+fn a_cap_at_an_edge_of_one_part() {
+    let x = steps(0.0, 0.02, 2);
+    let high = [0.01 + NEAR, 0.01 + NEAR, 1.0];
+    let build = || {
+        let under = Plane("under", 2, 0.0, [0.01 - NEAR, 0.01 - NEAR, -1.0], HIGH);
+        assembly(
+            [&x, &x, &[-0.01, -0.005, 0.0, 0.01]],
+            &[
+                body("lid", 70e9, &[(LOW, [1.0, 1.0, -0.005])]),
+                body(
+                    "arm",
+                    STEEL,
+                    &[
+                        (LOW, [1.0, 1.0, 0.0]),
+                        ([-1.0, -1.0, 0.0], [0.01, 0.01, 1.0]),
+                    ],
+                ),
+                body("cap", 70e9, &[([0.01, 0.01, 0.0], HIGH)]),
+            ],
+            &[
+                contact(
+                    ["lid", "arm"],
+                    Plane("lid", 2, -0.005, LOW, HIGH),
+                    Some(layer(1e13, 1e12)),
+                ),
+                Contact {
+                    left_out: true,
+                    ..contact(["cap", "arm"], under, None)
+                },
+            ],
+            &[
+                ("lid", Plane("below", 2, -0.01, LOW, HIGH)),
+                ("arm", Plane("top", 2, 0.01, LOW, high)),
+            ],
+        )
+    };
+    for arm_first in [false, true] {
+        let mut case = build();
+        let Elements::Tet10(all) = &mut case.data.elements else {
+            unreachable!()
+        };
+        let nodes = &case.data.nodes;
+        let mean = |element: &[usize; 10], axis: usize| {
+            element[..4]
+                .iter()
+                .map(|&node| nodes[node][axis])
+                .sum::<f64>()
+                / 4.0
+        };
+        // Half of the block above the corner belongs to the arm.
+        let beside = |element: &[usize; 10]| {
+            let [x, y, z] = [0, 1, 2].map(|axis| mean(element, axis));
+            x > 0.01 && y > 0.01 && z > 0.0 && x > y
+        };
+        let (of_arm, others): (Vec<usize>, Vec<usize>) =
+            (0..all.len()).partition(|&element| beside(&all[element]));
+        let order = if arm_first {
+            [of_arm.clone(), others].concat()
+        } else {
+            [others, of_arm.clone()].concat()
+        };
+        for (name, elements) in &mut case.data.regions {
+            elements.retain(|element| !of_arm.contains(element));
+            if name == "arm" {
+                elements.extend(&of_arm);
+            }
+            for element in elements {
+                *element = order.iter().position(|old| old == element).unwrap();
+            }
+        }
+        *all = order.iter().map(|&old| all[old]).collect();
+        case.motions().unwrap();
+    }
 }
