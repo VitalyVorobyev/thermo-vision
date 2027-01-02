@@ -9,6 +9,7 @@ file formats.
 - The device manifest has version 4. Versions 1 to 3 are still read, but the new field is refused in them.
 - New in the library: `Hold`, `Coupling::holds`, the field `holds` of `Coupling::Contact` and `Coupling::Conductance`, `Problem::HoldsNothing` and `Warning::HoldNotUsed`. A `match` or a coupling that is written out needs the new name.
 - The library and the program use thermo-fem 0.4. The results of the examples are the same to the last digit. `FemError::OtherStart` is gone, because the solver now takes the temperature of each node to start from. Errors of thermo-fem inside `FemError` have the types of that version.
+- Fixed in the library: whoever computed several `MeshedModel` with `rayon` had far more of them in memory at the same time than there are threads. Now each thread has one. The program already limited its devices on the mesh.
 
 ## [0.6.0] - 2027-01-02
 
