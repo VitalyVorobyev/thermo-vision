@@ -81,7 +81,7 @@
       "type": "object"
     },
     "FastModelCheck": {
-      "description": "How good the fast model of an interval is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels.\nOver time, they are the largest ones of all times and the settled state. No interval contains them.",
+      "description": "How good the fast model of a report is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels, and the largest\nones of all intervals in the report: for a budget, that of the full model and those of the loads; over time, those of all times, of the settled state and of the\nlargest error. No interval contains them.",
       "properties": {
         "checked": {
           "description": "Number of random devices for which both models were compared. They are not among the samples.",
@@ -89,12 +89,12 @@
           "type": "integer"
         },
         "doubtful": {
-          "description": "True if the intervals deserve no trust without a closer look. This is so if one of these holds:\n\n- One of the errors above exceeds 0.05 of the width of the interval of its number, over time of the widest one. An interval at a single\n  time can be much narrower, so compare it with the errors.\n- Only one of the two models has a result for some device.\n- No device was checked.",
+          "description": "True if the intervals deserve no trust without a closer look. This is so if one of these holds:\n\n- One of the errors above exceeds 0.05 of the width of the interval of its number, and 10 nm or 1e-5 pixels. Among the times of a warm-up and among the\n  loads of a budget, the widest interval is the measure. The others can be much narrower, so compare them with the errors.\n- Only one of the two models has a result for some device.\n- No device was checked.",
           "type": "boolean"
         },
         "estimate": {
           "$ref": "#/$defs/StereoBias",
-          "description": "What the fast model estimates as its own error, for the samples: 97.5 % of them have a smaller one. What is beyond cannot move an end of\nan interval far."
+          "description": "How far the ends of the intervals move if the rougher version of the fast model computes the same samples. This is an estimate of the error of these\nends. It also sees errors that only few devices have, which the checked ones would miss."
         },
         "failed": {
           "description": "Number of further random devices for which only one of the two models has a result.",
@@ -102,7 +102,7 @@
           "type": "integer"
         },
         "first_failure": {
-          "description": "What went wrong in the first of them.",
+          "description": "What went wrong in the first of them, as the model said it.",
           "type": [
             "string",
             "null"

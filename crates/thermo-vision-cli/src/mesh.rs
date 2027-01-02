@@ -263,7 +263,8 @@ impl OnMesh {
         found: std::result::Result<Estimate<T>, FemError>,
         progress: &Progress,
     ) -> std::result::Result<[T; 2], StudyError> {
-        let Estimate { best, rough } = found.map_err(|error| self.other_model(&error))?;
+        let Estimate { best, rough } =
+            found.map_err(|error| self.other_model(&format!("small model: {error}")))?;
         progress.by_small_model();
         Ok([best, rough])
     }

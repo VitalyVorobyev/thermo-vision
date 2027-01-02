@@ -268,27 +268,27 @@ Pieces and steps grow as the device settles, so a week of the closed frame takes
 An [interval](uncertainty.md#what-the-library-does) needs about 1000 random devices. On a mesh, each of them takes from one second to some minutes. So the program makes a [small model](#a-small-model-made-from-the-mesh) from the mesh, which takes seconds, and computes all random devices with it, each in some
 hundredths of a second. Nothing is interpolated between devices, and the shares of the inputs come from the small model too. The nominal numbers are still those of the whole mesh.
 
-The small model is not exact. So the report, in the JSON as `fast_model`, says how far it is off at the point of the interval:
+The small model is not exact. So the report, in the JSON as `fast_model`, says how far it is off at the point of the interval. Each error is the largest one of all intervals in the report, also of those for each load of a budget and for the largest error of a warm-up:
 
 | Number | What it is |
 |---|---|
 | `nominal_difference` | small model against whole mesh, for the nominal device. The intervals are shifted by this against the nominal numbers |
 | `largest_difference` | the same for random devices that are not among the samples: 8 for a budget, 4 for a warm-up, where each takes longer |
-| `estimate` | the error that the small model estimates for itself. 97.5 % of the samples have a smaller one. The few that are worse cannot move an end of an interval far, because 2.5 % of the samples lie beyond it anyway |
-| `failed` | random devices for which only one of the two has a result |
+| `estimate` | how far the ends of the intervals move if the rougher answer of the small model is taken for each sample. It also sees an error that only the few devices near an end have. The random devices above would miss that |
+| `failed` | random devices for which only one of the two has a result. The reason says `small model` if that is the one without |
 
-**The rule.** The report is `doubtful`, and the program warns, if one of the three errors exceeds 5 % of the width of the interval, along any axis or in the image. Or if only one of the two has a result for some device, or if nothing could be compared. Over time, the widest interval is the measure, because a device that starts
-in the state of its calibration has an interval without a width there. So an interval at a single time can be too narrow for the error of the small model without a warning: compare it with the differences, which the program prints in micrometres.
+**The rule.** The report is `doubtful`, and the program warns, if one of the three errors exceeds 5 % of the width of its interval, along any axis or in the image. Errors below 10 nm or 0.00001 pixels do not count. The program also warns if only one of the two has a result for some device, or if nothing could be compared. Among the times of a warm-up, the widest interval is the measure, because a device that starts
+in the state of its calibration has an interval without a width there. The same holds among the loads of a budget. So an interval at a single time or for a single load can be too narrow for the error of the small model without a warning: compare it with the differences, which the program prints in micrometres.
 
 For the examples, along z (*computed here*):
 
-| | Interval of the settled device | Difference at most | Estimate |
+| | Interval of the settled device | Difference at most | Estimate for the ends |
 |---|---|---|---|
-| Closed frame, budget | +1096 to +1785 µm | 0.01 µm | 0.1 µm |
+| Closed frame, budget | +1096 to +1785 µm | 0.01 µm | 0.03 µm |
 | The same, warm-up | | 0.05 µm | 0.1 µm |
 | [Camera box](#try-it-parts-from-public-files), budget | −2810 to −1154 µm | 0.1 µm | 0.4 µm |
-| [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.1 µm | 1.0 µm |
-| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 3.1 µm |
+| [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.1 µm | 0.6 µm |
+| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 1.6 µm |
 
 **Against the whole mesh.** For a direct test, both models computed the same random devices: 159 of the closed frame at eight times of its warm-up, the settled state among them, and 158 of the closed housing when settled. The ends of the intervals from both differ by at most 0.02 % and 0.03 % of the width, and the error of a single
 device by at most 0.02 % and 0.2 % (*computed here*). For the closed housing over time, there are only the few devices of the table, because each takes minutes.

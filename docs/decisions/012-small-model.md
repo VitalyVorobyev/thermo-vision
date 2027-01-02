@@ -43,7 +43,7 @@ Error of the depth over a warm-up of two hours and in the settled state, at 125 
 
 **Rejected.**
 
-- **Parabolas over each input**, as the interval of a settled device uses: 0.6 % and 2.5 % on the frame (55 solutions), 3.4 % and 21 % on the housing (131 solutions, from the small model in place of the full one). The effects of contacts and films do not add up.
+- **Parabolas over each input**, as the interval of a settled device used before: 0.6 % and 2.5 % on the frame (55 solutions), 3.4 % and 21 % on the housing (131 solutions, from the small model in place of the full one). The effects of contacts and films do not add up.
 - **Fields from full warm-ups:** slower and not better, see the table.
 - **Film coefficients by a bilinear form** (`hernandez-becerro-2020`): its size grows with the number of films.
 - **Bounds from the residual:** rigorous for linear problems only, and one to two orders too large there (`haasdonk-2008`).

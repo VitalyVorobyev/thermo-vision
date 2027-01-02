@@ -151,10 +151,10 @@ impl WarmUpUncertainty {
         };
         let nominal = at(device, &models.nominal, None).map_err(no_nominal)?;
         let point = Some(nominal.points[nominal.worst_point]);
-        // At each time and in the settled state.
-        let states = nominal.steps.len() + 1;
+        // At each time, in the settled state, and the largest one.
+        let kinds = [nominal.steps.len(), 1, 1];
         let (uncertainty, check) =
-            models.propagate(device, sampling, states, |device, answer| {
+            models.propagate(device, sampling, &kinds, |device, answer| {
                 Ok(numbers(&at(device, answer, point)?))
             })?;
         Ok(Self::of_numbers(

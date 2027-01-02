@@ -512,8 +512,9 @@ point: [number, number, number]
 sampling: Sampling
 }
 /**
- * How good the fast model of an interval is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels.
- * Over time, they are the largest ones of all times and the settled state. No interval contains them.
+ * How good the fast model of a report is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels, and the largest
+ * ones of all intervals in the report: for a budget, that of the full model and those of the loads; over time, those of all times, of the settled state and of the
+ * largest error. No interval contains them.
  */
 export interface FastModelCheck {
 /**
@@ -523,8 +524,8 @@ checked: number
 /**
  * True if the intervals deserve no trust without a closer look. This is so if one of these holds:
  * 
- * - One of the errors above exceeds 0.05 of the width of the interval of its number, over time of the widest one. An interval at a single
- *   time can be much narrower, so compare it with the errors.
+ * - One of the errors above exceeds 0.05 of the width of the interval of its number, and 10 nm or 1e-5 pixels. Among the times of a warm-up and among the
+ *   loads of a budget, the widest interval is the measure. The others can be much narrower, so compare them with the errors.
  * - Only one of the two models has a result for some device.
  * - No device was checked.
  */
@@ -535,7 +536,7 @@ estimate: StereoBias
  */
 failed: number
 /**
- * What went wrong in the first of them.
+ * What went wrong in the first of them, as the model said it.
  */
 first_failure: (string | null)
 largest_difference: StereoBias

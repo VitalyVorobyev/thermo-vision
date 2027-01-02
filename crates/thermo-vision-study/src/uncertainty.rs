@@ -159,10 +159,12 @@ impl BudgetUncertainty {
         };
         let nominal = at(device, &models.nominal, None).map_err(no_nominal)?;
         let point = Some(worst_point(&nominal));
-        // The first bias is that of the full model.
-        let (uncertainty, check) = models.propagate(device, sampling, 1, |device, answer| {
-            Ok(numbers(&at(device, answer, point)?, &nominal))
-        })?;
+        // The bias of the full model, then those of the loads.
+        let kinds = [1, nominal.loads.len()];
+        let (uncertainty, check) =
+            models.propagate(device, sampling, &kinds, |device, answer| {
+                Ok(numbers(&at(device, answer, point)?, &nominal))
+            })?;
         Ok(Self::of_numbers(
             scenario,
             &nominal,

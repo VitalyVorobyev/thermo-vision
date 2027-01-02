@@ -441,7 +441,10 @@ fn causes(uncertainty: &BudgetUncertainty, assumed: &[AssumedInput], axis: Axis)
     );
     text += &failures(uncertainty.failed, uncertainty.first_failure.as_deref());
     if let Some(found) = &uncertainty.fast_model {
-        text += &small_model(found, width(number), axis, false);
+        let loads = uncertainty.loads.iter().map(|load| &load.bias);
+        let all = loads.chain([&uncertainty.full]);
+        let widths = all.map(|bias| width(&bias.position[axis as usize]));
+        text += &small_model(found, widths.fold(0.0, f64::max), axis, "interval");
     }
     text += "\nThe interval is only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that the\n\
              model does not have are not in it. All other numbers are for the nominal values of the device.\n";
@@ -562,7 +565,7 @@ fn causes_over_time(
         let states = uncertainty.steps.iter().map(|step| &step.bias);
         let states = states.chain([&uncertainty.settled]);
         let widths = states.map(|bias| width(&bias.position[axis as usize]));
-        text += &small_model(found, widths.fold(0.0, f64::max), axis, true);
+        text += &small_model(found, widths.fold(0.0, f64::max), axis, "intervals");
     }
     text += "\nEach interval is about one time. Fewer devices stay inside of all intervals the whole time.\n\
              The intervals are only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that\n\
@@ -571,25 +574,23 @@ fn causes_over_time(
 }
 
 /// How the random devices of an interval were computed on a mesh, and how good that is. `widest` is the width of the widest interval along the axis.
-fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, over_time: bool) -> String {
+fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, what: &str) -> String {
     let size = |bias: &StereoBias| match bias.position[axis as usize] * 1e6 {
         error if error < 0.05 => "less than 0.1 µm".to_owned(),
         error => format!("up to {error:.1} µm"),
     };
-    let (interval, width) = if over_time {
-        ("intervals", "width of the widest interval")
-    } else {
-        ("interval", "width of the interval")
-    };
     let mut text = format!(
-        "\nA small model made from the mesh computed the random devices. By its own estimate, its error is {} for 97.5 %\n\
-         of them.",
+        "\nA small model made from the mesh computed the random devices. By its own estimate, its error moves the ends of\n\
+         all intervals here by {}.",
         size(&found.estimate)
     );
     if found.checked > 0 {
         let error = found.largest_difference.position[axis as usize];
         let part = if widest > 0.0 {
-            format!(", {:.1} % of the {width}", 100.0 * error / widest)
+            format!(
+                ", {:.1} % of the width of the widest interval",
+                100.0 * error / widest
+            )
         } else {
             String::new()
         };
@@ -610,10 +611,10 @@ fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, over_time: bool)
         );
     }
     text + &match (found.doubtful, found.failed > 0 || found.checked == 0) {
-        (true, true) => format!("\nSo do not rely on the {interval}."),
+        (true, true) => format!("\nSo do not rely on the {what}."),
         (true, false) => format!(
-            "\nCareful: one of these errors, here or along another axis, exceeds 5 % of the {width}.\n\
-             So the ends of the {interval} are only an estimate."
+            "\nCareful: one of these errors, here or along another axis, exceeds 5 % of the width of its interval.\n\
+             So the ends of the {what} are only an estimate."
         ),
         (false, _) => String::new(),
     }
@@ -898,6 +899,10 @@ mod tests {
 
     /// What is said about a fast model whose lenses move too far by `shift`, in metres, and about a slow one that has no result.
     fn said(shift: f64, fails: bool) -> String {
+        small_model(&check_of(shift, fails), 1e-4, Axis::Z, "interval")
+    }
+
+    fn check_of(shift: f64, fails: bool) -> FastModelCheck {
         let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
         let scenario = include_str!("../../../examples/stereo-rig-warm-room.json");
         let scenario = Scenario::from_json(scenario).unwrap();
@@ -932,20 +937,31 @@ mod tests {
             seed: 1,
         };
         let found = BudgetUncertainty::of_models(&device, &scenario, sampling, &models).unwrap();
-        small_model(&found.fast_model.unwrap(), 1e-4, Axis::Z, false)
+        found.fast_model.unwrap()
     }
 
     #[test]
     fn how_good_a_small_model_is() {
         let good = said(0.0, false);
         assert!(good.ends_with(
-            " For 2 others, it differed from the whole mesh by less than 0.1 µm, 0.0 % of the width of the interval,\n\
+            " For 2 others, it differed from the whole mesh by less than 0.1 µm, 0.0 % of the width of the widest interval,\n\
              and for the nominal one by less than 0.1 µm."
         ), "{good}");
         let bad = said(1e-5, false);
         assert!(
             bad.contains(" by up to ") && bad.contains("\nCareful: one of these errors"),
             "{bad}"
+        );
+        let mut check = check_of(0.0, false);
+        check.estimate.position.z = 1e-6;
+        check.largest_difference.position.z = 2e-6;
+        check.nominal_difference.position.z = 3e-6;
+        let each = small_model(&check, 1e-4, Axis::Z, "interval");
+        assert_eq!(
+            each,
+            "\nA small model made from the mesh computed the random devices. By its own estimate, its error moves the ends of\n\
+             all intervals here by up to 1.0 µm. For 2 others, it differed from the whole mesh by up to 2.0 µm, 2.0 % of the width of the widest interval,\n\
+             and for the nominal one by up to 3.0 µm."
         );
         let failed = said(0.0, true);
         assert!(failed.ends_with(

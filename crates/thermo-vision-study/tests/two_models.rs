@@ -245,6 +245,143 @@ fn power(of: &Device) -> f64 {
     (power.value - nominal.value) / (nominal.range[1] - nominal.value)
 }
 
+/// What a check says about a fast model that displaces the cameras along z by this part of the width of the interval, in its better and its rougher answer.
+fn check_of(
+    checks: u32,
+    [best, rough]: [&(dyn Fn(f64) -> f64 + Sync); 2],
+) -> (FastModelCheck, f64) {
+    let scenario = on_the_bar(WARM_ROOM);
+    let exact = BudgetUncertainty::new(&device(), &scenario, FEW).unwrap();
+    let whole = width(&exact.full, 2);
+    let fast = |device: &Device, it: Settled| {
+        let by = |part: f64| Vector3::new(0.0, 0.0, part * whole);
+        let power = power(device);
+        Ok([
+            shifted(it.clone(), by(best(power))),
+            shifted(it, by(rough(power))),
+        ])
+    };
+    let found = budget(&scenario, 4, checks, fast, |_, it| Ok(it)).unwrap();
+    (found.fast_model.unwrap(), whole)
+}
+
+/// An error of the nominal device alone, of the random devices alone, and one that the largest of them has. Each is seen where it belongs, and is enough for a doubt.
+#[test]
+fn each_difference_counts() {
+    let none = |_: f64| 0.0;
+    let nominal = |power: f64| if power == 0.0 { 0.06 } else { 0.0 };
+    let (check, _) = check_of(4, [&nominal, &nominal]);
+    let [of_nominal, random, estimate] = differences(&check).map(|four| four[2]);
+    assert!(
+        of_nominal > 0.0 && random < 1e-12 && estimate < 1e-12,
+        "{check:?}"
+    );
+    assert!(check.doubtful);
+
+    // A rougher version with the same error has no estimate of it.
+    let random = |power: f64| if power == 0.0 { 0.0 } else { 0.06 };
+    let (check, _) = check_of(4, [&random, &random]);
+    let [of_nominal, random, estimate] = differences(&check).map(|four| four[2]);
+    assert!(
+        of_nominal < 1e-12 && random > 0.0 && estimate < 1e-12,
+        "{check:?}"
+    );
+    assert!(check.doubtful);
+
+    let (check, _) = check_of(4, [&none, &none]);
+    assert!(!check.doubtful);
+
+    // More devices can only make the largest difference larger.
+    let proportional = |power: f64| 1e-3 * (3.0 - power.abs());
+    let largest: Vec<f64> = (1..=8)
+        .map(|checks| {
+            let (check, _) = check_of(checks, [&proportional, &proportional]);
+            check.largest_difference.position.z
+        })
+        .collect();
+    println!("{largest:?}");
+    assert!(largest.is_sorted() && largest[7] > 1.01 * largest[0]);
+}
+
+/// An error that only the few devices with the most or the least power have can move the end of the interval on their side. A few random devices miss it, but the
+/// rougher version of the model does not have it.
+#[test]
+fn an_error_of_few_devices() {
+    for side in [1.0, -1.0] {
+        let few = |power: f64| if side * power > 1.05 { side } else { 0.0 };
+        let (check, whole) = check_of(4, [&few, &|_| 0.0]);
+        println!("{:.3}", check.estimate.position.z / whole);
+        assert_eq!(check.largest_difference.position.z, 0.0);
+        assert!(check.estimate.position.z > 0.05 * whole && check.doubtful);
+    }
+}
+
+/// The contribution of each load has an interval too, and the response behind it is not that of the full model.
+#[test]
+fn a_wrong_response() {
+    let scenario = on_the_bar(WARM_ROOM);
+    let exact = BudgetUncertainty::new(&device(), &scenario, FEW).unwrap();
+    let fast = |_: &Device, (mut response, full): Settled| {
+        response.steady.motions *= 3.0;
+        Ok(twice((response, full)))
+    };
+    let mut found = budget(&scenario, 4, 4, fast, |_, it| Ok(it)).unwrap();
+    let check = found.fast_model.take().unwrap();
+    assert_eq!(found.full, exact.full);
+    assert_ne!(found.loads, exact.loads);
+    let [nominal, random, _] = differences(&check);
+    assert!(nominal[2] > 0.0 && random[2] > 0.0 && check.doubtful);
+}
+
+/// The settled state is that of the calibration here, so its interval has no width, whatever those of the times are. A clear error there is enough for a doubt.
+#[test]
+fn a_wrong_settled_state() {
+    let scenario = on_the_bar(SWITCHED_ON);
+    let exact = WarmUpUncertainty::new(&device(), &scenario, FEW, at_once(4)).unwrap();
+    let widest = width(&exact.steps[0].bias, 2);
+    assert!(widest > 4e-4 && width(&exact.settled, 2) < 1e-12);
+    for (error, doubtful) in [(5e-9, false), (1e-6, true)] {
+        let error = Vector3::new(0.0, 0.0, error);
+        let fast = |(response, full, course): Course| {
+            let (response, full) = shifted((response, full), error);
+            twice((response, full, course))
+        };
+        let found = warm_up(&scenario, 4, fast);
+        assert_eq!(found.steps, exact.steps);
+        let check = found.fast_model.unwrap();
+        let [nominal, random, _] = differences(&check);
+        assert_shift(nominal, error);
+        assert_shift(random, error);
+        assert_eq!(check.doubtful, doubtful, "{check:?}");
+    }
+}
+
+/// The largest error on the way has an interval of its own. It is a little narrower here than the widest of the others, so there are errors that are clear only
+/// next to it.
+#[test]
+fn an_error_of_the_largest() {
+    let scenario = on_the_bar(SWITCHED_ON);
+    let exact = WarmUpUncertainty::new(&device(), &scenario, FEW, at_once(4)).unwrap();
+    // The device has its largest error at the beginning.
+    let widest = width(&exact.steps[0].bias, 2);
+    for (part, doubtful) in [(0.045, false), (0.049, true)] {
+        let error = Vector3::new(0.0, 0.0, part * widest);
+        let fast = |(response, full, mut course): Course| {
+            shift(&response.frame_ids, &mut course.motions[0], error);
+            twice((response, full, course))
+        };
+        let found = warm_up(&scenario, 4, fast);
+        // The error changes the largest one of each device by a different amount, and so the width too.
+        let [largest, widest] = [&found.largest, &found.steps[0].bias].map(|bias| width(bias, 2));
+        let check = found.fast_model.unwrap();
+        let error = check.largest_difference.position.z;
+        println!("{:.5} {:.5}", error / largest, error / widest);
+        assert!(error < 0.05 * widest);
+        assert_eq!(error > 0.05 * largest, doubtful);
+        assert_eq!(check.doubtful, doubtful, "{check:?}");
+    }
+}
+
 fn no_solution() -> StudyError {
     StudyError::OtherModel {
         what: "no solution".to_owned(),
