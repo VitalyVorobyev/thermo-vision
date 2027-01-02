@@ -2,8 +2,12 @@
 
 mod common;
 
-use common::row::{BOTH, ONE_TEMPERATURE, WIDTH, area_of, body, many_walls, row, skin, stored_by};
+use common::pocket::pocket;
+use common::row::{
+    BOTH, DENSITY, HEAT, ONE_TEMPERATURE, WIDTH, area_of, body, many_walls, row, skin, stored_by,
+};
 use common::*;
+use serde_json::json;
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::{Device, Manifest};
 use thermo_vision_fem::{
@@ -11,6 +15,7 @@ use thermo_vision_fem::{
 };
 use thermo_vision_graph::{LoadPoint, Loads};
 
+/// The datum is the frame `rig`.
 fn small(case: &(Device, MeshMap, Mesh), options: SmallOptions) -> SmallModel {
     let meshed = MeshedDevice::new(&case.0, &case.1, &case.2).expect("the device is good");
     let model = MeshedModel::new(&meshed, "rig").expect("the device is good");
@@ -175,25 +180,55 @@ fn changed(device: &Device, change: impl FnOnce(&mut Manifest)) -> Device {
     Device::new(manifest).expect("the device is good")
 }
 
+/// Every value at 0.3 of the way to the upper end of its range.
+fn towards_the_end(device: &Device) -> Device {
+    changed(device, |manifest| {
+        for quantity in manifest.quantities_mut() {
+            quantity.value += 0.3 * (quantity.range[1] - quantity.value);
+        }
+    })
+}
+
 /// The same numbers to the last bit, however many threads make the model, and others for another seed.
 #[test]
 fn threads_change_nothing() {
-    let case = uncertain();
-    let with = |threads: usize, seed: u64| {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
-        let options = SmallOptions {
-            seed,
-            ..SmallOptions::default()
-        };
-        let small = pool.build().unwrap().install(|| small(&case, options));
-        let history = [point(0.0, ROOM, &[0.0, 0.0]), point(0.0, ROOM, &[2.0, 0.0])];
-        let found = small.over_time(&case.0, &history[1].loads, &history, &[5.0, 500.0]);
-        found.unwrap()
+    let glue = |value: f64| {
+        let mut stiffness = exact(value);
+        stiffness["range"] = json!([value / 10.0, value * 10.0]);
+        stiffness["distribution"] = json!("lognormal");
+        stiffness
     };
-    let one = with(1, 7);
-    assert_eq!(one, with(3, 7));
-    assert_eq!(one, with(8, 7));
-    assert_ne!(one, with(3, 8));
+    let glue = json!({ "kind": "layer", "normal": glue(1e13), "tangential": glue(1e11) });
+    let (glued, map, mesh) = pocket(Some(&glue), true);
+    let glued = changed(&glued, |manifest| {
+        for material in &mut manifest.materials {
+            let quantity = |value| serde_json::from_value(exact(value)).expect("it is a quantity");
+            (material.density, material.specific_heat) = (quantity(DENSITY), quantity(HEAT));
+        }
+    });
+    for case in [uncertain(), (glued, map, mesh)] {
+        // The device of the mesh itself has its own elastic states, whatever the seed.
+        let other = towards_the_end(&case.0);
+        let with = |threads: usize, seed: u64| {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+            let options = SmallOptions {
+                seed,
+                ..SmallOptions::default()
+            };
+            let small = pool.build().unwrap().install(|| small(&case, options));
+            let mut powers = Loads::reference(&case.0).source_powers;
+            powers.fill(0.0);
+            let off = point(0.0, ROOM, &powers);
+            powers[0] = 2.0;
+            let history = [off, point(0.0, ROOM, &powers)];
+            let found = small.over_time(&other, &history[1].loads, &history, &[5.0, 500.0]);
+            found.unwrap()
+        };
+        let one = with(1, 7);
+        assert_eq!(one, with(3, 7));
+        assert_eq!(one, with(8, 7));
+        assert_ne!(one, with(3, 8));
+    }
 }
 
 /// A device that answers several questions gives the same numbers as one call for each.
@@ -201,11 +236,7 @@ fn threads_change_nothing() {
 fn several_questions_about_a_device() {
     let case = uncertain();
     let small = small(&case, SmallOptions::default());
-    let other = changed(&case.0, |manifest| {
-        for quantity in manifest.quantities_mut() {
-            quantity.value += 0.3 * (quantity.range[1] - quantity.value);
-        }
-    });
+    let other = towards_the_end(&case.0);
     let device = small.device(&other).unwrap();
     let loads = Loads::reference(&other);
     let times = [0.0, 20.0, 300.0];

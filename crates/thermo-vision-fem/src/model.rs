@@ -15,9 +15,9 @@ use crate::state::Field;
 use crate::{FemError, MeshedDevice, Place};
 
 /// Any temperature at which all parts fit together. Only differences from it deform the device.
-const STRESS_FREE: f64 = 300.0;
+pub(crate) const STRESS_FREE: f64 = 300.0;
 /// The largest difference from it in the solution, in kelvin. Every change is scaled to it and the motion back.
-const LARGEST_CHANGE: f64 = 100.0;
+pub(crate) const LARGEST_CHANGE: f64 = 100.0;
 
 /// Memory in bytes besides the factorized elastic problem and the half of it that is needed on the way: matrices, mesh and temperatures.
 const MEMORY_PER_NODE: usize = 16_000;
@@ -39,6 +39,9 @@ const MEMORY_PER_NODE: usize = 16_000;
 ///   need a place in it, or none: then the cavity is left out.
 /// - **Deformation.** Linear elasticity. Parts that share a face are bonded there, also at joints for heat. Three nodes hold the
 ///   device without a force, so nothing outside deforms it.
+/// - **Joints that give way**, where a coupling [says so](thermo_vision_device::Hold): a layer with a stiffness per area along the normal and along the faces, or faces that
+///   stay together and slide. They pull as they push, so a gap does not open, and nothing holds or slips by friction. A sliding face has to be flat, because the
+///   facets of a curved one would hold what can turn. A part that nothing holds is an error, and so are parts that share only an edge, where the mesh would hold them like a hinge.
 /// - **Frames.** Each moves with the rigid motion that fits best to its face. The way between the centre of the face and the origin of
 ///   the frame is taken as rigid: it turns with the face but does not expand, see [`MeshedModel::distances`].
 ///
@@ -48,7 +51,8 @@ pub struct MeshedModel<'m> {
     pub(crate) meshed: &'m MeshedDevice<'m>,
     elastic: Elastostatics<'m>,
     memory: usize,
-    datum: usize,
+    /// Position of the datum among the frames.
+    pub(crate) datum: usize,
     /// `mesh_se3_frame` of each frame in the reference state.
     poses: Vec<Isometry3<f64>>,
     pub(crate) reference: Vec<f64>,
@@ -144,7 +148,8 @@ impl<'m> MeshedModel<'m> {
         let datum_se3_mesh = poses[datum_position].inverse();
         let solver = MeasuredCholesky::default();
         let mut model = Self {
-            elastic: Elastostatics::new(&meshed.mesh, &meshed.elasticity()?, &solver)?,
+            elastic: Elastostatics::new(&meshed.mesh, &meshed.elasticity()?, &solver)
+                .map_err(|error| meshed.loose(error))?,
             memory: solver.bytes() / 2 * 3 + meshed.mesh.nodes().len() * MEMORY_PER_NODE,
             datum: datum_position,
             response: ThermalResponse {
@@ -152,7 +157,7 @@ impl<'m> MeshedModel<'m> {
                 reference_poses: poses.iter().map(|pose| datum_se3_mesh * pose).collect(),
                 datum: datum.to_owned(),
                 frame_ids: meshed.frames.iter().map(|(id, _)| id.clone()).collect(),
-                // In the mesh, all faces that touch are bonded.
+                // Joints of the tree of links. The mesh has joints of its own.
                 released_joints: Vec::new(),
                 steady: Influence {
                     temperatures: DMatrix::zeros(node_ids.len(), load_ids.len()),
@@ -402,6 +407,11 @@ impl MeshedDevice<'_> {
                 .map(|(name, _)| (name.clone(), STRESS_FREE))
                 .collect(),
             supports: HOLDS.map(str::to_owned).into_iter().zip(supports).collect(),
+            joints: self
+                .joints
+                .iter()
+                .filter_map(|joint| Some((joint.surface.clone(), joint.gives()?)))
+                .collect(),
             ..Default::default()
         })
     }

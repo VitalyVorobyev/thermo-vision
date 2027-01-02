@@ -1497,9 +1497,9 @@ dependencies = [
 
 [[package]]
 name = "thermo-fem"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88f92b775b4284f46e53282a7c768c6175e7a696563f90feaea0c90e025e631b"
+checksum = "45fac81a55562bedd71cb9fa6c968bc87c6a36eaf35baddcd5c6acae1a98e6e5"
 dependencies = [
  "faer",
  "rayon",
@@ -1508,9 +1508,9 @@ dependencies = [
 
 [[package]]
 name = "thermo-fem-io"
-version = "0.4.0"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1378cfec2f6f6cd9e514177a96f6e36211e0f5748907bff23389f9bc026e2a68"
+checksum = "3a4521b9288a47d6e5d3dff3f5f3512561c853bd3de12ca8f545c1d1eb4fcb30"
 dependencies = [
  "serde",
  "serde_json",

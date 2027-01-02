@@ -238,7 +238,7 @@ pub enum Coupling {
         coefficient: Quantity,
         /// Contact area in m².
         area: f64,
-        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holds: Option<Hold>,
     },
@@ -252,7 +252,7 @@ pub enum Coupling {
         b: String,
         /// Conductance in W/K.
         conductance: Quantity,
-        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. No computation takes it into account yet.
+        /// How the joint holds the two parts. Without it, their faces are bonded on a mesh. The thermal network does not take it into account.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holds: Option<Hold>,
     },

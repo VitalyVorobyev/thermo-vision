@@ -123,7 +123,9 @@ With `--faces "solid 5"`, it lists the faces of this solid with their centres an
 A wrong map would give a wrong number that looks like any other. So the library refuses an element that has no place and is not in `left_out`, a place on another part than in the description, a face with two couplings, and a region without a part. It compares the volume of
 each part and the area of each coupling in the mesh with the description. And it names the pairs of parts that share a face without a coupling: no resistance to heat is there.
 
-**A closed loop** is still refused in the description. Mark one joint as `released`. The network can then compute the device, as if this joint carried no load. The mesh decides by itself: parts that share a face are bonded there.
+**A closed loop** is still refused in the description. Mark one joint as `released`. The network can then compute the device, as if this joint carried no load. The mesh decides by itself: parts that share a face are bonded there, unless their coupling [says something else](#joints-that-give-way).
+
+**A joint that gives way** cannot be left out if its two parts touch in the mesh, because they would be bonded there. If they do not touch, leaving it out means what it means for every coupling: the mesh has no joint there, neither for heat nor for forces.
 
 ## How it is solved
 
@@ -158,6 +160,37 @@ small. For a 30 mm cube heated on one face, the mean temperature per watt would 
 
 **Deformation.** Linear elasticity with quadratic tetrahedra, because [linear ones are too stiff](deformation.md#finite-elements-use-quadratic-ones). It needs an elastic modulus and a Poisson's ratio for each material. Nothing outside holds the device: three nodes stop
 it from floating, in just as many directions as needed, so they cause no force.
+
+### Joints that give way
+
+Without more information, the parts are bonded where they touch. If a coupling has the field [`holds`](manifest.md#how-a-joint-holds), its two faces can move against each other. Side 1 with the normal $n$ then pulls on side 2 with the stress
+
+$$ t = k_n\, n\,(n \cdot \delta) + k_t\,(\delta - n\,(n \cdot \delta)) , \qquad \delta = u_1 - u_2 .$$
+
+Three ways are open:
+
+| Way | For | Against |
+|---|---|---|
+| Elements for the glue | its own expansion, its edges | a layer of 0.1 mm needs tiny elements, and another thickness another mesh |
+| Contact with friction | a screwed joint that slips | not linear, and needs the pressure of the screws, which nobody knows here |
+| **A stiffness per area** | the same mesh for any glue, and the equations stay linear | nothing opens or slips, and thick glue does not expand |
+
+**Our choice** is the third. A `layer` gives both stiffnesses. For `sliding`, $k_t = 0$, and the library chooses $k_n = 10^4\, E / \sqrt A$ with the larger modulus $E$ of both parts and the area $A$ of the face. This is a number for the computation, not a property of the joint: a pressure closes the joint by a ten-thousandth of what it shortens a block as high as
+the face is wide. The motions are off by less than 10⁻⁴ of their size for blocks between walls, thin plates and shims, a block in walls of rubber, and plates of 50 mm on a flexure 40 mm long and 0.1 mm thick. More would not be better, because rounding counts where a joint is much stiffer than a slender or soft part: with 10⁵, the plates on the flexure are off by 8 · 10⁻⁴, and with 10⁶ the solver finds no
+solution. Flexures of 0.1 to 0.15 mm that are 70 to 120 mm long were off by up to 5 · 10⁻⁴, or the solver refused them. This is rounding in the equations of a very slender part, and bonded devices have most of it too (*computed here*).
+
+**Sliding needs a flat face.** A shaft can turn in its bore. In the mesh, the bore is made of small faces that are not quite round, and they hold the shaft, the less the finer they are. The result would be one of the mesh and not of the device. So a sliding joint on a curved face is an error, and so are two faces of a slot in one coupling. Describe each flat face as a coupling
+of its own, and a curved one as a layer, where the stiffness along the face is given.
+
+Within a flat face the normal may turn by up to 5 · 10⁻⁵ rad, for the rounding of the mesh file. The library then puts the nodes of the face on its plane, because even this little would hold a loose part. So the coordinates have to be right to about 5 · 10⁻⁶ of the length of an edge. The 16 digits of Gmsh always are. Single precision is enough for edges of 1 mm up to 0.1 m from the
+origin, but not for shorter ones, and millimetres with six decimals for edges of 0.2 mm.
+
+Two flat faces that slide and meet at an edge are refused too, if their normals differ by less than about 55° and nothing else prevents the turn, such as the flanks of a shallow groove. They can hold a part, but the solver cannot tell them from the facets of a round seat. Smaller elements do not help. Give one of them a layer with a small stiffness along the face.
+
+**Something must hold each part.** A board that slides on all of its spacers could go anywhere. This is an error that names the part, others that glue or a bond takes along, the joints on which they slide, and the motions that are free. Other parts that slide on it may move along, so not each of these joints has to be a cause. In reality friction or a pin holds it. So give one of the joints a layer with a small stiffness along the face, or bond one of the spacers.
+
+**Parts must not share a mere edge.** Two parts that touch along an edge or at a point have the same nodes there. That is a hinge without a width, and it holds the less the smaller the elements are: for a cube that slides on a floor between two such edges, the tilt fell from 3.7 · 10⁻⁷ to 1.1 · 10⁻⁸ rad/K when its elements got eight times smaller (*computed here*). So this is an error in a device with a joint that gives way. A part that touches itself along an edge is not noticed.
+Leave a gap, or let the parts touch in a face with a coupling. An edge at the end of a joint is no problem, since each part has nodes of its own there. In a device without the field `holds`, such an edge bonds the parts, and the library does not report it.
 
 **Motion of a frame.** The [best rigid motion](mount-pose.md) of its face, with what it leaves over as a root mean square. The way from the centre of the face to the origin of the frame turns with the face but does not expand. Over 2 mm of aluminium and 10 K, 0.5 µm are missing. So
 choose a face around the origin; the library reports the distance.
@@ -287,11 +320,11 @@ For the examples, along z (*computed here*):
 | Closed frame, budget | +1096 to +1785 µm | 0.01 µm | 0.03 µm |
 | The same, warm-up | | 0.05 µm | 0.1 µm |
 | [Camera box](#try-it-parts-from-public-files), budget | −2810 to −1154 µm | 0.1 µm | 0.4 µm |
-| [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.1 µm | 0.6 µm |
-| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 1.6 µm |
+| [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.03 µm | 0.5 µm |
+| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 1.7 µm |
 
-**Against the whole mesh.** For a direct test, both models computed the same random devices: 159 of the closed frame at eight times of its warm-up, the settled state among them, and 158 of the closed housing when settled. The ends of the intervals from both differ by at most 0.02 % and 0.03 % of the width, and the error of a single
-device by at most 0.02 % and 0.2 % (*computed here*). For the closed housing over time, there are only the few devices of the table, because each takes minutes.
+**Against the whole mesh.** For a direct test, both models computed the same random devices: 159 of the closed frame at eight times of its warm-up, the settled state among them, and 158 of the closed housing when settled. The ends of the intervals from both differ by at most 0.02 % of the width, and the error of a single
+device by at most 0.02 % and 0.12 % (*computed here*). For the closed housing over time, there are only the few devices of the table, because each takes minutes.
 
 In the closed frame, the two contacts at the feet cause more than half of the width, because they decide how much warmer the base gets. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of 5 % here.
 
@@ -610,37 +643,71 @@ computed once: one for the conduction in each part, one for its heat capacity, o
 which each uncertain value lies at one end of its range. That makes 1056 solutions for the closed housing, in a few seconds. Their main components are the fields. The first field is the same everywhere, so a device that has the temperature of its room is exact. Machine tools are made smaller
 [in a related way](references.md#hernandez-becerro-2020).
 
-**The same physics, with three exceptions:**
+**The same physics, with two exceptions:**
 
 - **Radiation** is a line through the mean temperature $\bar T$ of each surface, plus $6\,\bar T^2$ times the variance of the temperature, which is what the bend of $T^4$ adds on average. Where on the surface it is added, the model does not know. This error falls with the square of the differences within a surface.
-- **Elastic moduli** change the motions by their first derivative. Expansions and temperatures count exactly.
 - **Steps in time** have an error of at most $10^{-4}$ K each by their own estimate. The coefficients of the films follow in each step, so the time needs no pieces.
 
 **Motions** are linear in the temperatures. A solution for each field and each part would take thousands of them. The other way round it takes six per frame: a unit load on the face of the frame strains the device, and the work of these stresses on the thermal expansion of a field is the motion of the frame (reciprocity). The result is the same up to rounding.
 
-**How far is it off?** The model always answers twice. The second answer comes from a model that is worse in everything: half of the fields, ten times the error in time, radiation without the variance, a cruder line for the moduli. The difference between both answers, for the same device and question, is the estimate of the
-error. Here are random devices from the ranges, over a warm-up of two hours and in the settled state (*computed here*). None of them gave fields to the model. Most were in view while its details were chosen, but the last eight of each example were not. Their worst errors are 0.005 % and 0.33 %, those of the others 0.006 % and 0.23 %. Errors are parts of the largest depth error of each device:
+**Other stiffnesses.** These strained states change with the elastic moduli and with the [stiffness of the joints](#joints-that-give-way). Three ways are open:
 
-| | Closed frame, 3200 nodes | Closed housing, 10 000 nodes |
+| Way | For | Against |
 |---|---|---|
-| Devices compared with the whole mesh | 70 | 63 |
-| Error of the depth: median, worst | 0.003 %, 0.006 % | 0.05 %, 0.33 % |
-| Its estimate: median, worst | 0.007 %, 0.011 % | 0.9 %, 2.7 % |
-| Worst temperature | 0.4 mK | 29 mK |
-| Devices whose error is larger than its estimate | none | none |
-| Time to make the model | 1 s | 10 s |
-| Time for a warm-up, both answers: small model, mesh | 0.02 s, 16 s | 0.06 s, 140 s |
+| The elastic equations of the whole mesh for each device | exact | a second or more for each device |
+| The first derivative of the motions in each value | simple | good for moduli, which are known to some per cent, but not for glue, which is known to a factor. Of 20 random devices with glue at the feet of the closed frame, the worst was 12 % off for one glue (10¹² and 10¹¹ N/m³, known to a factor of 30) and by more than its own size for another (10¹⁴ and 10⁹ N/m³, a factor of 10) |
+| **The elastic equations for a few states** | follows a large change too | must have seen devices that are soft and stiff |
+
+**Our choice** is the last, the same idea as for the temperatures. The displacements are a sum of fixed states. The elastic equations are a sum too: one matrix for the bulk modulus and one for the shear modulus of each part, and one for each of the two stiffnesses of each joint. Each is made small once, and the values of a device multiply them.
+The states come from the same eight devices as the fields of the temperature: those of the unit loads, and the displacements that the eight most important fields cause. The second kind is not needed for an answer, but the error of the motion is a product of what both kinds leave out. With them it is 8 to 700 times smaller (median of 20 random devices, for both examples with and without glue, *computed here*). For the closed housing, these are about 200 states.
+
+The stiffness of a joint has such a wide range that the states come from one more device for each uncertain stiffness. That is two for a layer, so four for the two glued joints of the table below, and there are about 300 states. With glue in all six joints of the closed frame, four more devices were too few: over 72 random devices with three kinds of glue, the depth was up to 0.4 % off, and the estimate below was too small for 8 of them. With twelve, 72 new ones were off by 0.03 % at most, and it was too small for 2 of them (*computed here*).
+
+**How far is it off?** The model always answers twice. The second answer comes from a model that is worse in everything: half of the fields, ten times the error in time, radiation without the variance, the elastic states of half of the devices. The difference between both answers, for the same device and question, is the estimate of the
+error. Here are random devices from the ranges (*computed here*). None of them gave fields or states to the model. In the second and fourth column, two joints are glued, and the stiffness of the glue is known to a factor of four: silicone under the feet of the frame, epoxy at both ends of the spacers in the housing.
+Errors are parts of the largest depth error of each device over a warm-up of two hours:
+
+| | Closed frame, 3200 nodes | The same, glued | Closed housing, 10 000 nodes | The same, glued |
+|---|---|---|---|---|
+| **Settled:** devices | 60 | 60 | 59 | 60 |
+| Error of the depth: median, worst | 0.0004 %, 0.002 % | 0.0003 %, 0.001 % | 0.03 %, 0.26 % | 0.03 %, 0.24 % |
+| Its estimate: median, worst | 0.002 %, 0.013 % | 0.002 %, 0.008 % | 0.5 %, 2.6 % | 1.1 %, 6.0 % |
+| **Devices whose error is larger than its estimate** | 1 | 1 | 1 | 3 |
+| **Over the warm-up:** devices | 8 | 8 | 8 | 8 |
+| Error of the depth: median, worst | 0.003 %, 0.004 % | 0.003 %, 0.004 % | 0.03 %, 0.13 % | 0.02 %, 0.04 % |
+| Worst temperature | 0.4 mK | 0.4 mK | 24 mK | 6 mK |
+| Devices whose error is larger than its estimate | none | none | none | none |
+| Processor time to make the model, with the first solution of the mesh | 2.4 s | 3.5 s | 17 s | 21 s |
+| Time for a warm-up, both answers: small model, mesh | 0.02 s, 16 s | | 0.06 s, 140 s | |
+
+So the estimate shows how large an error is, but it does not cover every device. In the worst of these cases, the error of 0.05 % was 4.4 times its estimate.
 
 This compares two models of this library with each other. It says nothing about what both assume.
 
 **When not to trust it:**
 
-- The estimate is no bound. It covered the error of all devices in the table. But it cannot see what both answers lack, so a few random devices have to be solved on the whole mesh as well, as the program does for an interval.
-- A value can be as far from the middle as a random draw can ever get, 8 standard deviations. Further away, or for a device that differs in more than its values, the library returns an error. With one value at such an end, the error was at most 0.07 % for the closed frame (64 cases), and 1.7 % for the 13 cases of the closed housing with the largest estimates.
-  The estimate covered it. With all values at such ends at once, it was up to 29 %, and the estimate was too small for 6 of 16 devices. Random draws do not get there.
+- The estimate is no bound, see the table. It cannot see what both answers lack, so a few random devices have to be solved on the whole mesh as well, as the program does for an interval.
+- A value can be as far from the middle as a random draw can ever get, 8 standard deviations. Further away, or for a device that differs in more than its values, the library returns an error. With a single value at such an end, the depth of the closed frame was off by 0.07 % at most (64 cases), and that of the closed housing by 2 % (the 16 of 138 cases with the largest estimates).
+- **Glue is another matter.** Its stiffness is known to a factor, and 8 standard deviations of a factor of 4 are a factor of 300, those of a factor of 30 more than a million. The result can then be wrong by more than its own size, and the estimate is no help. Random draws do not get there: the probability is about 10⁻¹⁶ for each value. If you want to know such a device, compute it on the whole mesh. What we found, as parts of the largest settled depth error of each device (*computed here*; conductivities and moduli without a range got one of 5 to 20 % for this):
+
+| Device | At an end | Error of the depth, at most | Estimate too small |
+|---|---|---|---|
+| Closed frame | all values | 0.4 % | 4 of 32 |
+| The same, glue at both feet, known to a factor of 4 | all values | 54 % | 6 of 32 |
+| | one value | 0.12 % | 4 of 72 |
+| The same, glue in all six joints, factor 4 | all values | 16 % | 2 of 32 |
+| | one stiffness | 0.7 % | 3 of 24 |
+| The same, glue in all six joints, factor 30 | all values | more than a thousand times its size | 2 of 30 |
+| | one stiffness | 68 % | none of 24 |
+| Closed housing | all values | 36 % | 1 of 16 |
+| The same, glue at both ends of the spacers, factor 4 | all values | 9 % | none of 16 |
+| | one value | 6 % | none of 16 |
+| A block that glue holds between four walls, factor 30 | one tangential stiffness, upper end | the rotation of the block by 18 % | none of 44 |
+| | one normal stiffness, lower end | the rotation of the block by 8 times its size | |
+
 - Temperatures that differ by tens of kelvin within one surface make radiation worse.
 - The model has no warnings about films or materials outside of their ranges. Ask the whole mesh once.
-- Another shape, mesh, joint or coupling needs a new small model.
+- Another shape, mesh, joint or coupling needs a new small model, and so does another way in which a joint holds.
 
 ## What supports it
 
@@ -654,6 +721,10 @@ These cases run as tests (*computed here*):
 | Response of a cube in still air, heated on one face: temperatures and motions | difference of two full solutions | below 4 · 10⁻⁷, from the difference itself |
 | Plate with a gradient, frames in any direction, two heaters | closed form | below 10⁻⁹ |
 | Two bonded strips | Timoshenko's formula | below 10⁻⁸ |
+| Cube that slides on three walls at right angles, of another metal, in a warmer room | free expansion of both | below 10⁻⁹ |
+| Devices of one expansion in a warmer room: plates that slide at the end of a flexure of 0.1 to 0.5 mm, a block in walls of rubber, a bar between glued strips | free expansion | 8 · 10⁻⁵ for the thinnest flexure, 10⁻⁵ for 0.15 mm, below 10⁻⁶ for the others |
+| Two cubes with a layer between them, pulled and sheared | the layer opens by $\sigma / k_n$ and shears by $\tau / k_t$ | below 10⁻⁹ |
+| Board glued between two plates, 10⁹ and 10¹⁰ N/m³ along the faces | [shear lag](references.md#chen-1979) | 3 · 10⁻⁶ and 10⁻⁴ of the difference between free and bonded; the formula leaves out the shear of the plates, up to 5 · 10⁻⁴ |
 | Places by rules in a mesh without names | the same device with names given by hand | rounding |
 | Bar in air that gets warmer at once: both ends and the length over time | series of cosines | below 0.1 mK of 10 K |
 | Bar that conducts very well, in air that gets warmer steadily and heated later | closed form with one time constant | below 0.1 mK of 15 K |
@@ -678,11 +749,12 @@ These cases run as tests (*computed here*):
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Intervals of budget and warm-up, with the network in place of the small model and of the mesh | each random device computed by the network | none |
 | The same with a fast model that displaces both cameras by a known length | closed form: the error and the interval move by this length | 0.2 % of the length |
-| Intervals along z from 159 random devices of the closed frame, over a warm-up, and from 158 of the closed housing, settled | the same devices on the whole mesh | 0.02 % and 0.03 % of the width |
+| Intervals along z from 159 random devices of the closed frame, over a warm-up, and from 158 of the closed housing, settled | the same devices on the whole mesh | 0.02 % of the width |
 | Small model: a body of one temperature with a film, heated at once or steadily | closed form with one time constant | 0.02 mK of 218 K |
 | Small model: a body with a film that also radiates | closed form | below 10⁻⁷ |
 | Small model: two boxes with cavities, over time and settled | the whole mesh | 0.3 mK, 2.6 mK of 74 K |
-| Small model: random devices of both examples | the whole mesh | [table above](#a-small-model-made-from-the-mesh) |
+| Small model: parts of one expansion in a warmer room, other moduli, glue 30 to 100 times softer or stiffer | free expansion | below 10⁻¹¹ |
+| Small model: random devices of both examples, also with glued joints | the whole mesh | [table above](#a-small-model-made-from-the-mesh) |
 
 **The closed frame** consists of two beams and two posts of 4 mm × 4 mm, 200 mm apart and 100 mm high. The right post is warmer in its middle and becomes longer by $\delta$. The upper beam tilts, and all four parts bend against it. For beams with stiff corners, with the span $L$ and
 the height $H$, the upper left corner turns against the lower left one by
@@ -691,6 +763,9 @@ $$\omega = \frac{3 H\, \delta}{L\,(L + 3 H)}$$
 
 (*derived here*). The mesh gives 21.1 µrad per watt, the formula 20.7. The network has one joint released and gives zero. This is the error that one accepts with `released` if the joint does carry load. The face at the corner stays flat to about a thousandth of its motion, so
 its pose has a meaning.
+
+**Another program for the joints.** For the closed housing, a second program of 200 lines computed the same mesh with the same joints at the spacers, in a room that is 1 K warmer: elements, joints, solver and fit of the faces were written anew with numpy and scipy. This was done once and is not one of the tests. The translations of the cameras against each other agree to 10⁻¹¹ of the largest one, and the turns to 2 · 10⁻¹⁶ rad of up to 0.7 µrad,
+with bonded spacers, with epoxy (2.7 · 10¹³ and 3.4 · 10¹² N/m³), with silicone (10¹¹ and 10¹⁰ N/m³) and with a layer that hardly holds along the face (*computed here*).
 
 **A device that both models accept:** a plate with a heater on its back and a film on its front, and a post on the front. In a warmer room, both give the same motion of the top of the post. With the heater they differ:
 
@@ -704,7 +779,7 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 
 ## Limits
 
-- **Joints are ideal.** Parts that share a face are glued to each other over all of it. A screwed joint holds near its screws and [may slip](deformation.md#how-the-parts-are-held). The mesh does not know this.
+- **Joints are linear.** Parts that share a face are glued to each other over all of it, slide, or give way in proportion to the stress. A screwed joint holds near its screws and [may slip](deformation.md#how-the-parts-are-held) under a larger load. The mesh does not know this. It also does not know that a gap would open: a joint pulls as it pushes.
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
 - **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.

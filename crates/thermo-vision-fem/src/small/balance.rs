@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use nalgebra::{DMatrix, DVector, DVectorView, Dyn, LU, Vector6};
 use thermo_fem::thermal::STEFAN_BOLTZMANN;
-use thermo_vision_device::Device;
 use thermo_vision_graph::{Influence, Loads};
 
 use super::Grade;
@@ -80,7 +79,6 @@ impl<'s> Balance<'s> {
     pub(super) fn new(
         matrices: &'s Matrices,
         numbers: Arc<Numbers<'s>>,
-        device: &Device,
         grade: Grade,
     ) -> Result<Self, FemError> {
         let count = matrices.count();
@@ -98,7 +96,7 @@ impl<'s> Balance<'s> {
         for (cavity, enclosure) in numbers.enclosures.iter().enumerate() {
             capacity[(count + cavity, count + cavity)] = enclosure.capacity;
         }
-        let motion = matrices.motions.of(device, &numbers.expansions, grade)?;
+        let motion = matrices.motions.of(&numbers)?;
         Ok(Self {
             matrices,
             numbers,

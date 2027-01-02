@@ -26,6 +26,7 @@ mod course;
 mod error;
 mod faced;
 mod groups;
+mod hold;
 mod map;
 mod measured;
 mod meshed;

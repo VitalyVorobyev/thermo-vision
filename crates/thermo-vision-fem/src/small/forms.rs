@@ -156,7 +156,7 @@ fn faces(mesh: &Mesh, name: &str) -> Vec<[usize; 6]> {
 }
 
 /// The nodes of each face of a joint on its first side, then those of the other side at the same places.
-fn both_sides(mesh: &Mesh, name: &str) -> Vec<[usize; 12]> {
+pub(super) fn both_sides(mesh: &Mesh, name: &str) -> Vec<[usize; 12]> {
     let tag = |node: usize| mesh.node_tags()[node];
     let facets = mesh.surface(name).into_iter();
     facets
