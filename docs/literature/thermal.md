@@ -52,12 +52,7 @@ an Aerial Camera", *Sensors* 24(12):3982, 2024. DOI 10.3390/s24123982. Open. Acc
 - Limitation (our reading): the test shows a heater-controlled camera. We found no node-by-node comparison of an
   uncontrolled prediction with measurements, so it does not establish the accuracy of the network itself.
 
-**hernandez-becerro-2020.** Hernandez-Becerro, Spescha, Wegener, "Model order reduction of thermo-mechanical models with
-parametric convective boundary conditions: focus on machine tools", *Computational Mechanics* 67(1):167-184
-(online 2020). DOI 10.1007/s00466-020-01926-x. Access: abstract.
-- Krylov modal subspace reduction with an error bound; convection coefficients stay free parameters after reduction;
-  coupled to the mechanical response.
-- Relevance: the way to derive a small model from finite elements without freezing `h`.
+**hernandez-becerro-2020.** Reduction of finite elements with film coefficients kept as parameters: see [`reduction.md`](reduction.md).
 
 **dong-2020.** Dong, Griffo, Wang, "Multiparameter Model Order Reduction for Thermal Modeling of Power Electronics",
 *IEEE Trans. Power Electronics* 35(8):8550-8558, 2020. DOI 10.1109/TPEL.2020.2965248. Access: partial (accepted version).
@@ -455,7 +450,6 @@ Above roughly ten times the neighbouring conductance the joint no longer matters
 | Mantelli, Yovanovich 1998, pp. 1256-1264 | derivation of the bolted-joint formula | scan without text; two pages read |
 | Handel 2009, 10.2197/ipsjtcva.1.12; 2008, 10.1117/12.766442 | camera warm-up drift against sensor temperature | site connection failed; paywall |
 | Lasance 2008, 10.1080/01457630701673188 | review of compact models and their accuracy | paywall |
-| Hernandez-Becerro et al. 2021 | reduction with convection as a parameter | download failed; abstract only |
 | Hollands, Raithby, Konicek 1975, 10.1016/0017-9310(75)90179-9 | enclosures heated from below | paywall |
 | Fontenot, Whitehurst 1968, NTRS 19680024042 | bolted-joint data in air and vacuum | NTRS timed out |
 | Mares, Horejs, Havlik 2020, 10.1016/j.precisioneng.2020.06.010 | transfer functions against regression | site not reachable |

@@ -15,3 +15,4 @@ One page per decision that had a real alternative. Edit the page when the decisi
 | [D-009](009-mesh-map.md) | A mesh map gives the elements of the manifest their places; it has no values |
 | [D-010](010-faces-by-geometry.md) | The mesh map finds regions and faces by geometry; one Gmsh script for any STEP file |
 | [D-011](011-cavity.md) | A cavity is a node for its air, and its walls radiate to each other |
+| [D-012](012-small-model.md) | The small model is the mesh model on fields from a few linear solutions |
