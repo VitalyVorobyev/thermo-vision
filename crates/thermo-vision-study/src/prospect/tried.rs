@@ -753,3 +753,49 @@ fn only(
         .map(|state| state.only(thermometers))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The second draw of a study is the first draw of another one, so each of both has the places of the other. Nothing else comes from it: not its warnings either.
+    #[test]
+    fn a_second_draw() {
+        let device = Device::from_json(include_str!("../../../../examples/stereo-rig.json"));
+        let scenario = include_str!("../../../../examples/stereo-rig-switched-on.json");
+        let mut scenario = Scenario::from_json(scenario).unwrap();
+        scenario.volume.points = [2, 2, 2];
+        let study = |seed| {
+            let plan = CompensationPlan {
+                candidates: ["bar_left_back", "bar_right_back", "camera_left", "board"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                most: 3,
+                known_loads: None,
+                noise: 0.05,
+                conditions: Conditions {
+                    room: [288.15, 308.15],
+                    power: [0.7, 1.3],
+                    duration: 14_400.0,
+                    states: 3,
+                },
+                model_runs: 1,
+                runs: 1,
+                devices: 10,
+                seed,
+            };
+            CompensationStudy::new(device.as_ref().unwrap(), &scenario, &plan).unwrap()
+        };
+        let (mut choices, mut warnings) = (0, 0);
+        for seed in 0..6 {
+            let [one, other] = [seed, seed ^ SECOND_DRAW].map(study);
+            assert_eq!(one.repeated_choice, other.thermometers);
+            assert_eq!(other.repeated_choice, one.thermometers);
+            choices += u32::from(one.thermometers != other.thermometers);
+            warnings += u32::from(one.thermal_warnings != other.thermal_warnings);
+        }
+        println!("{choices} {warnings}");
+        // Otherwise this test shows nothing.
+        assert!(choices > 0 && warnings > 0);
+    }
+}

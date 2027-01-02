@@ -141,7 +141,7 @@ pub struct ModelError {
     pub estimate: Vector3<f64>,
     /// The largest part that a number moves by. Moves below 1e-8 m do not count.
     pub estimate_part: f64,
-    /// True if [`Self::difference_part`] exceeds 0.1 or [`Self::estimate_part`] exceeds 0.05. With the same correction, a difference of a tenth of what is left changes this by
-    /// up to 10 %.
+    /// True if [`Self::difference_part`] exceeds 0.1 or [`Self::estimate_part`] exceeds 0.05. With the same correction, what is left of the error of the checked device then
+    /// changes by up to a tenth of the median of the study.
     pub doubtful: bool,
 }

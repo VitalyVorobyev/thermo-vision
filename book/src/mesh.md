@@ -522,22 +522,31 @@ The table has the median of the depth error over all events in µm, for a correc
 | the network | spacers, the choice of the network | 241 to 292 | 7.9 to 9.1 |
 | the network | board, the choice of the mesh | 241 to 292 | 8.0 to 9.2 |
 
-So here it does not matter which model chooses. Each choice is the better one in its own model in every draw, but by less than 1 µm. The drawn devices obey their model exactly, so such a small difference decides nothing.
+So with four thermometers it does not matter here which model chooses. Each choice is the better one in its own model in every draw, but by less than 1 µm. The drawn devices obey their model exactly, so such a small difference decides nothing.
 
-**For the closed frame it matters.** The [network of this frame](#try-it-two-cameras-on-a-closed-frame) has to release one joint, and its powers may go up to 600 % here (*computed here*, eight draws):
+**With fewer thermometers it matters.** The network takes the lid as the second place, the mesh takes the board. The same median in µm, from four draws (*computed here*):
+
+| Thermometers | Choice of the network, as the network sees it | The same places on the mesh | Choice of the mesh, on the mesh |
+|---|---|---|---|
+| 2 | 31 to 39 | 61 to 75 | 33 to 40 |
+| 3 | 15 to 16 | 56 to 65 | 18 to 20 |
+
+Whoever buys three thermometers on the advice of the network gets about four times the error that it promises, if the mesh is right.
+
+**For the closed frame it matters with four too.** The [network of this frame](#try-it-two-cameras-on-a-closed-frame) has to release one joint, and its powers may go up to 600 % here (*computed here*, eight draws):
 
 | Device computed by | Four places | None | 1 | All four |
 |---|---|---|---|---|
 | the network | its choice: beam, both cameras, left post | 259 to 301 | 4.5 to 5.7 | 0.9 to 1.0 |
-| the mesh | its choice: base, beam, and two of cameras and posts | 397 to 431 | 381 to 455 | 19 |
+| the mesh | its choice: base, beam, and either a camera and the post on its side or both posts | 397 to 431 | 381 to 455 | 19 |
 | the mesh | the choice of the network | 397 to 431 | 379 to 455 | 70 to 77 |
 
-Whoever trusts the network here expects 5 µm with a single thermometer, and has nearly the whole error if the mesh is right. The network does not put a thermometer on the base. The frame is the same on the left and on the right, so the mesh takes a camera or a post of either side as the draw has it. All these sets leave 19 µm.
+Whoever trusts the network here expects 5 µm with a single thermometer, and has nearly the whole error if the mesh is right. The network does not put a thermometer on the base. The frame is the same on the left and on the right, so the mesh takes either side as the draw has it. Its sets all leave 19 µm, but a camera and the post of the other side would leave 23 to 24 µm.
 
 **What to do with this:**
 
 - **If a part carries load in several places, choose on the mesh.** The network only knows the paths that its description has.
-- **Look at each number of thermometers.** The places are added one after the other, and this can miss a better set. With three on the closed housing, the output has both cameras and the board, which leave 17 to 24 µm. Both cameras and the spacers leave 8 to 12 µm, in all eight draws. `--nodes` with a few places compares such sets.
+- **Look at each number of thermometers.** The places are added one after the other, and this can miss a much better set. With two on the closed frame, the output has a camera and the base, which leave 208 to 243 µm. Base and beam leave 26 to 28 µm, in all four draws that we compared. With three on the closed housing, the output has both cameras and the board, which leave 17 to 24 µm. Both cameras and the spacers leave 8 to 12 µm, in all eight draws. `--nodes` with a few places compares such sets.
 - **One thermometer is not enough here.** With one on a camera, the error of this scenario grows from about 60 to more than 100 µm, in all eight draws. It reads the heat of the electronics as if the room had changed (*hypothesis*).
 - **Calibrate each device.** The correction from the nominal model leaves 27 to 40 µm with four thermometers, instead of 5 to 6 µm.
 - **The push of the board changes what one thermometer can do.** With a board that is a thousand times softer, one on a camera leaves 36 to 44 µm instead of 61 to 74 µm. Then the mesh takes the board in some draws and the spacers in others. How hard a real board pushes is open, [see above](#try-it-a-board-in-a-closed-housing).
@@ -557,7 +566,7 @@ Second, the nominal device and two random ones are computed on the whole mesh, w
 **The rule.** The study is `doubtful`, and the program warns, if one of these holds:
 
 - A number moves by more than 5 % of itself.
-- For one device, small model and whole mesh differ by more than 10 % of what is left. With the same correction, this changes what is left by up to 10 %. A correction that each model fits for itself can differ by more, and only the estimate contains this.
+- For one device, small model and whole mesh differ by more than 10 % of the median of what is left. With the same correction, what is left for this device then changes by up to a tenth of that median. A correction that each model fits for itself can differ by more, and only the estimate contains this.
 - The rougher answers choose other places, or another order.
 - Some random device of this comparison has no result, or no random device could be compared.
 

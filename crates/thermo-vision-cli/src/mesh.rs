@@ -280,10 +280,12 @@ impl OnMesh {
         let fast = |device: &Device, questions: &DeviceQuestions| {
             let found = small.device(device).and_then(|device| {
                 let settled = device.settled(&questions.settled)?;
-                // The nominal device is alone and has many runs. The result does not depend on the threads.
+                // The nominal device is alone and has many runs.
                 let runs = questions.runs.par_iter();
                 let runs = runs.map(|run| device.over_time(&run.history, &run.times));
-                let runs = runs.collect::<std::result::Result<_, _>>()?;
+                // All of them first: of several errors, the first run tells its own, whatever the threads do.
+                let runs: Vec<_> = runs.collect();
+                let runs = runs.into_iter().collect::<std::result::Result<_, _>>()?;
                 Ok(answers(&device.response(), settled, runs))
             });
             self.both(found, progress)

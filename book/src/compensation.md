@@ -200,18 +200,18 @@ Correction fitted to 12 runs of the device itself
 
 **Two kinds of runs.** A run on a real device takes hours, so each device gets only two of each kind for its own correction (`--runs`). A run of the model costs only computing time. So the nominal model gets twenty of each kind (`--model-runs`), to choose the places and to fit the correction that needs no measurement, and twenty more to judge a choice.
 
-Why twenty? With few runs, the choice depends on the draw. We counted how many of 16 draws give the same four places (*computed here*):
+Why twenty? With few runs, the choice depends on the draw. We counted how many draws give the usual four places (*computed here*):
 
 | Runs of each kind | 2 | 5 | 10 | 20 |
 |---|---|---|---|---|
-| Example rig | 16 | 16 | 16 | 16 |
-| [Closed frame](mesh.md#try-it-two-cameras-on-a-closed-frame), network | 15 | 15 | 16 | 16 |
-| [Closed housing](mesh.md#try-it-a-board-in-a-closed-housing), network | 10 | 14 | 15 | 16 |
-| Closed housing, mesh | – | – | 13 | 16 |
+| Example rig | 31 of 32 | 31 of 32 | 32 of 32 | 32 of 32 |
+| [Closed frame](mesh.md#try-it-two-cameras-on-a-closed-frame), network | 23 of 32 | 30 of 32 | 63 of 64 | 92 of 96 |
+| [Closed housing](mesh.md#try-it-a-board-in-a-closed-housing), network | 20 of 32 | 27 of 32 | 64 of 64 | 96 of 96 |
+| Closed housing, mesh | – | – | 29 of 32 | 32 of 32 |
 
-Your device can need more. Or several sets are equally good: on the mesh of the closed frame, which is the same on the left and on the right, twenty runs still give three sets, and all of them leave 19 µm. So the program repeats the choice with a second draw of the runs. If this gives other places, in whatever order, the output names them. `--nodes` with one of the two sets then tells what it leaves.
+Your device can need more. But more runs do not help if several sets are almost equally good. The closed frame is nearly the same on the left and on the right: its network takes the right post instead of the left one in 3 of 48 draws even with forty runs. On its mesh, twenty runs still give three sets, and all of them leave 19 µm. So the program repeats the choice with a second draw of the runs. If this gives other places, in whatever order, the output names them. `--nodes` with one of the two sets then tells what it leaves. The same places twice are a good sign, but no proof.
 
-The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter has an example where the places of the network are good on the mesh too, and one where they are not.
+The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter has an example where four places of the network are good on the mesh too, but three are not, and one where neither is.
 
 A second table follows, for a correction from the nominal model alone. Read four things from the output:
 

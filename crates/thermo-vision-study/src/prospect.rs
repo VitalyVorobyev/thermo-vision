@@ -49,7 +49,7 @@ pub struct CompensationPlan {
     /// A fit sees this number of states in each run. The new runs that judge it are looked at four times as densely.
     pub conditions: Conditions,
     /// How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
-    /// states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: [`CompensationStudy::repeated_choice`] tells whether it does.
+    /// states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: [`CompensationStudy::repeated_choice`] can show that it does.
     pub model_runs: u32,
     /// How many runs of each kind of event every device makes for its own correction, with the same limits. One more of each kind judges both corrections. On a real device, each of them takes the time of a run.
     pub runs: u32,
@@ -180,7 +180,7 @@ pub struct CompensationStudy {
     /// Ids of the nodes that were chosen, in the order of the choice.
     pub thermometers: Vec<String>,
     /// The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
-    /// draw: this greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+    /// draw. The same places twice do not prove that it never does. This greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
     pub repeated_choice: Vec<String>,
     /// The error in the scenario itself: over its history if it has one, otherwise in its settled state.
     pub scenario: RemainingError,

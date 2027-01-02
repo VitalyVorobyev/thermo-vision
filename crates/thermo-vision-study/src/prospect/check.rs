@@ -15,7 +15,7 @@ use crate::{
     ModelError, RunQuestion, StudyError,
 };
 
-/// For a single device, both models may differ by this part of the error that is left. With the same correction, this changes what is left by the same part at most.
+/// For a single device, both models may differ by this part of the median of what is left.
 const CLEAR: f64 = 0.1;
 
 /// A number of the study may move by this part of itself if the rougher answers are used.

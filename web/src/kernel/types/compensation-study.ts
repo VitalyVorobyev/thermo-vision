@@ -213,7 +213,7 @@ points: [number, number, number][]
 released_joints: string[]
 /**
  * The nodes that the nominal model chooses from a second, independent draw of its runs, in the order of that choice. If they are others, the choice depends on the
- * draw: this greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
+ * draw. The same places twice do not prove that it never does. This greedy choice finds several sets almost equally good on its way, and they need not leave the same error. Nothing else in the study comes from them.
  */
 repeated_choice: string[]
 scenario: RemainingError
@@ -397,8 +397,8 @@ export interface ModelError {
  */
 difference_part: number
 /**
- * True if `Self::difference_part` exceeds 0.1 or `Self::estimate_part` exceeds 0.05. With the same correction, a difference of a tenth of what is left changes this by
- * up to 10 %.
+ * True if `Self::difference_part` exceeds 0.1 or `Self::estimate_part` exceeds 0.05. With the same correction, what is left of the error of the checked device then
+ * changes by up to a tenth of the median of the study.
  */
 doubtful: boolean
 /**
@@ -468,7 +468,7 @@ devices: number
 known_loads: (KnownLoads | null)
 /**
  * How many runs of each kind of event the nominal model computes, to choose the thermometers and to fit the correction that needs no measurement. As many more judge a choice. From 1 to 1000, and times the number of
- * states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: `CompensationStudy::repeated_choice` tells whether it does.
+ * states in a run at most 10000. They cost only time on a computer. With few of them, the choice depends on the draw: `CompensationStudy::repeated_choice` can show that it does.
  */
 model_runs: number
 /**
