@@ -206,7 +206,7 @@ With `warm-up`, the same two options follow the device through the `history` of 
 
 ```console
 $ thermo-vision warm-up examples/closed-frame.json examples/closed-frame-switched-on.json \
-  --mesh examples/closed-frame.msh --mesh-map examples/closed-frame-map.json
+  --mesh examples/closed-frame.msh --mesh-map examples/closed-frame-map.json --samples 0
 Closed frame that is switched on, with its electronics at 12 W
 
 Error along z in µm, measured minus true, at the point with the largest error, (0.000, -0.100, 1.000) m
@@ -225,6 +225,18 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 
 **The error is there long before the device is warm.** After ten minutes, 96 % of the change has happened, but the beam has warmed up by only 27 % of its way. What turns the cameras is the difference between base and beam. Both this difference and the turn have reached 85 % by then. The other causes take a little
 away from the error, and they need the whole device to become warm (*computed here*). So a thermometer that still climbs does not show that the error does. The [camera box](#try-it-parts-from-public-files) with the same `history` is slower: 80 % of its change is there after ten minutes, and 98 % after an hour.
+
+**How sure is it?** Without `--samples 0`, the same command also gives [intervals](#an-interval-on-a-mesh) (*computed here*):
+
+| Time | Error along z | 95 % interval | Largest causes of its width |
+|---|---|---|---|
+| 0 | −267 µm | −381 to −203 µm | power of the electronics 40 %, contacts under the two feet 33 % |
+| 1 min | +210 µm | +103 to +272 µm | power 48 %, specific heat of the aluminium 16 % |
+| 5 min | +1044 µm | +921 to +1223 µm | contacts 55 %, expansion of the aluminium 18 % |
+| 10 min | +1269 µm | +1105 to +1582 µm | contacts 70 %, expansion 12 % |
+| settled | +1327 µm | +1096 to +1785 µm | contacts 53 %, film of the base 7 % |
+
+The power decides how fast the error comes, and the contacts under the feet decide where it ends. They are both assumed here.
 
 **How it is solved.** Heat storage is added to the equations above, and the [same method in time](heat.md#warm-up) as in the network steps through them. It keeps the estimated error of each step below $10^{-5}$ K at every node.
 
@@ -251,38 +263,48 @@ piece itself, each wall has one coefficient. Nevertheless, the walls give the he
 
 Pieces and steps grow as the device settles, so a week of the closed frame takes only about 14 seconds and half an hour 8. The camera box takes over two minutes for the times above. With a cavity, a warm-up takes two to three times as long: 2.4 times for the camera box with a cavity of five walls, compared with the same films towards the room. A mesh with eight times as many nodes changes the error by 1.3 % after one minute and by 0.1 % at the end (*computed here*).
 
-## An interval from few solutions
+## An interval on a mesh
 
-An [interval](uncertainty.md#what-the-library-does) needs about 1000 random devices. At one to ten seconds for each on a mesh, that takes too long. Three ways are open:
+An [interval](uncertainty.md#what-the-library-does) needs about 1000 random devices. On a mesh, each of them takes from one second to some minutes. So the program makes a [small model](#a-small-model-made-from-the-mesh) from the mesh, which takes seconds, and computes all random devices with it, each in some
+hundredths of a second. Nothing is interpolated between devices, and the shares of the inputs come from the small model too. The nominal numbers are still those of the whole mesh.
 
-| Way | Solutions for $n$ inputs | Weakness |
-|---|---|---|
-| Linear propagation | $2n + 1$ | wrong for a badly known joint |
-| **Curves through the ends of each range, then random devices on them** | $2n + 1$, and a few to check | the effect of one input does not depend on the others |
-| A model fitted to random devices | several $n$ | hard to judge its error |
+The small model is not exact. So the report, in the JSON as `fast_model`, says how far it is off at the point of the interval. Each error is the largest one of all intervals in the report, also of those for each load of a budget and for the largest error of a warm-up:
 
-**Our choice** is the second. The mesh is solved for the nominal device, and for each input at both ends of its range. Each temperature and each motion is then a parabola over this input, or over its logarithm if it is lognormal, and the changes from all inputs are added.
-The random devices take their temperatures and motions from there. Their cameras are computed as usual.
+| Number | What it is |
+|---|---|
+| `nominal_difference` | small model against whole mesh, for the nominal device. The intervals are shifted by this against the nominal numbers |
+| `largest_difference` | the same for random devices that are not among the samples: 8 for a budget, 4 for a warm-up, where each takes longer |
+| `estimate` | how far the ends of the intervals move if the rougher answer of the small model is taken for each sample. It also sees an error that only the few devices near an end have. The random devices above would miss that |
+| `failed` | random devices for which only one of the two has a result. The reason says `small model` if that is the one without |
 
-With the network, both ways can be compared. The ends of the interval for the depth are off by this part of its width (*computed here*):
+**The rule.** The report is `doubtful`, and the program warns, if one of the three errors exceeds 5 % of the width of its interval, along any axis or in the image. Errors below 10 nm or 0.00001 pixels do not count. The program also warns if only one of the two has a result for some device, or if nothing could be compared. Among the times of a warm-up, the widest interval is the measure, because a device that starts
+in the state of its calibration has an interval without a width there. The same holds among the loads of a budget. So an interval at a single time or for a single load can be too narrow for the error of the small model without a warning: compare it with the differences, which the program prints in micrometres.
 
-| | Curves | Linear propagation |
-|---|---|---|
-| [Example rig](scenario.md#the-example), room 10 K warmer, 47 solutions | 0.3 % | 3 % |
-| The same, all sources off | 0.4 % | 2 % |
-| One uncertain input, a joint of 0.3 W/K known to a factor of 10; all sources off | 0.8 % | 34 % |
-| The same joint, room 10 K warmer; the interval is then only 3 µm wide | 7 % | 68 % |
+For the examples, along z (*computed here*):
 
-Curves do worst for a joint with a uniform range from almost zero: its effect rises steeply and then hardly changes, which no parabola does.
+| | Interval of the settled device | Difference at most | Estimate for the ends |
+|---|---|---|---|
+| Closed frame, budget | +1096 to +1785 µm | 0.01 µm | 0.03 µm |
+| The same, warm-up | | 0.05 µm | 0.1 µm |
+| [Camera box](#try-it-parts-from-public-files), budget | −2810 to −1154 µm | 0.1 µm | 0.4 µm |
+| [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.1 µm | 0.6 µm |
+| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 1.6 µm |
 
-On a mesh, nobody knows the exact interval. So eight more random devices are solved as well, and the report says by how much the curves missed them at most. One device can lie far outside of all ranges, so this is a cautious number. Above 5 % of the width, take the
-ends of the interval as an estimate. If the mesh has no solution for one of the eight, the report says so: the curves would hide it.
+**Against the whole mesh.** For a direct test, both models computed the same random devices: 159 of the closed frame at eight times of its warm-up, the settled state among them, and 158 of the closed housing when settled. The ends of the intervals from both differ by at most 0.02 % and 0.03 % of the width, and the error of a single
+device by at most 0.02 % and 0.2 % (*computed here*). For the closed housing over time, there are only the few devices of the table, because each takes minutes.
 
-For the closed frame, the interval is +1.08 to +1.77 mm, from 53 solutions. The two joints at the feet cause more than half of it, because they decide how much warmer the base gets. The eight devices were missed by up to 42 µm, 6 % of the width. The ends are better than that: with the
-first 400 devices each solved on the mesh, the interval is +1.10 to +1.79 mm, and the curves give +1.09 to +1.79 mm for them. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of
-5 % here.
+In the closed frame, the two contacts at the feet cause more than half of the width, because they decide how much warmer the base gets. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of 5 % here.
 
-**Time and memory.** The program computes several devices at the same time. The closed frame with its interval takes 6 seconds on a laptop with 12 processors, the larger device of the next section a minute. It starts one device per processor, but only as many as fit into 4 GB by an estimate from the first one. The memory depends on the size of the mesh
+**Time and memory.** On a busy laptop with 12 processors (*computed here*):
+
+| | Processor time without interval | With interval | Until the result |
+|---|---|---|---|
+| Closed frame, budget | 1 s | 11 s | 4 to 8 s |
+| Closed frame, warm-up | 16 s | 110 s | 40 to 70 s |
+| Closed housing, budget | 6 s | 80 s | 25 to 45 s |
+| Closed housing, warm-up | 140 s | 14 minutes | 8 to 10 minutes |
+
+Most of the time goes into the devices on the whole mesh. `--samples 0` leaves the interval out, and then no small model is made. The program computes several devices at the same time. For the small model it is one per processor. On the whole mesh, it is only as many as fit into 4 GB by an estimate from the first one. The memory depends on the size of the mesh
 and on the shape: a cube of 60 000 nodes needs 3.3 GB, a box with thin walls and 66 000 nodes 1.6 GB.
 
 Each device is computed on one thread. Several threads would add the same numbers in another order, and then the last digits of a result would depend on the number of processors. The price is time where only one device is computed, as with `response` or `--samples 0`: a compact part of 60 000 nodes would be almost twice as fast on several threads, the
@@ -335,7 +357,7 @@ Error along z in µm, measured minus true, at the point with the largest error, 
 
 Each makes about one half. Without the mesh, the plate has one temperature and expands freely, nothing turns, and the error is −0.45 mm where it is largest.
 
-**What to do about it?** The interval goes from −2.80 to −1.13 mm, and the contact under the feet alone causes 92 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
+**What to do about it?** The interval goes from −2.81 to −1.15 mm, and the contact under the feet alone causes 89 % of its variance. It is a guess, known to a factor of 3. So measure this one value, or make the contact better, for example with thermal paste. That lowers the error, and it also makes the guess matter less:
 
 | Contact under the feet, W/(m² K) | Error along z |
 |---|---|
@@ -404,17 +426,21 @@ and then the truth lies somewhere between the two.
 **How much does the weak point of the model matter?** The board hides the front wall from the lid, but the model lets them [radiate to each other](heat.md#cavities). If the board closed the space behind it, there would be two cavities and no such radiation, but also no air that
 passes the edges of the board. We expect the real housing between these two (*hypothesis*). The board differs by 1 K only. The error differs by up to 49 µm at one point of the volume. This is nearly as much as the error itself, but at most a quarter or so of what the other two rows change. So this device is good to some ten micrometres at best, and a smaller error is no reason for trust.
 
-**What to measure first?** The interval goes from −103 to −22 µm, and the program says that its ends are only an estimate here. The change of the focal length of the left lens with temperature causes 42 % of its variance. It is assumed here, because the design of the lens is unknown. So measure it on the lens. Next comes the contact between
-lid and tray with 9 %. Neither the push of the board nor the choice between one and two cavities is in the interval.
+**What to measure first?** The interval goes from −103 to −22 µm. The change of the focal length of the left lens with temperature causes 43 % of its variance. It is assumed here, because the design of the lens is unknown. So measure it on the lens. Next come the film on the outer side walls near the cameras and the contact between
+lid and tray, with 7 % each. Neither the push of the board nor the choice between one and two cavities is in the interval.
 
 **The largest error comes early.** The scenario has a `history`, so `warm-up` with the same files follows the device from its calibration on. In the corner (0.000, −0.100, 1.000) m, where the error gets largest (*computed here*):
 
 | Time | 1 min | 5 min | 10 min | 30 min | 1 h | settled |
 |---|---|---|---|---|---|---|
 | Error along z | +70 µm | +148 µm | +96 µm | −12 µm | −37 µm | −39 µm |
+| 95 % interval | +43 to +85 | +94 to +219 | +37 to +184 | −96 to +81 | −129 to +60 | −134 to +58 |
 
 What bends the housing is fast: the board gets warm and long within minutes, and the lid gets warm before the front wall. What makes the error negative is slow: the whole housing gets longer, and with it the distance between the cameras. In the network, which has no push, the error along z also
 begins positive, with +40 µm after 5 minutes. Who looks at the settled state alone misses the largest error.
+
+The early error is also the one that is sure to come: its sign is the same for nearly all random devices, while in the end even the sign is open in this corner. After five minutes, the contact between lid and tray causes 33 % of the variance, because it holds back the heat of the lid. In the end it is the focal length of the right lens, with 42 %. So what to
+measure first depends on when the device is used.
 
 **Do mesh and network agree?** Yes, where both describe the same thing. All temperatures agree to 1 K, the walls to 0.05 K and the air to 0.15 K. The board of the network is 0.6 K too warm, its spacers are 0.9 K and its cameras 0.3 K too cold. Estimates by hand give 0.5, 0.8 and 0.3 K for what one temperature per node
 leaves out: how the heat spreads in the board on its way to the corners, in the lid around the spacers, and in the front wall around a camera. The network needs nodes of their own for the corners of the board and for both ends of the spacers.
@@ -427,15 +453,16 @@ needs the fine mesh, not the heat. With a board that cannot push, both meshes di
 
 ## A small model made from the mesh
 
-An interval over time, or a comparison of a thousand variants, needs the whole warm-up of many devices. On the mesh, one warm-up of the [closed housing](#try-it-a-board-in-a-closed-housing) takes more than two minutes of processor time. Three ways are open:
+An interval, or a comparison of a thousand variants, needs the results of many devices. On the mesh, one warm-up of the [closed housing](#try-it-a-board-in-a-closed-housing) takes more than two minutes of processor time. Four ways are open:
 
 | Way | For | Against |
 |---|---|---|
-| Curves over each input, as [above](#an-interval-from-few-solutions) | simple, good enough for a settled state where the inputs act independently | up to 21 % off for the warm-up of the closed housing, where the effects of contacts and films do not add up |
+| Linear propagation | two solutions for each input | wrong for a badly known joint: in [a simple example](uncertainty.md#propagating-uncertain-inputs), one end is off by 30 % of the width |
+| A parabola over each input, through the results at both ends of its range; the changes of all inputs are added | simple: 119 solutions for the closed housing. The ends of the settled interval were off by 2.4 % of the width for the closed frame, and by 0.7 % for the closed housing | the effects of contacts and films do not add up: over a warm-up, single devices of the closed housing were off by 3.4 % (median) and up to 21 % of their largest error |
 | A network of a few nodes, or any other function, fitted to full solutions | fast | needs many full solutions, and its error is known only where it was fitted |
 | **The equations of the mesh for a few fields** | needs no full solution, and is made for new powers, films and materials | must be made again for another shape |
 
-**Our choice** is the third. The library has it as `SmallModel`; the program does not use it yet.
+**Our choice** is the last. The library has it as `SmallModel`, and the program computes [intervals](#an-interval-on-a-mesh) with it.
 
 **What it is.** The temperatures are a sum of fixed fields on the mesh,
 
@@ -473,7 +500,7 @@ This compares two models of this library with each other. It says nothing about 
 
 **When not to trust it:**
 
-- The estimate is no bound. It covered the error of all devices in the table. But it cannot see what both answers lack, so solve a few random devices on the whole mesh as well.
+- The estimate is no bound. It covered the error of all devices in the table. But it cannot see what both answers lack, so a few random devices have to be solved on the whole mesh as well, as the program does for an interval.
 - A value can be as far from the middle as a random draw can ever get, 8 standard deviations. Further away, or for a device that differs in more than its values, the library returns an error. With one value at such an end, the error was at most 0.07 % for the closed frame (64 cases), and 1.7 % for the 13 cases of the closed housing with the largest estimates.
   The estimate covered it. With all values at such ends at once, it was up to 29 %, and the estimate was too small for 6 of 16 devices. Random draws do not get there.
 - Temperatures that differ by tens of kelvin within one surface make radiation worse.
@@ -514,7 +541,9 @@ These cases run as tests (*computed here*):
 | Heat of the sources and heat into the room, with cavities | each other | below 10⁻¹² |
 | Closed frame of one metal in a warmer room | free expansion | below 10⁻⁷ |
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
-| Interval from curves, with the network in place of the mesh | each random device computed | table above |
+| Intervals of budget and warm-up, with the network in place of the small model and of the mesh | each random device computed by the network | none |
+| The same with a fast model that displaces both cameras by a known length | closed form: the error and the interval move by this length | 0.2 % of the length |
+| Intervals along z from 159 random devices of the closed frame, over a warm-up, and from 158 of the closed housing, settled | the same devices on the whole mesh | 0.02 % and 0.03 % of the width |
 | Small model: a body of one temperature with a film, heated at once or steadily | closed form with one time constant | 0.02 mK of 218 K |
 | Small model: a body with a film that also radiates | closed form | below 10⁻⁷ |
 | Small model: two boxes with cavities, over time and settled | the whole mesh | 0.3 mK, 2.6 mK of 74 K |
@@ -544,7 +573,7 @@ A mesh twice as fine changes less than 0.1 %, so this is the error of the networ
 - **A warm part on a cold one** strains the joint. One side of the cold part is stretched, and it bends there. That is real for a glued joint. A tree of links does not have it, except between [bonded layers](deformation.md#the-motion-of-a-link).
 - **Sharp inner corners** have no finite stress. Motions converge nevertheless, and only these are used.
 - **What is not in the mesh stores no heat.** A circuit board given as a lump, or a part in `left_out`, does not change the settled state if its heat enters at the right place. A warm-up without it is too fast. The library names each of them, with its heat capacity.
-- **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time, no interval over time from the program and no study of a correction from a mesh.
+- **A warm-up starts from a settled state**, and only for the loads of one scenario. There is no response per load over time and no study of a correction from a mesh.
 - **The first seconds need fine elements.** Heat enters a surface as a thin layer, about $\sqrt{a\,t}$ thick with $a = k/(\rho c)$. This is 2 cm after 5 s in aluminium. Larger elements are less accurate at that time.
 - **Cooled devices.** If a surface has warm and cold places whose mean is exactly that of the air, the coefficient of natural convection has a kink there. The response leaves out its change. This takes a heated and a cooled side, or a wall of a cavity that neither radiates nor gets heat. The response to a source on such a wall is only a rough number.
 - **Cavities** have the [limits of the network](heat.md#cavities): one temperature for the air, and nobody knows which walls see each other. In addition, the radiation from a warm spot of a wall spreads over the whole opposite wall. Pieces with a common `wall` do not change that. An inner surface without a cavity gives its heat to the room, so the other inner walls get none of it.

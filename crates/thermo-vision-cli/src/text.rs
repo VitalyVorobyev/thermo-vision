@@ -3,9 +3,9 @@ use std::fmt::Display;
 use thermo_vision_device::AMBIENT;
 use thermo_vision_fem::{MeshContents, MeshReport, RegionContents, SizeCheck};
 use thermo_vision_study::{
-    AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event, InputShare,
-    NonRepeatable, RemainingError, ResponseReport, Sampling, Spread, UncertainBias,
-    UncertainNumber, WarmUpReport, WarmUpUncertainty,
+    AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event,
+    FastModelCheck, InputShare, NonRepeatable, RemainingError, ResponseReport, Sampling, Spread,
+    StereoBias, UncertainBias, UncertainNumber, WarmUpReport, WarmUpUncertainty,
 };
 
 use crate::Axis;
@@ -25,10 +25,6 @@ const OTHER_SIZE: f64 = 0.05;
 
 /// Below every table without an interval.
 const NOMINAL: &str = "\nFor the nominal values of the device. Their ranges, and so the uncertainty of these numbers, are not included.\n";
-
-/// The same for a warm-up on a mesh.
-const NOMINAL_ON_MESH: &str = "\nFor the nominal values of the device. A warm-up on a mesh has no interval: the ranges of the inputs, and so the uncertainty\n\
-                               of these numbers, are not included.\n";
 
 pub(crate) fn response(response: &ResponseReport) -> String {
     let mut text = String::from("Temperatures in the reference state, K\n\n");
@@ -190,7 +186,6 @@ pub(crate) fn warm_up(
         ..
     }: &WarmUpReport,
     axis: Axis,
-    on_mesh: bool,
 ) -> String {
     let point = warm_up.worst_point;
     let at = |field: &BiasField| micrometres(field.bias[point].position[axis as usize]);
@@ -223,7 +218,6 @@ pub(crate) fn warm_up(
     );
     text += &match uncertainty {
         Some(found) => causes_over_time(found, &warm_up.assumed, axis),
-        None if on_mesh => NOMINAL_ON_MESH.to_owned(),
         None => NOMINAL.to_owned(),
     };
     text += &non_repeatable(warm_up.non_repeatable.as_ref());
@@ -445,42 +439,13 @@ fn causes(uncertainty: &BudgetUncertainty, assumed: &[AssumedInput], axis: Axis)
          could move its ends within {a} to {b} and {c} to {d} µm.",
         devices(&uncertainty.sampling)
     );
-    if let Some(found) = &uncertainty.interpolation {
-        let off = micrometres(found.largest_error.position[axis as usize]);
-        let off = off.trim_start_matches('+');
-        text += &format!(
-            "\nFinite elements computed {} devices: the nominal one, and two for each input that matters to them, at the ends of its range.\n\
-             The random devices lie on curves through these.",
-            found.computed
-        );
-        if found.checked > 0 {
-            let width = number.interval[1] - number.interval[0];
-            let error = found.largest_error.position[axis as usize];
-            let part = if width > 0.0 {
-                100.0 * error / width
-            } else {
-                0.0
-            };
-            text += &format!(
-                "\nFor {} others, finite elements gave errors that differ by up to {off} µm, {part:.0} % of the width of the interval.",
-                found.checked
-            );
-        }
-        if let Some(reason) = &found.first_failure {
-            text += &format!(
-                "\nFor {} more, finite elements have no result, but the curves do. The first reason:\n  {reason}",
-                found.failed
-            );
-        }
-        text += match (found.doubtful, found.failed > 0 || found.checked == 0) {
-            (true, true) => "\nSo do not rely on the interval.",
-            (true, false) => {
-                "\nAbove 5 %, here or along another axis, take the ends of the interval as an estimate."
-            }
-            (false, _) => "",
-        };
-    }
     text += &failures(uncertainty.failed, uncertainty.first_failure.as_deref());
+    if let Some(found) = &uncertainty.fast_model {
+        let loads = uncertainty.loads.iter().map(|load| &load.bias);
+        let all = loads.chain([&uncertainty.full]);
+        let widths = all.map(|bias| width(&bias.position[axis as usize]));
+        text += &small_model(found, widths.fold(0.0, f64::max), axis, "interval");
+    }
     text += "\nThe interval is only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that the\n\
              model does not have are not in it. All other numbers are for the nominal values of the device.\n";
     text
@@ -596,10 +561,66 @@ fn causes_over_time(
         devices(&uncertainty.sampling)
     );
     text += &failures(uncertainty.failed, uncertainty.first_failure.as_deref());
+    if let Some(found) = &uncertainty.fast_model {
+        let states = uncertainty.steps.iter().map(|step| &step.bias);
+        let states = states.chain([&uncertainty.settled]);
+        let widths = states.map(|bias| width(&bias.position[axis as usize]));
+        text += &small_model(found, widths.fold(0.0, f64::max), axis, "intervals");
+    }
     text += "\nEach interval is about one time. Fewer devices stay inside of all intervals the whole time.\n\
              The intervals are only as good as the ranges. All inputs count as independent and the geometry as exact, and effects that\n\
              the model does not have are not in them. All other numbers are for the nominal values of the device.\n";
     text
+}
+
+/// How the random devices of an interval were computed on a mesh, and how good that is. `widest` is the width of the widest interval along the axis.
+fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, what: &str) -> String {
+    let size = |bias: &StereoBias| match bias.position[axis as usize] * 1e6 {
+        error if error < 0.05 => "less than 0.1 µm".to_owned(),
+        error => format!("up to {error:.1} µm"),
+    };
+    let mut text = format!(
+        "\nA small model made from the mesh computed the random devices. By its own estimate, its error moves the ends of\n\
+         all intervals here by {}.",
+        size(&found.estimate)
+    );
+    if found.checked > 0 {
+        let error = found.largest_difference.position[axis as usize];
+        let part = if widest > 0.0 {
+            format!(
+                ",\n{:.1} % of the width of the widest interval",
+                100.0 * error / widest
+            )
+        } else {
+            String::new()
+        };
+        text += &format!(
+            " For {} others, it differed from the whole mesh by {}{part}, and for the nominal one by {}.",
+            found.checked,
+            size(&found.largest_difference),
+            size(&found.nominal_difference),
+        );
+    } else {
+        text += " No random device could be compared with the whole mesh.";
+    }
+    if let Some(reason) = &found.first_failure {
+        text += &format!(
+            "\nFor {} more, only one of the two has a result. The first reason:\n  {reason}",
+            found.failed
+        );
+    }
+    text + &match (found.doubtful, found.failed > 0 || found.checked == 0) {
+        (true, true) => format!("\nSo do not rely on the {what}."),
+        (true, false) => format!(
+            "\nCareful: one of these errors, here or along another axis, exceeds 5 % of the width of its interval.\n\
+             So the ends of the {what} are only an estimate."
+        ),
+        (false, _) => String::new(),
+    }
+}
+
+fn width(number: &UncertainNumber) -> f64 {
+    number.interval[1] - number.interval[0]
 }
 
 fn devices(sampling: &Sampling) -> String {
@@ -863,4 +884,89 @@ pub(crate) fn faces(region: &RegionContents) -> String {
         region.name,
         table(&header, &rows)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+
+    use thermo_vision_device::Device;
+    use thermo_vision_graph::{LinearModel, Prediction, ThermalResponse};
+    use thermo_vision_study::{Scenario, StudyError, TwoModels};
+
+    use super::*;
+
+    /// What is said about a fast model whose lenses move too far by `shift`, in metres, and about a slow one that has no result.
+    fn said(shift: f64, fails: bool) -> String {
+        small_model(&check_of(shift, fails), 1e-4, Axis::Z, "interval")
+    }
+
+    fn check_of(shift: f64, fails: bool) -> FastModelCheck {
+        let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+        let scenario = include_str!("../../../examples/stereo-rig-warm-room.json");
+        let scenario = Scenario::from_json(scenario).unwrap();
+        let network = |device: &Device| -> Result<(ThermalResponse, Prediction), StudyError> {
+            let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+            let full = model.full(&scenario.loads_of(device)?)?;
+            Ok((model.response().clone(), full))
+        };
+        let fast = |device: &Device| {
+            let (response, mut full) = network(device)?;
+            let frames = response.frame_ids.iter().zip(&mut full.motions);
+            for (_, motion) in frames.filter(|(id, _)| id.ends_with("s_right")) {
+                motion[3] += shift;
+            }
+            Ok([(response.clone(), full.clone()), (response, full)])
+        };
+        let slow = |device: &Device| match fails {
+            true => Err(StudyError::NoFrames),
+            false => network(device),
+        };
+        let one = NonZeroUsize::MIN;
+        let models = TwoModels {
+            nominal: network(&device).unwrap(),
+            fast,
+            slow,
+            checks: 2,
+            fast_at_once: one,
+            slow_at_once: one,
+        };
+        let sampling = Sampling {
+            samples: 150,
+            seed: 1,
+        };
+        let found = BudgetUncertainty::of_models(&device, &scenario, sampling, &models).unwrap();
+        found.fast_model.unwrap()
+    }
+
+    #[test]
+    fn how_good_a_small_model_is() {
+        let good = said(0.0, false);
+        assert!(good.ends_with(
+            " For 2 others, it differed from the whole mesh by less than 0.1 µm,\n\
+             0.0 % of the width of the widest interval, and for the nominal one by less than 0.1 µm."
+        ), "{good}");
+        let bad = said(1e-5, false);
+        assert!(
+            bad.contains(" by up to ") && bad.contains("\nCareful: one of these errors"),
+            "{bad}"
+        );
+        let mut check = check_of(0.0, false);
+        check.estimate.position.z = 1e-6;
+        check.largest_difference.position.z = 2e-6;
+        check.nominal_difference.position.z = 3e-6;
+        let each = small_model(&check, 1e-4, Axis::Z, "interval");
+        assert_eq!(
+            each,
+            "\nA small model made from the mesh computed the random devices. By its own estimate, its error moves the ends of\n\
+             all intervals here by up to 1.0 µm. For 2 others, it differed from the whole mesh by up to 2.0 µm,\n\
+             2.0 % of the width of the widest interval, and for the nominal one by up to 3.0 µm."
+        );
+        let failed = said(0.0, true);
+        assert!(failed.ends_with(
+            " No random device could be compared with the whole mesh.\n\
+             For 2 more, only one of the two has a result. The first reason:\n  the device has no frames\n\
+             So do not rely on the interval."
+        ), "{failed}");
+    }
 }

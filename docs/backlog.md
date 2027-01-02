@@ -6,8 +6,9 @@ starting point: correct it when the design shows something better. Numeric value
 
 ## Phase 10: a small model made from the mesh
 
-### TV-058: Interval over time and correction on a mesh
+### TV-059: Correction on a mesh, and the gate of the phase
 
-- `warm-up --mesh` with an interval (`WarmUpUncertainty` of a model), `compensate --mesh`, and `budget --mesh` with the small model instead of parabolas over each input, which were up to 21 % off on the closed housing. A few random devices on the full mesh stay as a check, and the
-  report says how far off the small model was.
-- The tests of the phase gate, the program's commands in the book, and a comparison of the correction with that of the network for the closed housing.
+- `compensate --mesh`: the study of a correction (`CompensationStudy`) with the small model in place of the network. `thermo-vision-study` stays free of `thermo-vision-fem`, so the study takes the answers of a model for a device and a history, as `TwoModels` does for an interval. One device needs
+  a dozen histories, so the reference state should be solved once per device.
+- The report says how far off the small model is, as `fast_model` does for an interval. Thermometers sit at nodes of the manifest, whose place in the mesh the map gives.
+- The tests of the phase gate. The book compares the result for the closed housing with that of the network: which thermometers are chosen, and what error is left.

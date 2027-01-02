@@ -80,6 +80,54 @@
       ],
       "type": "object"
     },
+    "FastModelCheck": {
+      "description": "How good the fast model of a report is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels, and the largest\nones of all intervals in the report: for a budget, that of the full model and those of the loads; over time, those of all times, of the settled state and of the\nlargest error. No interval contains them.",
+      "properties": {
+        "checked": {
+          "description": "Number of random devices for which both models were compared. They are not among the samples.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doubtful": {
+          "description": "True if the intervals deserve no trust without a closer look. This is so if one of these holds:\n\n- One of the errors above exceeds 0.05 of the width of the interval of its number, and 10 nm or 1e-5 pixels. Among the times of a warm-up and among the\n  loads of a budget, the widest interval is the measure. The others can be much narrower, so compare them with the errors.\n- Only one of the two models has a result for some device.\n- No device was checked.",
+          "type": "boolean"
+        },
+        "estimate": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "How far the ends of the intervals move if the rougher version of the fast model computes the same samples. This is an estimate of the error of these\nends. It also sees errors that only few devices have, which the checked ones would miss."
+        },
+        "failed": {
+          "description": "Number of further random devices for which only one of the two models has a result.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them, as the model said it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "largest_difference": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "The largest difference between both models for one of these devices. Zero if nothing was checked."
+        },
+        "nominal_difference": {
+          "$ref": "#/$defs/StereoBias",
+          "description": "Difference between both models for the nominal device. The nominal numbers are those of the slow model and the samples those of the fast\none, so the intervals are shifted by this against the nominal numbers."
+        }
+      },
+      "required": [
+        "nominal_difference",
+        "checked",
+        "largest_difference",
+        "estimate",
+        "failed",
+        "first_failure",
+        "doubtful"
+      ],
+      "type": "object"
+    },
     "InputShare": {
       "description": "What the uncertainty of one input does to a number.",
       "properties": {
@@ -248,7 +296,7 @@
       "properties": {
         "epipolar_error": {
           "$ref": "#/$defs/UncertainNumber",
-          "description": "The [epipolar error](StereoBias::epipolar_error) in pixels."
+          "description": "The [epipolar error](crate::StereoBias::epipolar_error) in pixels."
         },
         "position": {
           "description": "Measured minus true position along x, y and z, in metres.",
@@ -476,6 +524,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "fast_model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FastModelCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How good the fast model is that computed the samples, see `Self::of_models`. `None` if they come from the same model as the warm-up."
+        },
         "first_failure": {
           "description": "What went wrong in the first of them.",
           "type": [
@@ -531,7 +590,8 @@
         "non_repeatable",
         "sampling",
         "failed",
-        "first_failure"
+        "first_failure",
+        "fast_model"
       ],
       "type": "object"
     },
@@ -834,7 +894,7 @@
           "type": "null"
         }
       ],
-      "description": "`None` if it was not asked for, or if there is none because the device was computed on a mesh."
+      "description": "`None` if it was not asked for."
     },
     "warm_up": {
       "$ref": "#/$defs/WarmUp",

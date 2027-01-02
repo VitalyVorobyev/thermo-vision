@@ -19,7 +19,6 @@
 mod assumed;
 mod budget;
 mod compensation;
-mod curves;
 mod device_state;
 mod known_loads;
 mod mean_square;
@@ -33,6 +32,7 @@ mod scenario;
 mod several;
 mod stereo;
 mod trial;
+mod two_models;
 mod uncertainty;
 mod violations;
 mod warm_up;
@@ -61,8 +61,7 @@ pub use scenario::{
 };
 pub use stereo::{LinearBias, MeasurementFrame, StereoBias, StereoPair, StudyError};
 pub use trial::{Conditions, Event, Judgement, Run};
-pub use uncertainty::{
-    BudgetReport, BudgetUncertainty, Interpolation, LoadUncertainty, UncertainBias,
-};
+pub use two_models::{FastModelCheck, TwoModels};
+pub use uncertainty::{BudgetReport, BudgetUncertainty, LoadUncertainty, UncertainBias};
 pub use warm_up::{WarmUp, WarmUpStep};
 pub use warm_up_uncertainty::{UncertainStep, WarmUpReport, WarmUpUncertainty};

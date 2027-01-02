@@ -4,18 +4,26 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::thread;
-use std::time::Instant;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use serde::Serialize;
 use thermo_fem::mesh::Mesh;
 use thermo_vision_device::Device;
-use thermo_vision_fem::{MeshContents, MeshMap, MeshReport, MeshedDevice, MeshedModel};
-use thermo_vision_graph::{Prediction, ThermalResponse};
+use thermo_vision_fem::{
+    Estimate, FemError, MeshContents, MeshMap, MeshReport, MeshedDevice, MeshedModel, SmallModel,
+    SmallOptions,
+};
+use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
 use thermo_vision_optics::OpticsError;
-use thermo_vision_study::{Budget, Scenario, StudyError, WarmUp};
+use thermo_vision_study::{
+    Budget, BudgetUncertainty, PropagationError, Sampling, Scenario, StudyError, TwoModels, WarmUp,
+    WarmUpUncertainty,
+};
 
 use crate::{Result, in_file, read};
 
@@ -41,18 +49,35 @@ pub(crate) struct OnMesh {
     files: String,
 }
 
-/// A device that has been computed for a scenario.
-pub(crate) struct Computed {
-    pub(crate) response: ThermalResponse,
-    pub(crate) full: Prediction,
-    report: MeshReport,
-    /// Estimate of the memory in bytes that it took.
+/// What a model gives for a settled device: the response and the state under the loads of a scenario.
+type Settled = (ThermalResponse, Prediction);
+
+/// The same with the states over the history of the scenario.
+type Course = (ThermalResponse, Prediction, PredictionOverTime);
+
+/// What the program needs of the device as it is described: the answer of the whole mesh, and a small model for random devices.
+pub(crate) struct Nominal<T> {
+    pub(crate) answer: T,
+    pub(crate) report: MeshReport,
+    /// Only if it was asked for.
+    pub(crate) small: Option<SmallModel>,
+    /// Estimate of the memory in bytes that the device took.
     memory: usize,
+}
+
+/// Random devices that are computed on the whole mesh, to compare the small model with it.
+pub(crate) const CHECKS: u32 = 8;
+
+/// The same for a warm-up, where each of them can take minutes.
+pub(crate) const CHECKS_OVER_TIME: u32 = 4;
+
+pub(crate) fn processors() -> NonZeroUsize {
+    thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
 }
 
 /// How many devices can be computed at the same time if each takes so many bytes: one per processor, as long as the memory suffices.
 fn devices_at_once(memory: usize) -> NonZeroUsize {
-    let processors = thread::available_parallelism().unwrap_or(NonZeroUsize::MIN);
+    let processors = processors();
     let fitting = NonZeroUsize::new(MEMORY / memory.max(1));
     processors.min(fitting.unwrap_or(NonZeroUsize::MIN))
 }
@@ -114,36 +139,134 @@ impl OnMesh {
     }
 
     /// The response and the state under the loads of a scenario, against the frame that it needs.
-    pub(crate) fn state(
+    pub(crate) fn settled(
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<Computed, StudyError> {
+        with_small: bool,
+    ) -> std::result::Result<Nominal<Settled>, StudyError> {
+        self.solve(device, scenario, with_small, |_, answer| Ok(answer))
+    }
+
+    /// The same with the states over the history of the scenario.
+    pub(crate) fn course(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        with_small: bool,
+    ) -> std::result::Result<Nominal<Course>, StudyError> {
+        let history = scenario.history_of(device)?;
+        let follow = |model: &MeshedModel<'_>, (response, settled): Settled| {
+            let course = model.full_over_time(&history, times(scenario))?;
+            Ok((response, settled, course))
+        };
+        self.solve(device, scenario, with_small, follow)
+    }
+
+    fn solve<T>(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        with_small: bool,
+        finish: impl FnOnce(&MeshedModel<'_>, Settled) -> std::result::Result<T, FemError>,
+    ) -> std::result::Result<Nominal<T>, StudyError> {
         let (datum, loads) = (scenario.datum(device)?, scenario.loads_of(device)?);
         let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
             let model = MeshedModel::new(&meshed, datum)?;
             let state = model.full(&loads)?;
             let report = MeshReport::new(&meshed, &model, Some(&state));
-            Ok(Computed {
-                response: model.response().clone(),
-                full: state.prediction,
+            let answer = finish(&model, (model.response().clone(), state.prediction))?;
+            let small = with_small.then(|| SmallModel::new(&model, SmallOptions::default()));
+            Ok(Nominal {
+                answer,
                 report,
+                small: small.transpose()?,
                 memory: model.memory(),
             })
         });
         found.map_err(|error| self.other_model(&error))
     }
 
-    /// The budget of a scenario, without an interval, and how many more devices can be computed at the same time.
+    /// The budget of a scenario, without an interval.
     pub(crate) fn budget(
         &self,
         device: &Device,
         scenario: &Scenario,
-    ) -> std::result::Result<(Budget, MeshReport, NonZeroUsize), StudyError> {
-        let found = self.state(device, scenario)?;
-        let budget = Budget::of_response(device, scenario, &found.response, &found.full);
-        let budget = budget.map_err(|error| self.left_out(error))?;
-        Ok((budget, found.report, devices_at_once(found.memory)))
+        (response, full): &Settled,
+    ) -> std::result::Result<Budget, StudyError> {
+        let budget = Budget::of_response(device, scenario, response, full);
+        budget.map_err(|error| self.left_out(error))
+    }
+
+    /// The error over the history of a scenario, without intervals.
+    pub(crate) fn warm_up(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        (response, settled, course): &Course,
+    ) -> std::result::Result<WarmUp, StudyError> {
+        let (settled, course) = (settled.clone(), course.clone());
+        let warm_up = WarmUp::of_course(device, scenario, response, settled, course);
+        warm_up.map_err(|error| self.left_out(error))
+    }
+
+    /// The interval of a budget: random devices by the small model, and some of them on the whole mesh.
+    pub(crate) fn budget_interval(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Sampling,
+        nominal: &Nominal<Settled>,
+        small: &SmallModel,
+        progress: &Progress,
+    ) -> std::result::Result<BudgetUncertainty, PropagationError<StudyError>> {
+        let fast = |device: &Device| {
+            let found = small.settled(device, &scenario.loads_of(device)?);
+            self.both(found, progress)
+        };
+        let slow = |device: &Device| {
+            let found = self.settled(device, scenario, false)?;
+            progress.on_mesh();
+            Ok(found.answer)
+        };
+        let models = nominal.two_models(fast, slow, CHECKS);
+        BudgetUncertainty::of_models(device, scenario, sampling, &models)
+    }
+
+    /// The same for a warm-up.
+    pub(crate) fn warm_up_interval(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Sampling,
+        nominal: &Nominal<Course>,
+        small: &SmallModel,
+        progress: &Progress,
+    ) -> std::result::Result<WarmUpUncertainty, PropagationError<StudyError>> {
+        let fast = |device: &Device| {
+            let (loads, history) = (scenario.loads_of(device)?, scenario.history_of(device)?);
+            let found = small.over_time(device, &loads, &history, times(scenario));
+            self.both(found, progress)
+        };
+        let slow = |device: &Device| {
+            let found = self.course(device, scenario, false)?;
+            progress.on_mesh();
+            Ok(found.answer)
+        };
+        let models = nominal.two_models(fast, slow, CHECKS_OVER_TIME);
+        WarmUpUncertainty::of_models(device, scenario, sampling, &models)
+    }
+
+    /// Both answers of the small model.
+    fn both<T>(
+        &self,
+        found: std::result::Result<Estimate<T>, FemError>,
+        progress: &Progress,
+    ) -> std::result::Result<[T; 2], StudyError> {
+        let Estimate { best, rough } =
+            found.map_err(|error| self.other_model(&format!("small model: {error}")))?;
+        progress.by_small_model();
+        Ok([best, rough])
     }
 
     /// Whether the device can follow the history of a scenario. Without any time to look at, only the start is computed.
@@ -156,28 +279,6 @@ impl OnMesh {
         let found = MeshedDevice::new(device, &self.map, &self.mesh)
             .and_then(|meshed| MeshedModel::new(&meshed, datum)?.full_over_time(&history, &[]));
         found.map(|_| ()).map_err(|error| self.other_model(&error))
-    }
-
-    /// The error over the history of a scenario.
-    pub(crate) fn warm_up(
-        &self,
-        device: &Device,
-        scenario: &Scenario,
-    ) -> std::result::Result<(WarmUp, MeshReport), StudyError> {
-        let (datum, history) = (scenario.datum(device)?, scenario.history_of(device)?);
-        let loads = scenario.loads_of(device)?;
-        let times = scenario.history.as_ref().map(|history| &*history.times);
-        let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
-            let model = MeshedModel::new(&meshed, datum)?;
-            let settled = model.full(&loads)?;
-            let course = model.full_over_time(&history, times.unwrap_or_default())?;
-            let report = MeshReport::new(&meshed, &model, Some(&settled));
-            Ok((model.response().clone(), settled.prediction, course, report))
-        });
-        let (response, settled, course, report) =
-            found.map_err(|error| self.other_model(&error))?;
-        let warm_up = WarmUp::of_course(device, scenario, &response, settled, course);
-        Ok((warm_up.map_err(|error| self.left_out(error))?, report))
     }
 
     fn other_model(&self, error: &impl Display) -> StudyError {
@@ -195,40 +296,91 @@ impl OnMesh {
     }
 }
 
-/// Shows a person that the program is still at work. Says nothing if the messages go to a file or another program.
+impl<T: Clone + Sync> Nominal<T> {
+    fn two_models<F, S>(&self, fast: F, slow: S, checks: u32) -> TwoModels<T, F, S>
+    where
+        F: Fn(&Device) -> std::result::Result<[T; 2], StudyError> + Sync,
+        S: Fn(&Device) -> std::result::Result<T, StudyError> + Sync,
+    {
+        TwoModels {
+            nominal: self.answer.clone(),
+            fast,
+            slow,
+            checks,
+            fast_at_once: processors(),
+            slow_at_once: devices_at_once(self.memory),
+        }
+    }
+}
+
+fn times(scenario: &Scenario) -> &[f64] {
+    let history = scenario.history.as_ref();
+    history.map_or(&[], |history| &history.times)
+}
+
+/// Shows a person once a second that the program is still at work. Says nothing if the messages go to a file or another program.
 pub(crate) struct Progress {
-    start: Instant,
-    shown: bool,
-    computed: AtomicU32,
+    on_mesh: Arc<AtomicU32>,
+    by_small_model: Arc<AtomicU32>,
+    /// Ends the thread when it is dropped, and the thread itself.
+    shown: Option<(Sender<()>, JoinHandle<()>)>,
 }
 
 impl Progress {
-    pub(crate) fn new() -> Self {
+    /// `expected` is the number of devices that the whole mesh has to compute.
+    pub(crate) fn new(expected: u32) -> Self {
+        let on_mesh = Arc::new(AtomicU32::new(0));
+        let by_small_model = Arc::new(AtomicU32::new(0));
+        let shown = io::stderr().is_terminal().then(|| {
+            let counts = [&on_mesh, &by_small_model].map(Arc::clone);
+            let (end, ended) = mpsc::channel();
+            let start = Instant::now();
+            let show = move || {
+                loop {
+                    let last = ended.recv_timeout(Duration::from_secs(1));
+                    let [on_mesh, by_small_model] =
+                        [&counts[0], &counts[1]].map(|count| count.load(Ordering::Relaxed));
+                    let seconds = start.elapsed().as_secs();
+                    let small = match by_small_model {
+                        0 => String::new(),
+                        count => format!(", {count} with the small model"),
+                    };
+                    // Nothing is lost if this fails.
+                    let _ = write!(
+                        io::stderr(),
+                        "\rOn the whole mesh, {on_mesh} of {expected} computed{small}, {seconds} s "
+                    );
+                    if last != Err(RecvTimeoutError::Timeout) {
+                        let _ = writeln!(io::stderr());
+                        break;
+                    }
+                }
+            };
+            (end, thread::spawn(show))
+        });
         Self {
-            start: Instant::now(),
-            shown: io::stderr().is_terminal(),
-            computed: AtomicU32::new(0),
+            on_mesh,
+            by_small_model,
+            shown,
         }
     }
 
-    /// One more device has been computed, on any thread.
-    pub(crate) fn device(&self) {
-        if self.shown {
-            // Held until the line is written, so that the numbers appear in order.
-            let mut out = io::stderr().lock();
-            let count = self.computed.fetch_add(1, Ordering::Relaxed) + 1;
-            let seconds = self.start.elapsed().as_secs();
-            // Nothing is lost if this fails.
-            let _ = write!(
-                out,
-                "\r{count} devices computed with finite elements, {seconds} s "
-            );
-        }
+    /// One more device has been computed on the whole mesh, on any thread.
+    pub(crate) fn on_mesh(&self) {
+        self.on_mesh.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(crate) fn end(&self) {
-        if self.shown {
-            let _ = writeln!(io::stderr());
+    fn by_small_model(&self) {
+        self.by_small_model.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// So the line is complete before a result or an error is printed.
+impl Drop for Progress {
+    fn drop(&mut self) {
+        if let Some((end, thread)) = self.shown.take() {
+            drop(end);
+            let _ = thread.join();
         }
     }
 }

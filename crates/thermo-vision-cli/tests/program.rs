@@ -134,7 +134,7 @@ fn a_warm_up_on_a_mesh() {
         let arguments = [&[command, FRAME, scenario, "--json"], more].concat();
         serde_json::from_str(&printed(&with(&arguments, &ON_MESH))).unwrap()
     };
-    let report = json("warm-up", &both_ends, &[]);
+    let report = json("warm-up", &both_ends, &["--samples", "0"]);
     assert_eq!(report["mesh"]["frames"][1]["frame"], "lens_left");
     assert!(report["uncertainty"].is_null());
     let warm_up = &report["warm_up"];
@@ -163,19 +163,6 @@ fn a_warm_up_on_a_mesh() {
 
     let error = refused(&with(&["warm-up", FRAME, FULL_POWER], &ON_MESH));
     assert!(error.contains("the scenario has no `history`"), "{error}");
-
-    // There is no interval on a mesh. The table says so, and who asks for one is told.
-    let command = ["warm-up", FRAME, &both_ends, "--samples"];
-    let text = printed(&with(&with(&command, &["0"]), &ON_MESH));
-    assert!(
-        text.contains("A warm-up on a mesh has no interval"),
-        "{text}"
-    );
-    let error = refused(&with(&with(&command, &["1000"]), &ON_MESH));
-    assert_eq!(
-        error,
-        "error: --samples: a warm-up on a mesh has no interval; leave the option out\n"
-    );
 
     // Only the way to the settled state needs heat capacities, and `check` says so before.
     let mut manifest = Device::from_json(include_str!("../../../examples/closed-frame.json"))
@@ -220,7 +207,15 @@ fn a_closed_housing_on_a_mesh() {
     );
     assert!(!text.contains("Warning"), "{text}");
 
-    let text = printed(&[&["warm-up"], &files[..], &on_mesh, &["--json"]].concat());
+    let text = printed(
+        &[
+            &["warm-up"],
+            &files[..],
+            &on_mesh,
+            &["--json", "--samples", "0"],
+        ]
+        .concat(),
+    );
     let report: Value = serde_json::from_str(&text).unwrap();
     let depth = |bias: &Value| bias["worst"][2].as_f64().unwrap();
     // It was calibrated in the state in which it starts.
@@ -283,32 +278,152 @@ fn what_is_in_a_mesh() {
     );
 }
 
-/// Two uncertain inputs, so that few devices are computed.
+/// Three uncertain inputs: one of the heat, one that only matters over time, and one that only the cameras know.
 #[test]
-fn an_interval_from_a_mesh() {
+fn intervals_from_a_mesh() {
+    let inputs = [
+        "thermal.couplings[foot_left].coefficient",
+        "materials[aluminium_6061_t6].specific_heat",
+        "cameras[right].lens.focal_length_slope",
+    ];
     let mut manifest = Device::from_json(include_str!("../../../examples/closed-frame.json"))
         .unwrap()
         .into_manifest();
     let places: Vec<String> = manifest.quantities().into_iter().map(|q| q.place).collect();
     for (quantity, place) in manifest.quantities_mut().into_iter().zip(places) {
-        if !place.contains("foot_left") && !place.contains("[left].lens.focal_length_slope") {
+        if !inputs.contains(&&*place) {
             quantity.range = [quantity.value; 2];
         }
     }
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("closed-frame-two-inputs.json");
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("closed-frame-three-inputs.json");
     std::fs::write(&path, Device::new(manifest).unwrap().to_json()).unwrap();
     let device = path.to_str().unwrap();
-    let text = printed(&with(&["budget", device, FULL_POWER], &ON_MESH));
+    let samples = ["--samples", "150"];
+    let text = printed(&with(
+        &with(&["budget", device, FULL_POWER], &samples),
+        &ON_MESH,
+    ));
     for expected in [
-        "Finite elements computed 3 devices: ",
-        "For 8 others, finite elements gave errors that differ by up to ",
+        "A small model made from the mesh computed the random devices. ",
+        " For 8 others, it differed from the whole mesh by less than 0.1 µm,\n0.0 % of the width of the widest interval, and",
         "  thermal.couplings[foot_left].coefficient  ",
     ] {
         assert!(text.contains(expected), "{text}");
     }
+    assert!(!text.contains("Careful"), "{text}");
+
+    let text = include_str!("../../../examples/closed-frame-switched-on.json");
+    let mut scenario: Value = serde_json::from_str(text).unwrap();
+    scenario["history"]["times"] = serde_json::json!([0.0, 10.0]);
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("closed-frame-start.json");
+    std::fs::write(&path, scenario.to_string()).unwrap();
+    let command = ["warm-up", device, path.to_str().unwrap(), "--json"];
+    let report = printed(&with(&with(&command, &samples), &ON_MESH));
+    let report: Value = serde_json::from_str(&report).unwrap();
+    let (warm_up, uncertainty) = (&report["warm_up"], &report["uncertainty"]);
+    let number = |value: &Value| value.as_f64().unwrap();
+    // The nominal numbers are those of the mesh.
+    let point = warm_up["worst_point"].as_u64().unwrap() as usize;
+    let nominal = &warm_up["steps"][1]["bias"]["bias"][point]["position"][2];
+    let after = &uncertainty["steps"][1]["bias"]["position"][2];
+    assert_eq!(&after["nominal"], nominal);
+    let [low, high] = [0, 1].map(|end| number(&after["interval"][end]));
+    assert!(low < number(nominal) && number(nominal) < high);
+    let share = |bias: &Value, place: &str| {
+        let shares = bias["position"][2]["inputs"].as_array().unwrap().iter();
+        let mut found = shares.filter(|input| input["place"] == place);
+        number(&found.next().unwrap()["share"])
+    };
+    // Heat capacities matter on the way, and the lens as soon as it gets warmer.
+    let [start, later] = [0, 1].map(|step| &uncertainty["steps"][step]["bias"]);
+    assert!(share(start, inputs[1]) < 1e-6 && share(later, inputs[1]) > 0.02);
+    assert!(share(start, inputs[2]) > 0.01);
+    let check = &uncertainty["fast_model"];
+    println!("{check}");
+    assert_eq!(
+        (&check["checked"], &check["failed"]),
+        (&4.into(), &0.into())
+    );
+    assert_eq!(check["doubtful"], false);
+    // The two models are never equal. The estimate is cautious, and still far from the limit of 0.05.
+    for (name, limit) in [
+        ("nominal_difference", 1e-3),
+        ("largest_difference", 1e-3),
+        ("estimate", 1e-2),
+    ] {
+        let error = number(&check[name]["position"][2]);
+        assert!(
+            0.0 < error && error < limit * (high - low),
+            "{name} {error:e}"
+        );
+    }
+
+    // An impossible number of devices is refused before the mesh is computed.
+    let error = refused(&with(&with(&command, &["--samples", "20"]), &ON_MESH));
+    assert!(
+        error.contains("an interval needs from 146 to 1000000 samples; `--samples 0` gives"),
+        "{error}"
+    );
 }
 
-/// The map of the example after a change, as a file.
+/// The intervals that the chapter shows for the two warm-ups, with the error at the same point.
+#[test]
+#[ignore = "takes ten minutes or more: cargo test --release -p thermo-vision-cli --test program -- --ignored"]
+fn the_intervals_in_the_book() {
+    let micrometres = |value: &Value| {
+        let text = format!("{:+.0}", value.as_f64().unwrap() * 1e6);
+        text.replace('-', "−")
+    };
+    for (name, scenario, times) in [
+        (
+            "closed-frame",
+            "closed-frame-switched-on",
+            vec![0, 60, 300, 600],
+        ),
+        (
+            "closed-housing",
+            "closed-housing-full-power",
+            vec![60, 300, 600, 1800, 3600],
+        ),
+    ] {
+        let file = |end: &str| format!("examples/{name}{end}");
+        let (device, mesh, map) = (file(".json"), file(".msh"), file("-map.json"));
+        let scenario = format!("examples/{scenario}.json");
+        let command = ["warm-up", &device, &scenario, "--json"];
+        let report = printed(&with(&command, &["--mesh", &mesh, "--mesh-map", &map]));
+        let report: Value = serde_json::from_str(&report).unwrap();
+        let uncertainty = &report["uncertainty"];
+        println!("{}", uncertainty["fast_model"]);
+        assert_eq!(uncertainty["fast_model"]["doubtful"], false);
+        let steps = uncertainty["steps"].as_array().unwrap().iter();
+        let steps = steps.filter(|step| times.iter().any(|time| step["time"] == f64::from(*time)));
+        let states = steps.map(|step| &step["bias"]);
+        let (mut errors, mut intervals) = (String::new(), String::new());
+        let mut shown = 0;
+        for bias in states.chain([&uncertainty["settled"]]) {
+            let depth = &bias["position"][2];
+            let error = micrometres(&depth["nominal"]);
+            let [low, high] = [0, 1].map(|end| micrometres(&depth["interval"][end]));
+            if name == "closed-frame" {
+                let cells = format!("| {error} µm | {low} to {high} µm |");
+                assert!(MESH_CHAPTER.contains(&cells), "{cells}");
+            }
+            errors += &format!(" {error} µm |");
+            intervals += &format!(" {low} to {high} |");
+            shown += 1;
+        }
+        assert_eq!(shown, times.len() + 1);
+        if name == "closed-housing" {
+            for row in [
+                format!("| Error along z |{errors}\n"),
+                format!("| 95 % interval |{intervals}\n"),
+            ] {
+                assert!(MESH_CHAPTER.contains(&row), "{row}");
+            }
+        }
+    }
+}
+
 fn changed_map(name: &str, change: impl FnOnce(&str) -> String) -> String {
     let map = change(include_str!("../../../examples/closed-frame-map.json"));
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);

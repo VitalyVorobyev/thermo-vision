@@ -3,11 +3,14 @@ use std::num::NonZeroUsize;
 use nalgebra::Point3;
 use serde::Serialize;
 use thermo_vision_device::Device;
+use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
 
 use crate::propagation::propagate_at_once;
-use crate::uncertainty::four_numbers;
+use crate::two_models::{four_numbers, largest};
+use crate::uncertainty::no_nominal;
 use crate::{
-    Failure, NonRepeatable, PropagationError, Sampling, Scenario, StudyError, UncertainBias, WarmUp,
+    FastModelCheck, NonRepeatable, PropagationError, Sampling, Scenario, StudyError, TwoModels,
+    UncertainBias, Uncertainty, WarmUp,
 };
 
 /// How sure a [`WarmUp`] is at each time, and which inputs one would have to know better.
@@ -60,7 +63,12 @@ pub struct WarmUpUncertainty {
     pub failed: u32,
     /// What went wrong in the first of them.
     pub first_failure: Option<String>,
+    /// How good the fast model is that computed the samples, see [`Self::of_models`]. `None` if they come from the same model as the warm-up.
+    pub fast_model: Option<FastModelCheck>,
 }
+
+/// What [`WarmUp::of_course`] needs of a model: the response, the settled state and the states over time.
+type Course = (ThermalResponse, Prediction, PredictionOverTime);
 
 /// The error at one time of a warm-up, with its uncertainty.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -80,7 +88,7 @@ pub struct UncertainStep {
 pub struct WarmUpReport {
     /// For the nominal device.
     pub warm_up: WarmUp,
-    /// `None` if it was not asked for, or if there is none because the device was computed on a mesh.
+    /// `None` if it was not asked for.
     pub uncertainty: Option<WarmUpUncertainty>,
 }
 
@@ -110,31 +118,68 @@ impl WarmUpUncertainty {
         sampling: Sampling,
         at_once: NonZeroUsize,
     ) -> Result<Self, PropagationError<StudyError>> {
-        let nominal = WarmUp::new(device, scenario)
-            .map_err(|error| PropagationError::Nominal(Failure::Computation(error)))?;
-        let point = nominal.points[nominal.worst_point];
+        let at = |device: &Device, point| WarmUp::at(device, scenario, point);
+        let nominal = at(device, None).map_err(no_nominal)?;
+        let point = Some(nominal.points[nominal.worst_point]);
+        let numbers = |device: &Device| Ok(numbers(&at(device, point)?));
+        let uncertainty = propagate_at_once(device, None, sampling, at_once, numbers)?;
+        Ok(Self::of_numbers(scenario, &nominal, uncertainty, None))
+    }
 
-        let numbers = |device: &Device| -> Result<_, StudyError> {
-            let warm_up = WarmUp::at(device, scenario, Some(point))?;
-            let steps = warm_up.steps.iter().map(|step| &step.bias);
-            let fields = steps.chain([&warm_up.settled]);
-            let mut numbers: Vec<f64> = fields
-                .flat_map(|field| &field.bias)
-                .flat_map(four_numbers)
-                .collect();
-            numbers.extend(largest(&numbers));
-            Ok(numbers)
+    /// As [`Self::new`], for a model of the device that is too slow for hundreds of samples, such as finite elements, with a fast one in its
+    /// place.
+    ///
+    /// Both give the response, the settled state and the states over time that [`WarmUp::of_course`] needs. The fast model computes the samples and the
+    /// shares of the inputs. The nominal numbers and [`Self::point`] follow from [`TwoModels::nominal`], so they are those of the warm-up by the slow
+    /// model. [`Self::fast_model`] tells how far the two models are apart.
+    ///
+    /// # Errors
+    ///
+    /// [`PropagationError`]. A device that only one of the models can compute is no error, unless it is the nominal one.
+    pub fn of_models<F, S>(
+        device: &Device,
+        scenario: &Scenario,
+        sampling: Sampling,
+        models: &TwoModels<Course, F, S>,
+    ) -> Result<Self, PropagationError<StudyError>>
+    where
+        F: Fn(&Device) -> Result<[Course; 2], StudyError> + Sync,
+        S: Fn(&Device) -> Result<Course, StudyError> + Sync,
+    {
+        let at = |device: &Device, (response, settled, course): &Course, point| {
+            WarmUp::of_course_at(device, scenario, response, settled, course, point)
         };
-        let uncertainty = propagate_at_once(device, sampling, at_once, numbers)?;
+        let nominal = at(device, &models.nominal, None).map_err(no_nominal)?;
+        let point = Some(nominal.points[nominal.worst_point]);
+        // At each time, in the settled state, and the largest one.
+        let kinds = [nominal.steps.len(), 1, 1];
+        let (uncertainty, check) =
+            models.propagate(device, sampling, &kinds, |device, answer| {
+                Ok(numbers(&at(device, answer, point)?))
+            })?;
+        Ok(Self::of_numbers(
+            scenario,
+            &nominal,
+            uncertainty,
+            Some(check),
+        ))
+    }
 
+    /// From what was propagated of [`numbers`].
+    fn of_numbers(
+        scenario: &Scenario,
+        nominal: &WarmUp,
+        uncertainty: Uncertainty,
+        fast_model: Option<FastModelCheck>,
+    ) -> Self {
         let mut numbers = uncertainty.numbers.into_iter();
         let mut bias = || UncertainBias::of_four(&mut numbers);
         let steps = nominal.steps.iter().map(|step| UncertainStep {
             time: step.time,
             bias: bias(),
         });
-        Ok(Self {
-            point,
+        Self {
+            point: nominal.points[nominal.worst_point],
             steps: steps.collect(),
             settled: bias(),
             largest: bias(),
@@ -142,17 +187,17 @@ impl WarmUpUncertainty {
             sampling: uncertainty.sampling,
             failed: uncertainty.failed,
             first_failure: uncertainty.first_failure,
-        })
+            fast_model,
+        }
     }
 }
 
-/// The largest magnitude of each of the four numbers of a bias over all states.
-fn largest(numbers: &[f64]) -> [f64; 4] {
-    let mut largest = [0.0_f64; 4];
-    for state in numbers.as_chunks::<4>().0 {
-        for (largest, number) in largest.iter_mut().zip(state) {
-            *largest = largest.max(number.abs());
-        }
-    }
-    largest
+/// The numbers of a warm-up for one point: the bias at each time and in the settled state, and the largest magnitudes of them.
+fn numbers(warm_up: &WarmUp) -> Vec<f64> {
+    let steps = warm_up.steps.iter().map(|step| &step.bias);
+    let fields = steps.chain([&warm_up.settled]);
+    let numbers = fields.flat_map(|field| &field.bias).flat_map(four_numbers);
+    let mut numbers: Vec<f64> = numbers.collect();
+    numbers.extend(largest(&numbers));
+    numbers
 }

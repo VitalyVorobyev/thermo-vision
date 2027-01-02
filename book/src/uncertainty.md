@@ -78,7 +78,7 @@ library then finds, for any numbers that follow from a device:
 **A sample is another device.** It was calibrated in its own reference state, and its drift counts from there. The loads of the scenario stay as they are. If the room is at 306.15 K now and was at 296.15 ± 1 K during the calibration, the
 change is 9 to 11 K.
 
-**Slow models.** A device on a mesh takes seconds, so its samples are [interpolated between a few solutions](mesh.md#an-interval-from-few-solutions).
+**Slow models.** A device on a mesh takes seconds to minutes. So its samples are computed with a small model made from the mesh, and a few other devices on the whole mesh show [how far it is off](mesh.md#an-interval-on-a-mesh).
 
 **Two sides.** The two sides of a range may differ. The linear method then takes the mean of both. For a single normal input its interval has the right width in the wrong place. Monte Carlo has no such problem. For a uniform
 input, the linear method uses the standard deviation of a rectangle.
@@ -206,6 +206,6 @@ An input without any effect still takes its turn when the random devices are dra
 - **Geometry is exact**: lengths, areas, poses and the pixel pitch have no range. A tolerance of a dimension is not in the interval.
 - The numbers belong to **one point**, the worst one of the nominal device. For another device of the same design, another point may be the worst.
 - **Over time**, only the times of the history count. A peak between two of them is missed, for the interval of the largest error too. Where two times are equally bad, a small change of an input says little about the largest error, and its shares are a rough guide.
-- A warm-up [on a mesh](mesh.md#how-long-until-the-error-is-there) has no interval.
+- On a mesh, the samples come from a [small model](mesh.md#an-interval-on-a-mesh), whose own error is not in the intervals. The report states it.
 - The shares are linear, and joint effects of two inputs are not in them. If the two intervals differ clearly, they are a guide and no more.
 - Ranges are often judgement. The result is then a judgement too, only a consistent one.

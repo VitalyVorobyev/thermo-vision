@@ -158,7 +158,7 @@ valid: [number, number]
  */
 export interface WarmUpReport {
 /**
- * `None` if it was not asked for, or if there is none because the device was computed on a mesh.
+ * `None` if it was not asked for.
  */
 uncertainty: (WarmUpUncertainty | null)
 warm_up: WarmUp
@@ -180,6 +180,10 @@ export interface WarmUpUncertainty {
  * Number of samples that are missing in the results, because they are no valid device or have no result.
  */
 failed: number
+/**
+ * How good the fast model is that computed the samples, see `Self::of_models`. `None` if they come from the same model as the warm-up.
+ */
+fast_model: (FastModelCheck | null)
 /**
  * What went wrong in the first of them.
  */
@@ -204,6 +208,55 @@ settled: UncertainBias
 steps: UncertainStep[]
 }
 /**
+ * How good the fast model of a report is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels, and the largest
+ * ones of all intervals in the report: for a budget, that of the full model and those of the loads; over time, those of all times, of the settled state and of the
+ * largest error. No interval contains them.
+ */
+export interface FastModelCheck {
+/**
+ * Number of random devices for which both models were compared. They are not among the samples.
+ */
+checked: number
+/**
+ * True if the intervals deserve no trust without a closer look. This is so if one of these holds:
+ * 
+ * - One of the errors above exceeds 0.05 of the width of the interval of its number, and 10 nm or 1e-5 pixels. Among the times of a warm-up and among the
+ *   loads of a budget, the widest interval is the measure. The others can be much narrower, so compare them with the errors.
+ * - Only one of the two models has a result for some device.
+ * - No device was checked.
+ */
+doubtful: boolean
+estimate: StereoBias
+/**
+ * Number of further random devices for which only one of the two models has a result.
+ */
+failed: number
+/**
+ * What went wrong in the first of them, as the model said it.
+ */
+first_failure: (string | null)
+largest_difference: StereoBias
+nominal_difference: StereoBias
+}
+/**
+ * The error of one measured point.
+ */
+export interface StereoBias {
+/**
+ * What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
+ * calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
+ * the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
+ */
+epipolar_error: number
+/**
+ * Measured minus true position in metres, in the axes of the measurement frame.
+ * 
+ * @minItems 3
+ * @maxItems 3
+ */
+position: [number, number, number]
+}
+/**
  * The largest error there among the times of the history and the settled state, for each number by itself: magnitudes without a
  * sign. Each device has its largest error at its own time, so this is not the widest of the other intervals. A peak between two times is missed.
  */
@@ -218,7 +271,7 @@ epipolar_error: UncertainNumber
 position: [UncertainNumber, UncertainNumber, UncertainNumber]
 }
 /**
- * The [epipolar error](StereoBias::epipolar_error) in pixels.
+ * The [epipolar error](crate::StereoBias::epipolar_error) in pixels.
  */
 export interface UncertainNumber {
 /**
@@ -440,24 +493,6 @@ worst: [number, number, number]
  * several that are equal but for rounding.
  */
 worst_point: number
-}
-/**
- * The error of one measured point.
- */
-export interface StereoBias {
-/**
- * What the pair can notice by itself: distance in pixels of the image in the second camera from the line on which the
- * calibration expects it, given the image in the first. For parallel cameras side by side, with the second one on
- * the right, it is the row in the second image minus the row in the first; with the second one on the left, the opposite.
- */
-epipolar_error: number
-/**
- * Measured minus true position in metres, in the axes of the measurement frame.
- * 
- * @minItems 3
- * @maxItems 3
- */
-position: [number, number, number]
 }
 /**
  * The error at one time of a warm-up.

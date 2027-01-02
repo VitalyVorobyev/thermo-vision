@@ -12,7 +12,7 @@ and then takes other powers, room temperatures and values of uncertain inputs.
   $\ln E$ and $\ln(1 - \nu)$: the same solutions once more for each modulus.
 - **Time.** Linearly implicit Euler steps with extrapolation to fourth order, error per step 10⁻⁴ K. The settled state is the end of such steps that grow into Newton's method.
 - **Its own error.** A second model is worse in every approximation: half of the fields, ten times the step error, radiation without the spread, the moduli by a line in $E$ and $\nu$ themselves. The difference between the two results, for this very device and question, is the
-  estimate. In addition, a few random devices on the full mesh, as `BudgetUncertainty::of_model` does today, because the difference cannot see what both models lack.
+  estimate. In addition, a few random devices on the full mesh, as `BudgetUncertainty::of_models` does, because the difference cannot see what both models lack.
 
 **Why.** The table and the comparisons below were computed with a prototype; the library is as good or better, see the end. Random devices from the ranges, none used to make the model: 50 of the closed frame (3180 nodes), 49 of the closed housing (10 076 nodes; the 50th draw has no valid camera and is refused by the library).
 Error of the depth over a warm-up of two hours and in the settled state, at 125 points, as a part of its largest value for the device (1.1 to 1.8 mm, and 91 to 228 µm).
@@ -43,7 +43,7 @@ Error of the depth over a warm-up of two hours and in the settled state, at 125 
 
 **Rejected.**
 
-- **Parabolas over each input**, as the interval of a settled device uses: 0.6 % and 2.5 % on the frame (55 solutions), 3.4 % and 21 % on the housing (131 solutions, from the small model in place of the full one). The effects of contacts and films do not add up.
+- **Parabolas over each input**, as the interval of a settled device used before: 0.6 % and 2.5 % on the frame (55 solutions), 3.4 % and 21 % on the housing (131 solutions, from the small model in place of the full one). The effects of contacts and films do not add up.
 - **Fields from full warm-ups:** slower and not better, see the table.
 - **Film coefficients by a bilinear form** (`hernandez-becerro-2020`): its size grows with the number of films.
 - **Bounds from the residual:** rigorous for linear problems only, and one to two orders too large there (`haasdonk-2008`).

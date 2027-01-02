@@ -486,15 +486,14 @@ export interface BudgetUncertainty {
  */
 failed: number
 /**
+ * How good the fast model is that computed the samples, see `Self::of_models`. `None` if they come from the same model as the budget.
+ */
+fast_model: (FastModelCheck | null)
+/**
  * What went wrong in the first of them.
  */
 first_failure: (string | null)
 full: UncertainBias
-/**
- * How the samples follow from a model that is too slow to compute each of them, see `Self::of_model`. `None` if each sample was
- * computed by itself.
- */
-interpolation: (Interpolation | null)
 /**
  * What each load contributes there in the linear approximation, in the order of `Budget::loads`.
  */
@@ -513,6 +512,37 @@ point: [number, number, number]
 sampling: Sampling
 }
 /**
+ * How good the fast model of a report is. All errors are magnitudes at the point of the report, each number by itself, in metres and pixels, and the largest
+ * ones of all intervals in the report: for a budget, that of the full model and those of the loads; over time, those of all times, of the settled state and of the
+ * largest error. No interval contains them.
+ */
+export interface FastModelCheck {
+/**
+ * Number of random devices for which both models were compared. They are not among the samples.
+ */
+checked: number
+/**
+ * True if the intervals deserve no trust without a closer look. This is so if one of these holds:
+ * 
+ * - One of the errors above exceeds 0.05 of the width of the interval of its number, and 10 nm or 1e-5 pixels. Among the times of a warm-up and among the
+ *   loads of a budget, the widest interval is the measure. The others can be much narrower, so compare them with the errors.
+ * - Only one of the two models has a result for some device.
+ * - No device was checked.
+ */
+doubtful: boolean
+estimate: StereoBias
+/**
+ * Number of further random devices for which only one of the two models has a result.
+ */
+failed: number
+/**
+ * What went wrong in the first of them, as the model said it.
+ */
+first_failure: (string | null)
+largest_difference: StereoBias
+nominal_difference: StereoBias
+}
+/**
  * The error there by the full model.
  */
 export interface UncertainBias {
@@ -526,7 +556,7 @@ epipolar_error: UncertainNumber
 position: [UncertainNumber, UncertainNumber, UncertainNumber]
 }
 /**
- * The [epipolar error](StereoBias::epipolar_error) in pixels.
+ * The [epipolar error](crate::StereoBias::epipolar_error) in pixels.
  */
 export interface UncertainNumber {
 /**
@@ -597,33 +627,6 @@ place: string
  * an effect.
  */
 share: number
-}
-/**
- * How good an interpolation between the results of a slow model is.
- */
-export interface Interpolation {
-/**
- * Number of random devices for which the interpolation was compared with the model.
- */
-checked: number
-/**
- * Number of devices that the model has computed for it: the nominal one, and two for each uncertain input that matters to the model.
- */
-computed: number
-/**
- * True if the interval deserves no trust without a closer look: one of these differences exceeds 0.05 of the width of its interval,
- * the model failed for a device, or no device was checked.
- */
-doubtful: boolean
-/**
- * Number of further random devices for which the curves give a result but the model has none. The samples contain such devices.
- */
-failed: number
-/**
- * What went wrong in the first of them.
- */
-first_failure: (string | null)
-largest_error: StereoBias
 }
 /**
  * What one load contributes to the error, with its uncertainty.

@@ -188,16 +188,6 @@ pub enum PropagationError<E> {
         /// What went wrong.
         failure: Failure<E>,
     },
-    /// The model has no result for a device with an input at the end of its range.
-    #[error("with {place} at {value}, an end of its range: {failure}")]
-    EndOfRange {
-        /// Place of the input in the manifest.
-        place: String,
-        /// The end of the range.
-        value: f64,
-        /// What went wrong.
-        failure: Failure<E>,
-    },
     /// The number of samples is not possible.
     #[error("{0}")]
     Sampling(DocumentError),
@@ -225,11 +215,11 @@ pub enum PropagationError<E> {
 
 /// A quantity that is not known exactly.
 #[derive(Debug, Clone)]
-pub(crate) struct Input {
+struct Input {
     /// Position among the quantities of the manifest.
-    pub(crate) index: usize,
-    pub(crate) place: String,
-    pub(crate) quantity: Quantity,
+    index: usize,
+    place: String,
+    quantity: Quantity,
     limits: [f64; 2],
 }
 
@@ -259,10 +249,7 @@ fn draw(inputs: &[Input], generator: &mut Generator) -> Changes {
 }
 
 /// The device in which some quantities, given by their positions, have another value, taken as exact.
-pub(crate) fn with_values(
-    manifest: &Manifest,
-    changes: &[(usize, f64)],
-) -> Result<Device, DocumentError> {
+fn with_values(manifest: &Manifest, changes: &[(usize, f64)]) -> Result<Device, DocumentError> {
     let mut manifest = manifest.clone();
     let mut quantities = manifest.quantities_mut();
     for &(index, value) in changes {
@@ -319,21 +306,23 @@ pub fn propagate<E: fmt::Display>(
         let compute = |changes| changed(device, &numbers, expected, changes);
         list.iter().map(compute).collect()
     };
-    propagate_by(device, sampling, &numbers, one_by_one)
+    propagate_by(device, None, sampling, &numbers, one_by_one)
 }
 
 /// As [`propagate`], for numbers that take long: up to `at_once` devices are computed at the same time. This does not change the result.
+/// `nominal` are the numbers of the device itself if they are known from a better model.
 pub(crate) fn propagate_at_once<E: fmt::Display + Send>(
     device: &Device,
+    nominal: Option<Vec<f64>>,
     sampling: Sampling,
     at_once: NonZeroUsize,
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E> + Sync,
 ) -> Result<Uncertainty, PropagationError<E>> {
     let together = |list: &[Changes], expected| {
         let compute = |changes: &Changes| changed(device, &numbers, expected, changes);
-        for_each(list, at_once, compute, |_| false)
+        for_each(list, at_once, compute)
     };
-    propagate_by(device, sampling, &numbers, together)
+    propagate_by(device, nominal, sampling, &numbers, together)
 }
 
 /// The numbers for a device with other values, as many as `expected`.
@@ -347,9 +336,11 @@ fn changed<E>(
     computed(numbers, &device, Some(expected))
 }
 
-/// `compute` gives the numbers for each item of a list of changes, in its order. Its second argument is how many numbers there have to be.
+/// `nominal` are the numbers of the device itself, if they are known. `compute` gives the numbers for each item of a list of changes, in its
+/// order. Its second argument is how many numbers there have to be.
 fn propagate_by<E: fmt::Display>(
     device: &Device,
+    nominal: Option<Vec<f64>>,
     sampling: Sampling,
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
     compute: impl Fn(&[Changes], usize) -> Vec<Result<Vec<f64>, Failure<E>>>,
@@ -357,7 +348,8 @@ fn propagate_by<E: fmt::Display>(
     sampling.check().map_err(PropagationError::Sampling)?;
     let Sampling { samples, seed } = sampling;
     let fewest = FEWEST_SAMPLES;
-    let nominal = computed(numbers, device, None).map_err(PropagationError::Nominal)?;
+    let nominal = nominal.map_or_else(|| computed(numbers, device, None), Ok);
+    let nominal = nominal.map_err(PropagationError::Nominal)?;
     let count = nominal.len();
     let inputs = uncertain_inputs(device.manifest());
 
@@ -437,7 +429,7 @@ fn propagate_by<E: fmt::Display>(
 }
 
 /// The numbers for a device, all of them finite and as many as expected.
-fn computed<E>(
+pub(crate) fn computed<E>(
     numbers: impl Fn(&Device) -> Result<Vec<f64>, E>,
     device: &Device,
     expected: Option<usize>,
@@ -456,7 +448,7 @@ fn computed<E>(
     Ok(numbers)
 }
 
-pub(crate) fn uncertain_inputs(manifest: &Manifest) -> Vec<Input> {
+fn uncertain_inputs(manifest: &Manifest) -> Vec<Input> {
     let quantities = manifest.quantities().into_iter().enumerate();
     quantities
         .filter(|(_, placed)| placed.quantity.range[0] < placed.quantity.range[1])
