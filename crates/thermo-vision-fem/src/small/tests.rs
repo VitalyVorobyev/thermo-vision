@@ -293,7 +293,7 @@ fn balance_of<T>(
         let places = Places::new(model.meshed);
         let matrices = Matrices::new(model, &forms, &places.materials(), fields).unwrap();
         let numbers = Numbers::new(&places, &case.0).unwrap();
-        test(&Balance::new(&matrices, &numbers, &case.0, grade).unwrap())
+        test(&Balance::new(&matrices, Arc::new(numbers), &case.0, grade).unwrap())
     })
 }
 

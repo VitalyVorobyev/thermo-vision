@@ -9,6 +9,8 @@
 //!   Its mean over the surface is right up to the third order in the distance `δ` from the mean. Where on the surface it is emitted is wrong by `6 T̄² (δ² − var T)`.
 //! - **Cavities**: the air has its own balance, and the radiation that arrives at a wall is the mean of what all walls emit on average.
 
+use std::sync::Arc;
+
 use nalgebra::{DMatrix, DVector, DVectorView, Dyn, LU, Vector6};
 use thermo_fem::thermal::STEFAN_BOLTZMANN;
 use thermo_vision_device::Device;
@@ -45,7 +47,7 @@ const ROUNDING: f64 = 1e-9;
 /// A device in the small model.
 pub(super) struct Balance<'s> {
     matrices: &'s Matrices,
-    numbers: &'s Numbers<'s>,
+    numbers: Arc<Numbers<'s>>,
     conduction: DMatrix<f64>,
     /// Heat capacities of the fields and of the air.
     pub(super) capacity: DMatrix<f64>,
@@ -77,7 +79,7 @@ enum Coefficients {
 impl<'s> Balance<'s> {
     pub(super) fn new(
         matrices: &'s Matrices,
-        numbers: &'s Numbers<'s>,
+        numbers: Arc<Numbers<'s>>,
         device: &Device,
         grade: Grade,
     ) -> Result<Self, FemError> {

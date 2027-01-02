@@ -198,6 +198,8 @@ Correction fitted to 12 runs of the device itself
 ...
 ```
 
+The program can also compute the device [on a mesh](mesh.md#where-should-the-thermometers-sit), with `--mesh` and `--mesh-map`. That chapter shows an example where the mesh chooses other places than the network.
+
 A second table follows, for a correction from the nominal model alone. Read four things from the output:
 
 1. **How many thermometers?** Stop where the next column gains less than it costs. If the part that does not repeat is known, look at the last row, which contains it: the squares add up, so a small gain vanishes in it.

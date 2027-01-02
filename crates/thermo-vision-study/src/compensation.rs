@@ -25,6 +25,12 @@ pub enum CompensationError {
         /// The position.
         thermometer: usize,
     },
+    /// The model of the device has no temperature for this node, for example because it has no place in a mesh.
+    #[error("the model has no temperature for the node `{node}`, so no thermometer can sit there")]
+    NoTemperature {
+        /// The id.
+        node: String,
+    },
     /// There are no thermometers.
     #[error("there are no thermometers")]
     NoThermometers,

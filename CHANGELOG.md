@@ -13,6 +13,9 @@ file formats.
 - **The field `interpolation` of the uncertainty of a budget is gone**, in the library and in the JSON. In its place is `fast_model`, which a warm-up has too: a `FastModelCheck` with the differences between small model and whole mesh, its own estimate of how far the ends of the intervals are off, and `doubtful`.
 - **`BudgetUncertainty::of_model` is now `of_models`**, and takes `TwoModels`: a slow model, a fast one that computes the samples, and the result of the slow one for the nominal device. `WarmUpUncertainty::of_models` is new. `Interpolation` and `PropagationError::EndOfRange` are gone, and `Quantity::distance` is no longer public.
 - New: `FemError::OtherDevice`, `FemError::OutOfReach` and `FemError::NoFields`.
+- `compensate` has `--mesh` and `--mesh-map`: where thermometers should sit and what error they leave, for a device on a mesh. A small model computes all devices, some are computed on the whole mesh too, and the report says how far the small model may move the numbers and when they are doubtful. For the closed housing, the mesh chooses [other places than the network](https://vitalyvorobyev.github.io/thermo-vision/mesh.html#where-should-the-thermometers-sit). This takes half a minute for the closed frame and about four minutes for the closed housing.
+- **The JSON of `compensate` has the new field `fast_model`**, which is `null` without a mesh. All other numbers stay the same.
+- New in the library: `CompensationStudy::of_models` for a slow model with a fast one in its place, `CompensationModels`, `DeviceQuestions`, `RunQuestion`, `DeviceAnswers`, `CorrectionCheck`, `ModelError` and `CompensationError::NoTemperature`. `SmallModel::device` gives a `SmallDevice`, which answers several questions about one device and solves its reference state only once.
 
 ## [0.5.0] - 2027-01-01
 

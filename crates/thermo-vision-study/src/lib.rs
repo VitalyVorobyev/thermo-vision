@@ -16,6 +16,7 @@
 
 #![warn(clippy::disallowed_methods)]
 
+mod asked;
 mod assumed;
 mod budget;
 mod compensation;
@@ -38,6 +39,9 @@ mod violations;
 mod warm_up;
 mod warm_up_uncertainty;
 
+pub use asked::{
+    CompensationModels, CorrectionCheck, DeviceAnswers, DeviceQuestions, ModelError, RunQuestion,
+};
 pub use assumed::AssumedInput;
 pub use budget::{BiasField, Budget, LoadBias};
 pub use compensation::{CompensationError, DriftEstimator, ObservedState, Thermometers};

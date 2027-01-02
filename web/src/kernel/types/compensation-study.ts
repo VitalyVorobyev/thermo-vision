@@ -156,7 +156,7 @@ valid: [number, number]
 /**
  * What a correction from thermometers can be expected to achieve for a stereo measurement.
  * 
- * No real device is needed. The nominal device chooses the [places](Placement). Then other devices are drawn from the ranges of the
+ * No real device is needed. The nominal device chooses the [places](crate::Placement). Then other devices are drawn from the ranges of the
  * manifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,
  * and judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.
  * 
@@ -186,6 +186,10 @@ events: EventError[]
  */
 failed: number
 /**
+ * How good the fast model is that computed the devices, see `Self::of_models`. `None` if all comes from the thermal network.
+ */
+fast_model: (CorrectionCheck | null)
+/**
  * What went wrong with the first of them.
  */
 first_failure: (string | null)
@@ -209,7 +213,8 @@ points: [number, number, number][]
 released_joints: string[]
 scenario: RemainingError
 /**
- * Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs.
+ * Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs. With a [fast
+ * model](Self::of_models), the slow one tells them, for the scenario and the two settled states that `Self::of_models` describes.
  */
 thermal_warnings: Warning[]
 /**
@@ -321,6 +326,95 @@ kind: "switched"
  */
 source: string
 })
+}
+/**
+ * How good the fast model of a `CompensationStudy`(crate::CompensationStudy) is, for what matters there: the readings of the thermometers, and the
+ * error that is left after a correction. No number of the study contains these errors.
+ * 
+ * Two comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a
+ * vector for each state and point, and the root of its mean square is the difference here. The remaining error itself cannot differ by more,
+ * and differs by much less if the two have nothing to do with each other.
+ */
+export interface CorrectionCheck {
+before: ModelError
+/**
+ * Number of random devices for which both models were compared, in addition to the nominal one. They are not among those of the study.
+ * 
+ * They are compared in the scenario. If it has no history, they are also compared in a run with the first of the events.
+ */
+checked: number
+/**
+ * True if the study deserves no trust without a closer look. This is so if one of these holds:
+ * 
+ * - `ModelError::doubtful` without a correction or for any number of thermometers.
+ * - `Self::rough_thermometers` are not those of the study.
+ * - The slow model has no result for some device.
+ * - No random device was checked.
+ */
+doubtful: boolean
+/**
+ * Number of further random devices for which the slow model has no result.
+ */
+failed: number
+/**
+ * What went wrong in the first of them.
+ */
+first_failure: (string | null)
+/**
+ * For a correction from the nominal model. The position in the list is the number of thermometers.
+ */
+nominal_model: ModelError[]
+/**
+ * For a correction from runs of the device itself, in the same order.
+ */
+own_runs: ModelError[]
+/**
+ * The largest difference of a reading between both models, for the chosen thermometers, in kelvin.
+ */
+reading_difference: number
+/**
+ * The largest difference of a reading between both answers of the fast model, for the chosen thermometers and all devices of the study, in kelvin.
+ */
+reading_estimate: number
+/**
+ * The thermometers that the rougher version of the fast model would choose. If they are others than those of the study, or in another order, the choice
+ * is a close one.
+ */
+rough_thermometers: string[]
+}
+/**
+ * Without a correction.
+ */
+export interface ModelError {
+/**
+ * The largest part that such a difference is of what is left: of the median of the study in the same case and along the same axis. Differences below 1e-8 m
+ * do not count.
+ */
+difference_part: number
+/**
+ * True if `Self::difference_part` exceeds 0.2 or `Self::estimate_part` exceeds 0.05. A difference of a fifth of what is left changes this by 20 % at most, and
+ * by 2 % if the two have nothing to do with each other.
+ */
+doubtful: boolean
+/**
+ * How far the numbers of the study move if the rougher version of the fast model computes the same devices, with the same thermometers: the largest move of a
+ * median and of what one device in ten exceeds, over the scenario, each event and all events together.
+ * 
+ * @minItems 3
+ * @maxItems 3
+ */
+estimate: [number, number, number]
+/**
+ * The largest part that a number moves by. Moves below 1e-8 m do not count.
+ */
+estimate_part: number
+/**
+ * The largest difference between both models in what is left of the error of one device, for the nominal device and the checked ones.
+ * 
+ * @minItems 3
+ * @maxItems 3
+ */
+largest_difference: [number, number, number]
 }
 /**
  * What neither a model nor a compensation can remove: slipping joints, play, hysteresis. Best measured by several

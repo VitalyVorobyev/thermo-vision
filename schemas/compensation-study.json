@@ -164,6 +164,78 @@
       ],
       "type": "object"
     },
+    "CorrectionCheck": {
+      "description": "How good the fast model of a `CompensationStudy`(crate::CompensationStudy) is, for what matters there: the readings of the thermometers, and the\nerror that is left after a correction. No number of the study contains these errors.\n\nTwo comparisons tell it. One repeats the study with the rougher answers of the fast model. The other looks at a few devices with the slow model. There, both models see the same device in the same run, and the same correction is applied to both. What the correction leaves then differs by a\nvector for each state and point, and the root of its mean square is the difference here. The remaining error itself cannot differ by more,\nand differs by much less if the two have nothing to do with each other.",
+      "properties": {
+        "before": {
+          "$ref": "#/$defs/ModelError",
+          "description": "Without a correction."
+        },
+        "checked": {
+          "description": "Number of random devices for which both models were compared, in addition to the nominal one. They are not among those of the study.\n\nThey are compared in the scenario. If it has no history, they are also compared in a run with the first of the events.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "doubtful": {
+          "description": "True if the study deserves no trust without a closer look. This is so if one of these holds:\n\n- `ModelError::doubtful` without a correction or for any number of thermometers.\n- `Self::rough_thermometers` are not those of the study.\n- The slow model has no result for some device.\n- No random device was checked.",
+          "type": "boolean"
+        },
+        "failed": {
+          "description": "Number of further random devices for which the slow model has no result.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_failure": {
+          "description": "What went wrong in the first of them.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nominal_model": {
+          "description": "For a correction from the nominal model. The position in the list is the number of thermometers.",
+          "items": {
+            "$ref": "#/$defs/ModelError"
+          },
+          "type": "array"
+        },
+        "own_runs": {
+          "description": "For a correction from runs of the device itself, in the same order.",
+          "items": {
+            "$ref": "#/$defs/ModelError"
+          },
+          "type": "array"
+        },
+        "reading_difference": {
+          "description": "The largest difference of a reading between both models, for the chosen thermometers, in kelvin.",
+          "type": "number"
+        },
+        "reading_estimate": {
+          "description": "The largest difference of a reading between both answers of the fast model, for the chosen thermometers and all devices of the study, in kelvin.",
+          "type": "number"
+        },
+        "rough_thermometers": {
+          "description": "The thermometers that the rougher version of the fast model would choose. If they are others than those of the study, or in another order, the choice\nis a close one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "checked",
+        "failed",
+        "first_failure",
+        "reading_difference",
+        "reading_estimate",
+        "before",
+        "nominal_model",
+        "own_runs",
+        "rough_thermometers",
+        "doubtful"
+      ],
+      "type": "object"
+    },
     "Event": {
       "description": "What happens at the beginning of a `Run`. Before it, the device has settled.",
       "oneOf": [
@@ -268,6 +340,49 @@
         "ambient_noise",
         "power_noise",
         "memory"
+      ],
+      "type": "object"
+    },
+    "ModelError": {
+      "description": "The error of a fast model for one number of thermometers, along x, y and z in metres.\n\nThe estimate covers every number of the study. The difference from the slow model covers single devices in the scenario, and if this has no history, also in a run\nwith the first event. The other events are not compared with the slow model.",
+      "properties": {
+        "difference_part": {
+          "description": "The largest part that such a difference is of what is left: of the median of the study in the same case and along the same axis. Differences below 1e-8 m\ndo not count.",
+          "type": "number"
+        },
+        "doubtful": {
+          "description": "True if `Self::difference_part` exceeds 0.2 or `Self::estimate_part` exceeds 0.05. A difference of a fifth of what is left changes this by 20 % at most, and\nby 2 % if the two have nothing to do with each other.",
+          "type": "boolean"
+        },
+        "estimate": {
+          "description": "How far the numbers of the study move if the rougher version of the fast model computes the same devices, with the same thermometers: the largest move of a\nmedian and of what one device in ten exceeds, over the scenario, each event and all events together.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "estimate_part": {
+          "description": "The largest part that a number moves by. Moves below 1e-8 m do not count.",
+          "type": "number"
+        },
+        "largest_difference": {
+          "description": "The largest difference between both models in what is left of the error of one device, for the nominal device and the checked ones.",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "largest_difference",
+        "difference_part",
+        "estimate",
+        "estimate_part",
+        "doubtful"
       ],
       "type": "object"
     },
@@ -712,7 +827,7 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What a correction from thermometers can be expected to achieve for a stereo measurement.\n\nNo real device is needed. The nominal device chooses the [places](Placement). Then other devices are drawn from the ranges of the\nmanifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,\nand judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.\n\nWhat is left with a correction is computed to first order in the drift, as in `Judgement::new`(crate::Judgement::new).",
+  "description": "What a correction from thermometers can be expected to achieve for a stereo measurement.\n\nNo real device is needed. The nominal device chooses the [places](crate::Placement). Then other devices are drawn from the ranges of the\nmanifest and play the real ones. An estimator is fitted, once to runs of the nominal device and once to runs of the drawn one,\nand judged by new runs. The drawn devices obey the same equations as the model, so a real one will do worse.\n\nWhat is left with a correction is computed to first order in the drift, as in `Judgement::new`(crate::Judgement::new).",
   "properties": {
     "all_events": {
       "$ref": "#/$defs/RemainingError",
@@ -748,6 +863,17 @@
       "description": "Number of drawn devices without one. They can be those with the largest errors.",
       "minimum": 0,
       "type": "integer"
+    },
+    "fast_model": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CorrectionCheck"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "How good the fast model is that computed the devices, see `Self::of_models`. `None` if all comes from the thermal network."
     },
     "first_failure": {
       "description": "What went wrong with the first of them.",
@@ -802,7 +928,7 @@
       "description": "The error in the scenario itself: over its history if it has one, otherwise in its settled state."
     },
     "thermal_warnings": {
-      "description": "Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs.",
+      "description": "Reasons to trust the temperatures and motions less, for the nominal device in the scenario and in all runs. With a [fast\nmodel](Self::of_models), the slow one tells them, for the scenario and the two settled states that `Self::of_models` describes.",
       "items": {
         "$ref": "#/$defs/Warning"
       },
@@ -836,6 +962,7 @@
     "first_failure",
     "assumed",
     "released_joints",
+    "fast_model",
     "thermal_warnings",
     "optical_warnings"
   ],

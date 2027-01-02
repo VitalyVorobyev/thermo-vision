@@ -21,8 +21,9 @@ use thermo_vision_fem::{
 use thermo_vision_graph::{Prediction, PredictionOverTime, ThermalResponse};
 use thermo_vision_optics::OpticsError;
 use thermo_vision_study::{
-    Budget, BudgetUncertainty, PropagationError, Sampling, Scenario, StudyError, TwoModels, WarmUp,
-    WarmUpUncertainty,
+    Budget, BudgetUncertainty, CompensationError, CompensationModels, CompensationPlan,
+    CompensationStudy, DeviceAnswers, DeviceQuestions, PropagationError, Sampling, Scenario,
+    StudyError, TwoModels, WarmUp, WarmUpUncertainty,
 };
 
 use crate::{Result, in_file, read};
@@ -70,6 +71,9 @@ pub(crate) const CHECKS: u32 = 8;
 
 /// The same for a warm-up, where each of them can take minutes.
 pub(crate) const CHECKS_OVER_TIME: u32 = 4;
+
+/// The same for a correction, where the nominal device is compared over time as well.
+pub(crate) const CHECKS_OF_CORRECTION: u32 = 2;
 
 pub(crate) fn processors() -> NonZeroUsize {
     thread::available_parallelism().unwrap_or(NonZeroUsize::MIN)
@@ -255,6 +259,72 @@ impl OnMesh {
         };
         let models = nominal.two_models(fast, slow, CHECKS_OVER_TIME);
         WarmUpUncertainty::of_models(device, scenario, sampling, &models)
+    }
+
+    /// Whether a node of the device has no place in the mesh.
+    pub(crate) fn leaves_out(&self, node: &str) -> bool {
+        self.map.left_out.nodes.iter().any(|id| id == node)
+    }
+
+    /// The study of a correction: all devices by the small model, and a few of them on the whole mesh.
+    pub(crate) fn compensation(
+        &self,
+        device: &Device,
+        scenario: &Scenario,
+        plan: &CompensationPlan,
+        nominal: &Nominal<Settled>,
+        small: &SmallModel,
+        progress: &Progress,
+    ) -> std::result::Result<CompensationStudy, CompensationError> {
+        let fast = |device: &Device, questions: &DeviceQuestions| {
+            let found = small.device(device).and_then(|device| {
+                let settled = device.settled(&questions.settled)?;
+                let (mut best, mut rough) = (Vec::new(), Vec::new());
+                for run in &questions.runs {
+                    let course = device.over_time(&run.history, &run.times)?;
+                    best.push(course.best);
+                    rough.push(course.rough);
+                }
+                let response = device.response();
+                let answers = |response: &ThermalResponse, settled, runs| DeviceAnswers {
+                    response: response.clone(),
+                    settled,
+                    runs,
+                };
+                Ok(Estimate {
+                    best: answers(response.best, settled.best, best),
+                    rough: answers(response.rough, settled.rough, rough),
+                })
+            });
+            self.both(found, progress)
+        };
+        let slow = |device: &Device, questions: &DeviceQuestions| {
+            let datum = scenario.datum(device)?;
+            let found = MeshedDevice::new(device, &self.map, &self.mesh).and_then(|meshed| {
+                let model = MeshedModel::new(&meshed, datum)?;
+                let runs = questions.runs.iter();
+                let runs = runs.map(|run| model.full_over_time(&run.history, &run.times));
+                Ok(DeviceAnswers {
+                    runs: runs.collect::<std::result::Result<_, _>>()?,
+                    settled: model.full(&questions.settled)?.prediction,
+                    response: model.response().clone(),
+                })
+            });
+            progress.on_mesh();
+            found.map_err(|error| self.other_model(&error))
+        };
+        let models = CompensationModels {
+            fast,
+            slow,
+            checks: CHECKS_OF_CORRECTION,
+            fast_at_once: processors(),
+            slow_at_once: devices_at_once(nominal.memory),
+        };
+        let study = CompensationStudy::of_models(device, scenario, plan, &models);
+        study.map_err(|error| match error {
+            CompensationError::Study(error) => CompensationError::Study(self.left_out(error)),
+            other => other,
+        })
     }
 
     /// Both answers of the small model.

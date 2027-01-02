@@ -3,9 +3,9 @@ use std::fmt::Display;
 use thermo_vision_device::AMBIENT;
 use thermo_vision_fem::{MeshContents, MeshReport, RegionContents, SizeCheck};
 use thermo_vision_study::{
-    AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, Event,
-    FastModelCheck, InputShare, NonRepeatable, RemainingError, ResponseReport, Sampling, Spread,
-    StereoBias, UncertainBias, UncertainNumber, WarmUpReport, WarmUpUncertainty,
+    AssumedInput, BiasField, BudgetReport, BudgetUncertainty, CompensationStudy, CorrectionCheck,
+    Event, FastModelCheck, InputShare, ModelError, NonRepeatable, RemainingError, ResponseReport,
+    Sampling, Spread, StereoBias, UncertainBias, UncertainNumber, WarmUpReport, WarmUpUncertainty,
 };
 
 use crate::Axis;
@@ -230,7 +230,13 @@ pub(crate) fn warm_up(
     text
 }
 
-pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> String {
+/// `without_place` are the nodes of the device that are not in the mesh.
+pub(crate) fn compensate(
+    name: &str,
+    study: &CompensationStudy,
+    without_place: &[String],
+    axis: Axis,
+) -> String {
     let plan = &study.plan;
     let cell = |spread: &Spread| {
         let [median, high] =
@@ -310,6 +316,12 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
     for (index, node) in study.thermometers.iter().enumerate() {
         text += &format!("  {}  {node}\n", index + 1);
     }
+    if !without_place.is_empty() {
+        text += &format!(
+            "\nNo place in the mesh, so no thermometer: {}\n",
+            without_place.join(", ")
+        );
+    }
     let runs = plan.runs as usize * study.events.len();
     text += &format!(
         "\nCorrection fitted to {runs} runs of the device itself\n\n{}",
@@ -319,6 +331,9 @@ pub(crate) fn compensate(name: &str, study: &CompensationStudy, axis: Axis) -> S
         "\nCorrection from the nominal model, without any measurement of the device\n\n{}",
         of_fit(&|error| &error.nominal_model)
     );
+    if let Some(found) = &study.fast_model {
+        text += &small_model_of_a_correction(study, found, axis);
+    }
     for beyond in &study.beyond_runs {
         let show = |value: f64| match beyond.load.as_str() {
             "ambient" => format!("{} °C", short(value - 273.15)),
@@ -619,6 +634,80 @@ fn small_model(found: &FastModelCheck, widest: f64, axis: Axis, what: &str) -> S
     }
 }
 
+/// How the devices of a study were computed on a mesh, and how good that is.
+fn small_model_of_a_correction(
+    study: &CompensationStudy,
+    found: &CorrectionCheck,
+    axis: Axis,
+) -> String {
+    let all = || {
+        let corrected = found.nominal_model.iter().chain(&found.own_runs);
+        corrected.chain([&found.before])
+    };
+    let largest = |of: fn(&ModelError) -> &nalgebra::Vector3<f64>| {
+        let errors = all().map(|error| of(error)[axis as usize] * 1e6);
+        match errors.fold(0.0, f64::max) {
+            error if error < 0.05 => "less than 0.1 µm".to_owned(),
+            error => format!("up to {error:.1} µm"),
+        }
+    };
+    let kelvin = |error: f64| match error {
+        error if error < 0.0005 => "less than 0.001 K".to_owned(),
+        error => format!("up to {error:.3} K"),
+    };
+    let random = match found.checked {
+        0 => String::new(),
+        count => format!(" and {count} random ones"),
+    };
+    let mut text = format!(
+        "\nA small model made from the mesh computed all devices. By its own estimate, its error moves the numbers of both tables\n\
+         by {}, and a reading by {}. For the nominal device{random}, what is left differs from\n\
+         the whole mesh by {}, and a reading by {}. This check is for this scenario, and if it has\n\
+         no history, also for the first event. For the other events there is only the estimate.\n",
+        largest(|error| &error.estimate),
+        kelvin(found.reading_estimate),
+        largest(|error| &error.largest_difference),
+        kelvin(found.reading_difference),
+    );
+    if let Some(reason) = &found.first_failure {
+        text += &format!(
+            "For {} more, the whole mesh has no result. The first reason:\n  {reason}\n",
+            found.failed
+        );
+    }
+    if found.checked == 0 {
+        text += "No random device could be compared. So do not rely on the tables.\n";
+    } else if found.failed > 0 {
+        text += "So do not rely on the tables.\n";
+    }
+    if found.rough_thermometers != study.thermometers {
+        text += &format!(
+            "Careful: a rougher version of the small model would choose {}. So the choice is a close one.\n",
+            match found.rough_thermometers.is_empty() {
+                true => "no thermometer".to_owned(),
+                false => found.rough_thermometers.join(", "),
+            }
+        );
+    }
+    if all().any(|error| error.doubtful) {
+        let counts = found.nominal_model.iter().zip(&found.own_runs).enumerate();
+        let doubtful = counts.filter(|(_, (one, other))| one.doubtful || other.doubtful);
+        let mut doubtful: Vec<String> = doubtful.map(|(count, _)| count.to_string()).collect();
+        if found.before.doubtful {
+            doubtful.insert(0, "no correction".to_owned());
+        }
+        let percent = |part: fn(&ModelError) -> f64| 100.0 * all().map(part).fold(0.0, f64::max);
+        text += &format!(
+            "Careful: along some axis, by its own estimate a number moves by {:.0} % (5 % is too much), or the whole mesh differs by\n\
+             {:.0} % of what is left (20 % is too much). So the errors with this number of thermometers are only rough: {}.\n",
+            percent(|error| error.estimate_part),
+            percent(|error| error.difference_part),
+            doubtful.join(", ")
+        );
+    }
+    text + "Warnings about temperatures are for this scenario, and for the warmest and the coldest settled state in use.\n"
+}
+
 fn width(number: &UncertainNumber) -> f64 {
     number.interval[1] - number.interval[0]
 }
@@ -892,7 +981,10 @@ mod tests {
 
     use thermo_vision_device::Device;
     use thermo_vision_graph::{LinearModel, Prediction, ThermalResponse};
-    use thermo_vision_study::{Scenario, StudyError, TwoModels};
+    use thermo_vision_study::{
+        CompensationModels, CompensationPlan, Conditions, DeviceAnswers, DeviceQuestions, Scenario,
+        StudyError, TwoModels,
+    };
 
     use super::*;
 
@@ -968,5 +1060,104 @@ mod tests {
              For 2 more, only one of the two has a result. The first reason:\n  the device has no frames\n\
              So do not rely on the interval."
         ), "{failed}");
+    }
+
+    /// A study in which the network plays both models.
+    fn study(slow_fails: bool) -> CompensationStudy {
+        let device = Device::from_json(include_str!("../../../examples/stereo-rig.json")).unwrap();
+        let scenario = include_str!("../../../examples/stereo-rig-switched-on.json");
+        let scenario = Scenario::from_json(scenario).unwrap();
+        let network = |device: &Device, questions: &DeviceQuestions| {
+            let model = LinearModel::new(device, scenario.datum(device)?, &[])?;
+            DeviceAnswers::of_network(&model, questions)
+        };
+        let one = NonZeroUsize::MIN;
+        let models = CompensationModels {
+            fast: |device: &Device, questions: &DeviceQuestions| {
+                let found = network(device, questions)?;
+                Ok([found.clone(), found])
+            },
+            slow: |other: &Device, questions: &DeviceQuestions| match slow_fails && *other != device
+            {
+                true => Err(StudyError::NoFrames),
+                false => network(other, questions),
+            },
+            checks: 2,
+            fast_at_once: one,
+            slow_at_once: one,
+        };
+        let plan = CompensationPlan {
+            candidates: vec!["camera_left".to_owned(), "board".to_owned()],
+            most: 1,
+            known_loads: None,
+            noise: 0.05,
+            conditions: Conditions {
+                room: [288.15, 308.15],
+                power: [0.7, 1.3],
+                duration: 14_400.0,
+                states: 4,
+            },
+            runs: 1,
+            devices: 10,
+            seed: 0,
+        };
+        CompensationStudy::of_models(&device, &scenario, &plan, &models).unwrap()
+    }
+
+    #[test]
+    fn how_good_a_small_model_is_for_a_correction() {
+        let mut study = study(false);
+        let said = |study: &CompensationStudy| {
+            small_model_of_a_correction(study, study.fast_model.as_ref().unwrap(), Axis::Z)
+        };
+        let text = said(&study);
+        assert!(
+            text.contains(
+                "moves the numbers of both tables\nby less than 0.1 µm, and a reading by less than 0.001 K. For the nominal device and 2 \
+                 random ones, what is left differs from\nthe whole mesh by less than 0.1 µm, and a reading by less than 0.001 K."
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("Careful") && !text.contains("rely"));
+
+        let found = study.fast_model.as_mut().unwrap();
+        found.own_runs[1].largest_difference.z = 1.26e-6;
+        found.own_runs[1].difference_part = 0.34;
+        found.own_runs[1].estimate.z = 2.3e-6;
+        found.own_runs[1].estimate_part = 0.07;
+        found.own_runs[1].doubtful = true;
+        found.reading_difference = 0.0123;
+        found.reading_estimate = 0.2;
+        let text = said(&study);
+        assert!(
+            text.contains("\nby up to 2.3 µm, and a reading by up to 0.200 K."),
+            "{text}"
+        );
+        assert!(text.contains("the whole mesh by up to 1.3 µm, and a reading by up to 0.012 K."));
+        assert!(text.contains("a number moves by 7 % "), "{text}");
+        assert!(text.contains("\n34 % of what is left ") && text.contains("are only rough: 1.\n"));
+        assert!(!text.contains("close one"));
+
+        let found = study.fast_model.as_mut().unwrap();
+        found.before.doubtful = true;
+        found.rough_thermometers = vec!["board".to_owned(), "base".to_owned()];
+        let text = said(&study);
+        assert!(text.contains("would choose board, base. So the choice is a close one.\n"));
+        assert!(text.contains("are only rough: no correction, 1.\n"));
+
+        let text = said(&self::study(true));
+        assert!(text.contains("For 2 more, the whole mesh has no result. The first reason:\n  "));
+        assert!(
+            text.contains("No random device could be compared. So do not rely on the tables.\n")
+        );
+    }
+
+    #[test]
+    fn nodes_without_a_place() {
+        let study = study(false);
+        let text = |without: &[String]| compensate("rig", &study, without, Axis::Z);
+        assert!(!text(&[]).contains("No place"));
+        let text = text(&["a".to_owned(), "b".to_owned()]);
+        assert!(text.contains("\nNo place in the mesh, so no thermometer: a, b\n"));
     }
 }

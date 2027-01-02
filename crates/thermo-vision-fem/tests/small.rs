@@ -196,6 +196,39 @@ fn threads_change_nothing() {
     assert_ne!(one, with(3, 8));
 }
 
+/// A device that answers several questions gives the same numbers as one call for each.
+#[test]
+fn several_questions_about_a_device() {
+    let case = uncertain();
+    let small = small(&case, SmallOptions::default());
+    let other = changed(&case.0, |manifest| {
+        for quantity in manifest.quantities_mut() {
+            quantity.value += 0.3 * (quantity.range[1] - quantity.value);
+        }
+    });
+    let device = small.device(&other).unwrap();
+    let loads = Loads::reference(&other);
+    let times = [0.0, 20.0, 300.0];
+    for (room, power) in [(ROOM, 1.0), (ROOM + 20.0, 0.0), (ROOM, 1.0)] {
+        let history = [
+            point(0.0, ROOM, &[0.0, 0.0]),
+            point(0.0, room, &[power, 0.2]),
+        ];
+        let alone = small.over_time(&other, &loads, &history, &times).unwrap();
+        let settled = device.settled(&loads).unwrap();
+        let course = device.over_time(&history, &times).unwrap();
+        let response = device.response();
+        assert_eq!(
+            alone.best,
+            (response.best.clone(), settled.best, course.best)
+        );
+        assert_eq!(
+            alone.rough,
+            (response.rough.clone(), settled.rough, course.rough)
+        );
+    }
+}
+
 /// A device that the model was not made for is refused, and the reason names the value.
 #[test]
 fn what_is_refused() {
