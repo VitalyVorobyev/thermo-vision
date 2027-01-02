@@ -274,7 +274,7 @@ The small model is not exact. So the report, in the JSON as `fast_model`, says h
 |---|---|
 | `nominal_difference` | small model against whole mesh, for the nominal device. The intervals are shifted by this against the nominal numbers |
 | `largest_difference` | the same for random devices that are not among the samples: 8 for a budget, 4 for a warm-up, where each takes longer |
-| `estimate` | what the small model says about itself. 97.5 % of the samples have a smaller error. A few that are worse do not matter, because an interval of 95 % leaves out 2.5 % at each end anyway |
+| `estimate` | the error that the small model estimates for itself. 97.5 % of the samples have a smaller one. The few that are worse cannot move an end of an interval far, because 2.5 % of the samples lie beyond it anyway |
 | `failed` | random devices for which only one of the two has a result |
 
 **The rule.** The report is `doubtful`, and the program warns, if one of the three errors exceeds 5 % of the width of the interval, along any axis or in the image. Or if only one of the two has a result for some device, or if nothing could be compared. Over time, the widest interval is the measure, because a device that starts
@@ -288,20 +288,21 @@ For the examples, along z (*computed here*):
 | The same, warm-up | | 0.05 µm | 0.1 µm |
 | [Camera box](#try-it-parts-from-public-files), budget | −2810 to −1154 µm | 0.1 µm | 0.4 µm |
 | [Closed housing](#try-it-a-board-in-a-closed-housing), budget | −103 to −22 µm | 0.1 µm | 1.0 µm |
-| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | HEST |
+| The same, warm-up | −134 to +58 µm, at another point | 0.1 µm | 3.1 µm |
 
-LONG
+**Against the whole mesh.** For a direct test, both models computed the same random devices: 159 of the closed frame at eight times of its warm-up, the settled state among them, and 158 of the closed housing when settled. The ends of the intervals from both differ by at most 0.02 % and 0.03 % of the width, and the error of a single
+device by at most 0.02 % and 0.2 % (*computed here*). For the closed housing over time, there are only the few devices of the table, because each takes minutes.
 
 In the closed frame, the two contacts at the feet cause more than half of the width, because they decide how much warmer the base gets. The focal length, first on the list for [the rig](uncertainty.md#the-example-rig), has a share of 5 % here.
 
 **Time and memory.** On a busy laptop with 12 processors (*computed here*):
 
-| | Without interval | With interval | Processor time |
+| | Processor time without interval | With interval | Until the result |
 |---|---|---|---|
-| Closed frame, budget | 1 s | 4 to 8 s | 11 s |
-| Closed frame, warm-up | T1 | 40 to 70 s | 110 s |
-| Closed housing, budget | T2 | 25 to 45 s | 80 s |
-| Closed housing, warm-up | T3 | 8 minutes | 14 minutes |
+| Closed frame, budget | 1 s | 11 s | 4 to 8 s |
+| Closed frame, warm-up | 16 s | 110 s | 40 to 70 s |
+| Closed housing, budget | 6 s | 80 s | 25 to 45 s |
+| Closed housing, warm-up | 140 s | 14 minutes | 8 to 10 minutes |
 
 Most of the time goes into the devices on the whole mesh. `--samples 0` leaves the interval out, and then no small model is made. The program computes several devices at the same time. For the small model it is one per processor. On the whole mesh, it is only as many as fit into 4 GB by an estimate from the first one. The memory depends on the size of the mesh
 and on the shape: a cube of 60 000 nodes needs 3.3 GB, a box with thin walls and 66 000 nodes 1.6 GB.
@@ -456,7 +457,7 @@ An interval, or a comparison of a thousand variants, needs the results of many d
 
 | Way | For | Against |
 |---|---|---|
-| Linear propagation | two solutions for each input | wrong for a badly known joint: the interval is off by [a third of its width](uncertainty.md#propagating-uncertain-inputs) and more |
+| Linear propagation | two solutions for each input | wrong for a badly known joint: in [a simple example](uncertainty.md#propagating-uncertain-inputs), one end is off by 30 % of the width |
 | A parabola over each input, through the results at both ends of its range; the changes of all inputs are added | simple: 119 solutions for the closed housing. The ends of the settled interval were off by 2.4 % of the width for the closed frame, and by 0.7 % for the closed housing | the effects of contacts and films do not add up: over a warm-up, single devices of the closed housing were off by 3.4 % (median) and up to 21 % of their largest error |
 | A network of a few nodes, or any other function, fitted to full solutions | fast | needs many full solutions, and its error is known only where it was fitted |
 | **The equations of the mesh for a few fields** | needs no full solution, and is made for new powers, films and materials | must be made again for another shape |
@@ -542,7 +543,7 @@ These cases run as tests (*computed here*):
 | Closed frame with one warm post | beams with stiff corners | 1.7 % |
 | Intervals of budget and warm-up, with the network in place of the small model and of the mesh | each random device computed by the network | none |
 | The same with a fast model that displaces both cameras by a known length | closed form: the error and the interval move by this length | 0.2 % of the length |
-LROW
+| Intervals along z from 159 random devices of the closed frame, over a warm-up, and from 158 of the closed housing, settled | the same devices on the whole mesh | 0.02 % and 0.03 % of the width |
 | Small model: a body of one temperature with a film, heated at once or steadily | closed form with one time constant | 0.02 mK of 218 K |
 | Small model: a body with a film that also radiates | closed form | below 10⁻⁷ |
 | Small model: two boxes with cavities, over time and settled | the whole mesh | 0.3 mK, 2.6 mK of 74 K |
